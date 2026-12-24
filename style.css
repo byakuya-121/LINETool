@@ -1781,3 +1781,5 @@ textarea { resize: vertical; }
 .shortener-history-item a { overflow-wrap: anywhere; color: var(--neon); }
 .shortener-history-item span { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
 .shortener-history-item time { color: var(--muted); font-size: 11px; }
+
+html.auth-pending #app-view,html.auth-pending #appSection,html.auth-pending #mainApp{display:none!important;visibility:hidden!important;}
