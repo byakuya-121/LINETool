@@ -1893,3 +1893,39 @@ html.auth-pending .mobile-nav {
   display: none !important;
 }
 /* --- byakuyaMobileResetV2:end --- */
+
+/* --- スマホ：全体の大きさを、一回り小さく整える（追加の調整） --- */
+@media (max-width: 600px) {
+  body { font-size: 14px; }
+  .hero h1 { font-size: 20px; }
+  .hero p, .hero .sub { font-size: 12px; }
+  .card { padding: 14px; border-radius: 14px; }
+  .card h2, .step-head h3 { font-size: 15px; }
+  .step-help, .msg { font-size: 12px; }
+  .step-no { width: 26px; height: 26px; font-size: 12px; }
+
+  .btn { min-height: 38px; padding: 8px 12px; font-size: 13px; }
+  .btn.small { min-height: 34px; padding: 6px 10px; font-size: 12px; }
+
+  .tile { min-height: 70px; padding: 12px 14px; gap: 4px; border-radius: 14px; }
+  .tile-ico { font-size: 18px; }
+  .tile-name { font-size: 15px; }
+  .tile-sub { font-size: 11px; line-height: 1.4; }
+
+  .chat-list li { padding: 8px 10px; }
+  .chat-name { font-size: 13px; }
+  .chat-mid { font-size: 10px; }
+
+  .nav-item { padding: 10px 12px; font-size: 14px; }
+  .nav-title { font-size: 16px; }
+  .nav-help { font-size: 12px; }
+
+  .brand-name { font-size: 14px; }
+  .logo-img { width: 26px; height: 26px; }
+
+  .note-list .find-item { font-size: 13px; }
+  .note-list .find-desc { font-size: 13px; }
+  .member-avatar { width: 52px; height: 52px; flex-basis: 52px; }
+  .qr-box { width: 150px; height: 150px; }
+  .support-qr { width: 150px; height: 150px; }
+}
