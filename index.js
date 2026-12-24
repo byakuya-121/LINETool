@@ -1544,15 +1544,6 @@ logoutBtn.addEventListener("click", async () => {
   } catch {}
 })();
 
-// byakuyaAuthGateInstalled
-(()=>{
-const C="auth-pending";
-const lock=()=>{document.documentElement.classList.add(C);const l=document.querySelector("#login-view, #loginSection");const a=document.querySelector("#app-view, #appSection, #mainApp");if(a)a.hidden=true;if(l)l.hidden=false;};
-const sync=async()=>{try{const r=await fetch("/api/status",{cache:"no-store",credentials:"same-origin"});const d=r.ok?await r.json():null;const ok=Boolean(d&&d.loggedIn===true&&d.status==="ok");const l=document.querySelector("#login-view, #loginSection");const a=document.querySelector("#app-view, #appSection, #mainApp");if(!ok)lock();else{if(l)l.hidden=true;if(a)a.hidden=false;}}catch{lock();}finally{document.documentElement.classList.remove(C);}};
-addEventListener("pageshow",()=>{lock();sync();});addEventListener("DOMContentLoaded",()=>{lock();sync();});
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){lock();sync();}});
-})();
-
 (()=>{
 if(window.__byakuyaAutoDevice)return;window.__byakuyaAutoDevice=true;
 const detect=()=>{
@@ -1577,3 +1568,26 @@ addEventListener("pageshow",detect);
 addEventListener("DOMContentLoaded",detect);
 new MutationObserver(detect).observe(document.documentElement,{attributes:true,attributeFilter:["class"]});
 })();
+
+// --- byakuyaMobileResetV2:start ---
+(() => {
+  const syncDevice = () => {
+    const ua = navigator.userAgent || "";
+    const isIOS = /iPhone|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1 && innerWidth <= 820);
+    const isMobile = isIOS || /Android|Mobile/i.test(ua) || matchMedia("(max-width: 768px)").matches;
+    const vv = window.visualViewport;
+    const root = document.documentElement;
+    root.style.setProperty("--vvh", (vv ? vv.height : innerHeight) + "px");
+    root.classList.toggle("device-mobile", isMobile);
+    root.classList.toggle("device-desktop", !isMobile);
+    const nav = document.querySelector(".mobile-nav");
+    const app = document.querySelector("#app-view, #appSection, #mainApp");
+    const locked = !app || app.hidden || root.classList.contains("auth-pending");
+    if (nav) nav.style.display = (isMobile && !locked) ? "grid" : "none";
+  };
+  syncDevice();
+  addEventListener("resize", syncDevice, { passive: true });
+  addEventListener("pageshow", syncDevice);
+  visualViewport?.addEventListener("resize", syncDevice, { passive: true });
+})();
+// --- byakuyaMobileResetV2:end ---

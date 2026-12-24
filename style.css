@@ -1754,7 +1754,6 @@ textarea { resize: vertical; }
   .shortener-panel .compose-foot .btn { width: 100%; }
 }
 
-
 /* ---------- is.gd 固定表示・履歴 ---------- */
 .shortener-provider {
   display: flex;
@@ -1783,17 +1782,6 @@ textarea { resize: vertical; }
 .shortener-history-item time { color: var(--muted); font-size: 11px; }
 
 html.auth-pending #app-view,html.auth-pending #appSection,html.auth-pending #mainApp{display:none!important;visibility:hidden!important;}
-
-/* --- byakuyaAutoDeviceCss --- */
-html.device-mobile,html.device-mobile body{max-width:100%;overflow-x:hidden;-webkit-text-size-adjust:100%;}
-html.device-mobile input,html.device-mobile textarea,html.device-mobile select,html.device-mobile button{font-size:16px;}
-html.device-mobile button,html.device-mobile .btn,html.device-mobile [role="button"]{min-height:44px;touch-action:manipulation;}
-html.device-mobile body{padding-bottom:calc(78px + env(safe-area-inset-bottom,0px));}
-html.device-mobile .container,html.device-mobile .app,html.device-mobile .main,html.device-mobile .panel,html.device-mobile .card{width:100%!important;max-width:100%!important;}
-html.device-mobile .row,html.device-mobile .grid,html.device-mobile .flex,html.device-mobile .toolbar{flex-direction:column!important;align-items:stretch!important;gap:10px!important;}
-html.device-mobile .mobile-nav{display:grid!important;}
-html.device-desktop .mobile-nav{display:none!important;}
-html.auth-pending .mobile-nav{display:none!important;}
 
 /* ============================================================
    レスポンシブ調整（スマホ・タブレット・PC で自動で切り替え）
@@ -1872,10 +1860,36 @@ html.auth-pending .mobile-nav{display:none!important;}
 @media (hover: none) {
   .chat-list li:hover { transform: none; }
 }
-/* --- byakuyaIphoneAutoUi --- */
-:root { --vvh: 100dvh; --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
-html.is-iphone, html.device-mobile { max-width: 100%; overflow-x: hidden; -webkit-text-size-adjust: 100%; }
-html.is-iphone body, html.device-mobile body { min-height: var(--vvh); padding-bottom: calc(82px + var(--sab)); overflow-x: hidden; }
-html.is-iphone input, html.is-iphone textarea, html.is-iphone select,
-html.device-mobile input, html.device-mobile textarea, html.device-mobile select { font-size: 16px !important; }
-html.auth-pending .mobile-nav { display: none !important; }
+
+/* --- byakuyaMobileResetV2:start --- */
+:root { --vvh: 100dvh; --sab: env(safe-area-inset-bottom, 0px); }
+html.device-mobile, html.device-mobile body {
+  max-width: 100vw;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+}
+html.device-mobile body {
+  min-height: var(--vvh);
+  padding-bottom: calc(72px + var(--sab));
+}
+html.device-mobile input,
+html.device-mobile textarea,
+html.device-mobile select {
+  font-size: 16px;
+  max-width: 100%;
+}
+html.device-mobile .mobile-nav {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: calc(8px + var(--sab));
+  z-index: 900;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+html.device-desktop .mobile-nav,
+html.auth-pending .mobile-nav {
+  display: none !important;
+}
+/* --- byakuyaMobileResetV2:end --- */
