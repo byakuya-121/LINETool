@@ -1929,3 +1929,54 @@ html.auth-pending .mobile-nav {
   .qr-box { width: 150px; height: 150px; }
   .support-qr { width: 150px; height: 150px; }
 }
+/* --- スマホ：横にはみ出さないように（画面の幅を超える部分を防ぐ） --- */
+@media (max-width: 600px) {
+  html, body { max-width: 100%; overflow-x: hidden; }
+  .hero { max-width: 100%; overflow: hidden; }
+  .hero-row { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .hero-row .deco-col { display: none; }
+  .aa-wide {
+    max-width: 100%;
+    overflow-x: auto;
+    font-size: 5.2px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .wrap > *, .card, .workspace > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .terms-box, .terms, .terms-card { max-width: 100%; }
+}
+/* --- スマホ対応：チャット詳細・メンバー・記録・送信まわり（短縮リンクと Random Mention Attack は対象外） --- */
+@media (max-width: 600px) {
+  .main-col { min-width: 0; max-width: 100%; }
+  #composeView, #detailView { width: 100%; }
+
+  /* 送信先の欄は、横の余裕がないので縦に積む */
+  .target-bar { padding: 10px 12px; }
+  .target-bar .btn { width: 100%; }
+
+  /* 送信・ノートの入力まわり */
+  .compose-foot { flex-direction: column; align-items: stretch; gap: 8px; }
+  .compose-foot .btn { width: 100%; }
+  textarea { min-height: 96px; }
+
+  /* 送信ログ・記録の一覧は、画面の高さに合わせて止める */
+  .send-log, .record-list { max-height: 50vh; overflow-y: auto; }
+
+  /* チャット詳細のメンバー一覧 */
+  .member-list { max-height: 55vh; overflow-y: auto; }
+  .member-list li { padding: 8px 10px; }
+  .member-top { flex-wrap: wrap; gap: 6px; }
+  .member-name { font-size: 13px; word-break: break-all; }
+  .member-pid { font-size: 10px; word-break: break-all; }
+
+  /* 検索欄・フィルターは、一行ずつ */
+  .member-filter, .filter-row, .list-tools { flex-direction: column; align-items: stretch; gap: 8px; }
+  .member-filter input, .member-filter select, .filter-row input, .filter-row select { width: 100%; }
+
+  /* 詳細の見出し（チャット名・ID）は、折り返す */
+  #detailName, #detailMid { word-break: break-all; }
+  .detail-head { flex-wrap: wrap; gap: 6px; }
+
+  /* 右から出るアカウント詳細は、画面いっぱい */
+  .drawer { padding: 14px; }
+  .edit-form input, .edit-form textarea { width: 100%; }
+}
