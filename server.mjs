@@ -8,8 +8,9 @@ import { fileURLToPath } from "node:url";
 import { loginWithPassword, loginWithAuthToken } from "@evex-dev/linejs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const HOST = "127.0.0.1";
-const PORT = 3000;
+const HOST = process.env.HOST || "0.0.0.0";
+const PORT = Number(process.env.PORT) || 3000;
+
 
 // 認証情報は保存しません。ログイン後の LINE クライアントだけをメモリに保持します。
 const SIGNATURE = "— by Byakuya Bot Tool🧰";
