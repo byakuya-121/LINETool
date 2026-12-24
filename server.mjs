@@ -368,7 +368,7 @@ const server = http.createServer(async (req, res) => {
       if (!client) return sendJson(res, 401, { error: "先にログインしてください" });
       const token = client.base?.authToken ?? "";
       if (!token) return sendJson(res, 404, { error: "トークンが見つかりませんでした" });
-      res.setHeader("cache-control", "no-store");
+      res.setHeader("cache-control", "no-store, no-cache, must-revalidate");
       return sendJson(res, 200, { token });
     }
 
