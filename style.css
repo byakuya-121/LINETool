@@ -1872,3 +1872,10 @@ html.auth-pending .mobile-nav{display:none!important;}
 @media (hover: none) {
   .chat-list li:hover { transform: none; }
 }
+/* --- byakuyaIphoneAutoUi --- */
+:root { --vvh: 100dvh; --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
+html.is-iphone, html.device-mobile { max-width: 100%; overflow-x: hidden; -webkit-text-size-adjust: 100%; }
+html.is-iphone body, html.device-mobile body { min-height: var(--vvh); padding-bottom: calc(82px + var(--sab)); overflow-x: hidden; }
+html.is-iphone input, html.is-iphone textarea, html.is-iphone select,
+html.device-mobile input, html.device-mobile textarea, html.device-mobile select { font-size: 16px !important; }
+html.auth-pending .mobile-nav { display: none !important; }
