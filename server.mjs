@@ -1,22 +1,11 @@
 ﻿import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import qrcode from "qrcode";
-import * as linejs from "@evex-dev/linejs";
-
-const Client = linejs.Client ?? linejs.default;
-if (!Client) throw new Error("@evex-dev/linejs から Client を取得できませんでした。");
-
-const client = new Client();
-
-client.on?.("qr", async (url) => {
-  console.log("\nLINE アプリで以下のQRコードを読み取ってください:");
-  console.log(await qrcode.toString(url, { type: "terminal", small: true }));
-});
-
-client.on?.("ready", async () => {
-  console.log("ログイン完了。オープンチャット送信モードを開始します。");
-  await runInteractiveSender(client);
-});
+import {
+  Client,
+  loginWithQR,
+  loginWithAuthToken,
+} from "@evex-dev/linejs";
 
 function buildMessageWithGifLink(text, linkUrl, gifUrl) {
   return [text?.trim(), linkUrl?.trim(), gifUrl?.trim()].filter(Boolean).join("\n");
@@ -41,11 +30,42 @@ function printPreview(chatMid, message) {
   console.log("----------------------");
 }
 
-async function sendToOpenChat(targetChatMid, text) {
-  if (typeof client.square?.sendMessage === "function") return await client.square.sendMessage(targetChatMid, text);
-  if (typeof client.sendSquareMessage === "function") return await client.sendSquareMessage(targetChatMid, text);
-  if (typeof client.sendMessage === "function") return await client.sendMessage(targetChatMid, text);
-  throw new Error("対応する送信メソッドが見つかりませんでした。");
+function createInitOptions() {
+  return {
+    fetch: globalThis.fetch.bind(globalThis),
+  };
+}
+
+async function loginClient() {
+  const token = process.env.LINE_AUTH_TOKEN?.trim();
+  const init = createInitOptions();
+
+  if (token) {
+    console.log("LINE_AUTH_TOKEN でログイン中...");
+    return await loginWithAuthToken(token, init);
+  }
+
+  console.log("QRコードログインを開始します...");
+  return await loginWithQR(
+    {
+      onQr: async (url) => {
+        console.log("\nLINE アプリで以下のQRコードを読み取ってください:");
+        console.log(await qrcode.toString(url, { type: "terminal", small: true }));
+      },
+      onQR: async (url) => {
+        console.log("\nLINE アプリで以下のQRコードを読み取ってください:");
+        console.log(await qrcode.toString(url, { type: "terminal", small: true }));
+      },
+    },
+    init
+  );
+}
+
+async function sendToOpenChat(client, targetChatMid, text) {
+  if (typeof client.sendCompactMessage === "function") {
+    return await client.sendCompactMessage(targetChatMid, text);
+  }
+  throw new Error("sendCompactMessage が見つかりませんでした。");
 }
 
 async function confirmBeforeSend(rl, chatMid, initialMessage) {
@@ -64,7 +84,7 @@ async function confirmBeforeSend(rl, chatMid, initialMessage) {
   }
 }
 
-async function runInteractiveSender(activeClient) {
+async function runInteractiveSender(client) {
   const rl = readline.createInterface({ input, output });
   try {
     const chatMid = (await rl.question("送信先チャットMID (例: c...): ")).trim();
@@ -80,18 +100,24 @@ async function runInteractiveSender(activeClient) {
         console.log("送信をキャンセルしました。");
         continue;
       }
-      await sendToOpenChat(chatMid, message);
+      await sendToOpenChat(client, chatMid, message);
       console.log("送信しました。");
     }
   } finally {
     rl.close();
-    await activeClient.close?.().catch(() => {});
   }
 }
 
 async function main() {
-  if (typeof client.login !== "function") throw new Error("client.login() が見つかりませんでした。");
-  await client.login();
+  const client = await loginClient();
+  if (!(client instanceof Client)) {
+    console.log("ログイン戻り値の型:", typeof client, client?.constructor?.name);
+  }
+  if (!process.stdin.isTTY) {
+    console.log("非対話環境のため待機モードで起動します（Render等）。");
+    return;
+  }
+  await runInteractiveSender(client);
 }
 
 main().catch((err) => {
