@@ -1,8 +1,8 @@
-// ローカル専用サーバー。自分の PC（127.0.0.1）からだけ開けます。
+﻿// ローカル専用サーバー。自分の PC（127.0.0.1）からだけ開けます。
 // 起動: npm install → npm start → ブラウザで http://127.0.0.1:3000 を開く
 import http from "node:http";
 import QRCode from "qrcode";
-import { readFile, appendFile, mkdir, writeFile } from "node:fs/promises";
+import { readFile, appendFile, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loginWithPassword, loginWithAuthToken } from "@evex-dev/linejs";
@@ -19,7 +19,7 @@ const SIGNATURE = "— by Byakuya Bot Tool🧰";
 const SHORTENER_HISTORY_FILE = join(__dirname, "shortener-history.json");
 const SHORTENER_HISTORY_LIMIT = 100;
 let shortenerRateLimitUntil = 0;
-let shortenerRequestInFlight = false;
+let session.shortenerRequestInFlight = false;
 
 async function loadShortenerHistory() {
   try {
@@ -179,8 +179,8 @@ const server = http.createServer(async (req, res) => {
     // is.gd 発行履歴
     if (req.method === "GET" && url.pathname === "/api/shortener/history") {
       try {
-        const history = await loadShortenerHistory();
-        return sendJson(res, 200, { history });
+        const history = session.shortenerHistory;
+        return sendJson(res, 200, { history: session.shortenerHistory });
       } catch (e) {
         return sendJson(res, 500, { error: `履歴を読み込めませんでした: ${e?.message ?? e}` });
       }
@@ -191,17 +191,17 @@ const server = http.createServer(async (req, res) => {
       let input;
       try { input = validateShortenerInput(await readJson(req)); }
       catch (e) { return sendJson(res, 400, { error: e.message }); }
-      if (shortenerRequestInFlight) return sendJson(res, 429, { error: "短縮処理中です。完了してから再度お試しください" });
-      if (Date.now() < shortenerRateLimitUntil) {
-        const seconds = Math.ceil((shortenerRateLimitUntil - Date.now()) / 1000);
+      if (session.shortenerRequestInFlight) return sendJson(res, 429, { error: "短縮処理中です。完了してから再度お試しください" });
+      if (Date.now() < session.shortenerRateLimitUntil) {
+        const seconds = Math.ceil((session.shortenerRateLimitUntil - Date.now()) / 1000);
         return sendJson(res, 429, { error: `is.gdの利用制限に達しました。約${seconds}秒待ってから再試行してください` });
       }
       try {
-        const history = await loadShortenerHistory();
+        const history = session.shortenerHistory;
         const cached = history.find((item) => item.originalUrl === input.originalUrl && item.customCode === input.customCode);
         if (cached) return sendJson(res, 200, { shortUrl: cached.shortUrl, cached: true, history });
 
-        shortenerRequestInFlight = true;
+        session.shortenerRequestInFlight = true;
         const endpoint = new URL("https://is.gd/create.php");
         endpoint.searchParams.set("format", "json");
         endpoint.searchParams.set("url", input.originalUrl);
@@ -214,7 +214,7 @@ const server = http.createServer(async (req, res) => {
         } finally { clearTimeout(timeout); }
         const result = await response.json().catch(() => ({}));
         if (result.errorcode) {
-          if (Number(result.errorcode) === 3) shortenerRateLimitUntil = Date.now() + 60_000;
+          if (Number(result.errorcode) === 3) session.shortenerRateLimitUntil = Date.now() + 60_000;
           const message = String(result.errormessage || "is.gdでエラーが発生しました");
           return sendJson(res, Number(result.errorcode) === 3 ? 429 : 400, { error: message, errorCode: Number(result.errorcode) });
         }
@@ -224,13 +224,13 @@ const server = http.createServer(async (req, res) => {
         }
         const entry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, title: input.title, originalUrl: input.originalUrl, shortUrl, customCode: input.customCode, createdAt: new Date().toISOString() };
         const nextHistory = [entry, ...history].slice(0, SHORTENER_HISTORY_LIMIT);
-        await saveShortenerHistory(nextHistory);
+        session.shortenerHistory = nextHistory;
         return sendJson(res, 200, { shortUrl, cached: false, history: nextHistory });
       } catch (e) {
         const message = e?.name === "AbortError" ? "is.gdへの接続がタイムアウトしました" : `短縮URLを発行できませんでした: ${e?.message ?? e}`;
         return sendJson(res, 502, { error: message });
       } finally {
-        shortenerRequestInFlight = false;
+        session.shortenerRequestInFlight = false;
       }
     }
 
@@ -680,3 +680,4 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`起動しました: http://${HOST}:${PORT}  （この PC からだけ開けます）`);
 });
+
