@@ -19,7 +19,7 @@ const SIGNATURE = "— by Byakuya Bot Tool";
 const SHORTENER_HISTORY_FILE = join(__dirname, "shortener-history.json");
 const SHORTENER_HISTORY_LIMIT = 100;
 let shortenerRateLimitUntil = 0;
-let session.shortenerRequestInFlight = false;
+
 
 async function loadShortenerHistory() {
   try {
@@ -680,4 +680,5 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`起動しました: http://${HOST}:${PORT}  （この PC からだけ開けます）`);
 });
+
 
