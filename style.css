@@ -1783,3 +1783,14 @@ textarea { resize: vertical; }
 .shortener-history-item time { color: var(--muted); font-size: 11px; }
 
 html.auth-pending #app-view,html.auth-pending #appSection,html.auth-pending #mainApp{display:none!important;visibility:hidden!important;}
+
+/* --- byakuyaAutoDeviceCss --- */
+html.device-mobile,html.device-mobile body{max-width:100%;overflow-x:hidden;-webkit-text-size-adjust:100%;}
+html.device-mobile input,html.device-mobile textarea,html.device-mobile select,html.device-mobile button{font-size:16px;}
+html.device-mobile button,html.device-mobile .btn,html.device-mobile [role="button"]{min-height:44px;touch-action:manipulation;}
+html.device-mobile body{padding-bottom:calc(78px + env(safe-area-inset-bottom,0px));}
+html.device-mobile .container,html.device-mobile .app,html.device-mobile .main,html.device-mobile .panel,html.device-mobile .card{width:100%!important;max-width:100%!important;}
+html.device-mobile .row,html.device-mobile .grid,html.device-mobile .flex,html.device-mobile .toolbar{flex-direction:column!important;align-items:stretch!important;gap:10px!important;}
+html.device-mobile .mobile-nav{display:grid!important;}
+html.device-desktop .mobile-nav{display:none!important;}
+html.auth-pending .mobile-nav{display:none!important;}

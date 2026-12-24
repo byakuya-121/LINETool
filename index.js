@@ -1552,3 +1552,28 @@ const sync=async()=>{try{const r=await fetch("/api/status",{cache:"no-store",cre
 addEventListener("pageshow",()=>{lock();sync();});addEventListener("DOMContentLoaded",()=>{lock();sync();});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){lock();sync();}});
 })();
+
+(()=>{
+if(window.__byakuyaAutoDevice)return;window.__byakuyaAutoDevice=true;
+const detect=()=>{
+  const mqWidth=window.matchMedia("(max-width: 768px)").matches;
+  const mqCoarse=window.matchMedia("(pointer: coarse)").matches;
+  const uaMobile=Boolean(navigator.userAgentData&&navigator.userAgentData.mobile)||/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||"");
+  const isMobile=mqWidth||(mqCoarse&&uaMobile)||(window.innerWidth<=640&&mqCoarse);
+  const root=document.documentElement;
+  root.dataset.device=isMobile?"mobile":"desktop";
+  root.classList.toggle("device-mobile",isMobile);
+  root.classList.toggle("device-desktop",!isMobile);
+  root.classList.toggle("touch-device",mqCoarse||navigator.maxTouchPoints>0);
+  const nav=document.querySelector(".mobile-nav");
+  const appEl=document.querySelector("#app-view, #appSection, #mainApp");
+  const locked=!appEl||appEl.hidden||root.classList.contains("auth-pending");
+  if(nav)nav.style.display=(isMobile&&!locked)?"grid":"none";
+};
+detect();
+addEventListener("resize",detect,{passive:true});
+addEventListener("orientationchange",detect,{passive:true});
+addEventListener("pageshow",detect);
+addEventListener("DOMContentLoaded",detect);
+new MutationObserver(detect).observe(document.documentElement,{attributes:true,attributeFilter:["class"]});
+})();
