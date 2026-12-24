@@ -33,6 +33,7 @@ function printPreview(chatMid, message) {
 function createInitOptions() {
   return {
     fetch: globalThis.fetch.bind(globalThis),
+    device: process.env.LINE_DEVICE?.trim() || "DESKTOPWIN",
   };
 }
 
@@ -124,3 +125,4 @@ main().catch((err) => {
   console.error("起動・送信エラー:", err);
   process.exitCode = 1;
 });
+
