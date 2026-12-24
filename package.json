@@ -1,0 +1,14 @@
+{
+  "name": "line-openchat-sender",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LINEJS で自分のアカウントからオープンチャットに送信する簡易ツール",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@evex-dev/linejs": "^3.6.14",
+    "qrcode": "^1.5.4"
+  }
+}

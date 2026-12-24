@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Byakuya Bot Tool</title>
+<link rel="icon" href="/img/logo.jpg" type="image/jpeg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg-blobs" aria-hidden="true"><span></span><span></span><span></span></div>
+
+<header class="topbar">
+  <button id="navOpen" class="brand brand-btn" type="button" aria-controls="navDrawer" aria-expanded="false">
+    <img class="logo-img" src="/img/logo.jpg" alt="白夜ボットツールのロゴ" width="34" height="34">
+    <span class="brand-name"><span class="grad">Byakuya Bot Tool</span></span>
+  </button>
+  <div class="top-right">
+    <div class="status" id="statusBadge">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">未ログイン</span>
+  </div>
+    <div id="meBox" class="me hidden">
+      <span class="me-icon"><img id="meIcon" alt="" hidden><span id="meInitial">?</span></span>
+      <span class="me-text">
+        <b id="meName">—</b>
+        <span class="me-mid-row">
+          <code id="meMid">—</code>
+          <button id="meMidToggle" class="me-toggle" type="button">表示</button>
+        </span>
+      </span>
+    </div>
+    <button id="logoutBtn" class="btn ghost small hidden" type="button">ログアウト</button>
+  </div>
+</header>
+
+<aside id="meDrawer" class="drawer hidden" aria-label="アカウント詳細">
+  <div class="drawer-head">
+    <h2>アカウント詳細</h2>
+    <button id="drawerClose" class="btn ghost small" type="button">閉じる</button>
+  </div>
+  <dl class="drawer-list">
+    <dt>名前</dt><dd id="dName">—</dd>
+    <dt>LINE ID</dt><dd id="dUserId">—</dd>
+    <dt>ステータス</dt><dd id="dStatus">—</dd>
+    <dt>MID</dt>
+    <dd class="drawer-mid">
+      <code id="dMid">—</code>
+      <button id="dMidToggle" class="me-toggle" type="button">表示</button>
+    </dd>
+  </dl>
+  <div class="share-box">
+    <span class="field-title">友だち追加リンク（LINE ID から作成）</span>
+    <div class="share-row">
+      <code id="shareLink">—</code>
+      <button id="shareCopyBtn" class="btn ghost small" type="button">コピー</button>
+    </div>
+    <div class="share-row">
+      <button id="qrBtn" class="btn ghost small" type="button">QRコードを表示</button>
+    </div>
+    <div id="qrBox" class="qr-box hidden"></div>
+    <p id="shareMsg" class="msg" role="status" aria-live="polite"></p>
+  </div>
+  <form id="nameForm" class="edit-form" autocomplete="off">
+    <label>名前（20 文字まで）
+      <input id="editName" type="text" maxlength="20" required>
+    </label>
+    <button class="btn small" type="submit">名前を変更</button>
+  </form>
+  <form id="statusForm" class="edit-form" autocomplete="off">
+    <label>ステータス（500 文字まで）
+      <textarea id="editStatus" rows="2" maxlength="500"></textarea>
+    </label>
+    <button class="btn small" type="submit">ステータスを変更</button>
+  </form>
+  <form id="pictureForm" class="edit-form" autocomplete="off">
+    <label>プロフィール画像（JPEG / PNG・2MB まで）
+      <input id="picFile" type="file" accept="image/jpeg,image/png">
+    </label>
+    <img id="picPreview" class="pic-preview hidden" alt="選んだ画像のプレビュー">
+    <button class="btn small" type="submit">画像を変更</button>
+  </form>
+  <p id="drawerMsg" class="msg drawer-note" role="status" aria-live="polite"></p>
+  <p class="msg drawer-note">変更すると、LINE のプロフィールが実際に書き換わります。</p>
+</aside>
+
+<main class="wrap">
+
+  <!-- 利用規約 -->
+  <div id="heroArt" class="hero">
+  <div class="hero-row"><div class="deco-col"><img class="deco" src="/img/deco-left.gif" alt=""></div><pre id="aaArt" class="aa-art aa-wide" aria-label="Welcome to">
+█████   ███   █████          ████                                        █████                █████                          █████                                         ███████████                   ████
+░░███   ░███  ░░███          ░░███                                       ░░███                ░░███                          ░░███                                         ░█░░░███░░░█                  ░░███
+ ░███   ░███   ░███   ██████  ░███   ██████   ██████  █████████████      ███████    ██████     ░███████  █████ ████  ██████   ░███ █████ █████ ████ █████ ████  ██████     ░   ░███  ░   ██████   ██████  ░███
+ ░███   ░███   ░███  ███░░███ ░███  ███░░███ ███░░███░░███░░███░░███    ░░░███░    ███░░███    ░███░░███░░███ ░███  ░░░░░███  ░███░░███ ░░███ ░███ ░░███ ░███  ░░░░░███        ░███     ███░░███ ███░░███ ░███
+ ░░███  █████  ███  ░███████  ░███ ░███ ░░░ ░███ ░███ ░███ ░███ ░███      ░███    ░███ ░███    ░███ ░███ ░███ ░███   ███████  ░██████░   ░███ ░███  ░███ ░███   ███████        ░███    ░███ ░███░███ ░███ ░███
+  ░░░█████░█████░   ░███░░░   ░███ ░███  ███░███ ░███ ░███ ░███ ░███      ░███ ███░███ ░███    ░███ ░███ ░███ ░███  ███░░███  ░███░░███  ░███ ░███  ░███ ░███  ███░░███        ░███    ░███ ░███░███ ░███ ░███
+    ░░███ ░░███     ░░██████  █████░░██████ ░░██████  █████░███ █████     ░░█████ ░░██████     ████████  ░░███████ ░░████████ ████ █████ ░░████████ ░░███████ ░░████████       █████   ░░██████ ░░██████  █████
+     ░░░   ░░░       ░░░░░░  ░░░░░  ░░░░░░   ░░░░░░  ░░░░░ ░░░ ░░░░░       ░░░░░   ░░░░░░     ░░░░░░░░    ░░░░░███  ░░░░░░░░ ░░░░ ░░░░░   ░░░░░░░░   ░░░░░███  ░░░░░░░░       ░░░░░     ░░░░░░   ░░░░░░  ░░░░░
+                                                                                                          ███ ░███                                   ███ ░███                                                  
+                                                                                                         ░░██████                                   ░░██████                                                   
+                                                                                                          ░░░░░░                                     ░░░░░░</pre></div>
+</div>
+  <section class="card narrow" id="termsCard">
+    <h2>利用規約への同意</h2>
+    <p class="scroll-hint" id="scrollHint">最後まで読むと同意できます ↓</p>
+    <div class="terms" id="termsBox">
+      <h3>利用規約</h3>
+      <p>このツールは LINEJS（非公式ライブラリ）で LINE アカウントを操作します。</p>
+      <ul>
+        <li>LINE の利用規約に違反するおそれがあり、アカウントが一時的または恒久的に制限される可能性があります。</li>
+        <li>メールアドレスでの繰り返しログインは、不正ログインと見なされることがあります。</li>
+        <li>ご自身が所有するアカウントでのみ使用してください。</li>
+        <li>他人の認証情報を入力しないでください。</li>
+        <li>これらのリスクは、使用者ご自身の責任で引き受けるものとします。</li>
+        <li>送信したメッセージは取り消せない場合があります。送信先を確認してから送ってください。</li>
+      </ul>
+
+      <h3>更新履歴</h3>
+      <dl class="history">
+        <dt>v0.2.3 <span>2026-12-24</span></dt>
+        <dd>Random Mention Attack からメッセージ入力欄を削除し、メンションのみの送信に対応。</dd>
+        <dt>v0.2.2 <span>2026-12-24</span></dt>
+        <dd>Random Mention Attack の画面構成を「送信」パネルと同じ形式に統一。</dd>
+        <dt>v0.2.1 <span>2026-12-24</span></dt>
+        <dd>Random Mention Attack を左のオープンチャット一覧（m...）選択と完全連動。</dd>
+        <dt>v0.1.0 <span>2026-12-24</span></dt>
+        <dd>初版リリース。ログイン、チャット一覧、チャット詳細、メッセージ送信、送信ログ。</dd>
+        <dt>v0.0.1 <span>2026-12-24</span></dt>
+        <dd>試作版。送信の動作確認。</dd>
+      </dl>
+    </div>
+    <label class="check">
+      <input type="checkbox" id="agree" disabled>
+      <span>上記の内容を読み、同意します</span>
+    </label>
+    <button id="agreeBtn" class="btn" disabled>同意して進む</button>
+  </section>
+
+  <!-- ログイン -->
+  <section class="card narrow hidden" id="loginCard">
+        <h2>ログイン</h2>
+    <div class="tabs" role="tablist">
+      <button class="tab on" type="button" data-tab="pw" role="tab" aria-selected="true">メール・パスワード</button>
+      <button class="tab" type="button" data-tab="token" role="tab" aria-selected="false">認証トークン</button>
+    </div>
+    <form id="tokenForm" class="hidden" autocomplete="off">
+      <label>認証トークン
+        <span class="pw-wrap">
+          <input id="authToken" type="password" required autocomplete="off" placeholder="認証トークンを貼り付け">
+          <button type="button" class="pw-toggle" data-target="authToken" aria-label="トークンを表示" aria-pressed="false">表示</button>
+        </span>
+      </label>
+      <button class="btn hold-btn" type="button" id="tokenLoginBtn">長押しでトークンログイン</button>
+    </form>
+    <form id="loginForm" autocomplete="off">
+      <div class="email-field">
+        <span class="field-title">メールアドレス</span>
+        <div class="email-row">
+          <input id="emailLocal" type="text" placeholder="@ より前" autocomplete="off" spellcheck="false">
+          <span id="atSign" class="at">@</span>
+          <select id="emailDomain" aria-label="ドメイン">
+            <option value="gmail.com">gmail.com</option>
+            <option value="outlook.com">outlook.com</option>
+            <option value="hotmail.com">hotmail.com</option>
+            <option value="live.jp">live.jp</option>
+            <option value="yahoo.com">yahoo.com</option>
+            <option value="yahoo.co.jp">yahoo.co.jp</option>
+            <option value="icloud.com">icloud.com</option>
+            <option value="__custom__">その他（自分で入力）</option>
+          </select>
+        </div>
+        <input id="emailDomainCustom" class="hidden email-custom" type="text" placeholder="メールアドレス全体（例: name@example.com）" autocomplete="off" spellcheck="false">
+        <input id="email" type="hidden">
+      </div>
+      <label>パスワード
+        <span class="pw-wrap">
+          <input id="password" type="password" autocomplete="new-password">
+          <button type="button" class="pw-toggle" data-target="password" aria-label="パスワードを表示" aria-pressed="false">表示</button>
+        </span>
+      </label>
+      <button class="btn hold-btn" type="button" id="loginBtn">長押しでログイン</button>
+    </form>
+    <div id="pincodeBox" class="pincode hidden">
+      <p>LINE アプリで次の番号を入力してください</p>
+      <div class="digits" id="pincode"></div>
+    </div>
+    <p id="loginMsg" class="msg" role="status" aria-live="polite"></p>
+
+    <div class="help-row">
+      <button id="helpBtn" class="help-btn" type="button" aria-expanded="false" aria-controls="helpBox" title="ログイン方法">?</button>
+    </div>
+    <div id="helpBox" class="help-box hidden">
+      <h3>ログイン方法</h3>
+      <p><b>メール・パスワード</b></p>
+      <ol>
+        <li>メールアドレスとパスワードを入力して「ログイン」を押します。</li>
+        <li>画面に表示される番号を、スマホの LINE アプリに入力します。</li>
+        <li>LINE 側で承認すると、ログインが完了します。</li>
+      </ol>
+      <p><b>認証トークン</b></p>
+      <ol>
+        <li>「認証トークン」のタブを選び、保存しておいたトークンを貼り付けます。</li>
+        <li>「トークンでログイン」を押します。番号の入力は不要です。</li>
+      </ol>
+      <p>何度も失敗すると、アカウントが一時的に制限されることがあります。間違えた場合は、少し時間をおいてください。</p>
+    </div>
+  </section>
+
+  <!-- メイン操作画面 -->
+  <section class="workspace hidden" id="sendCard">
+
+    <aside class="card side">
+      <div class="side-head">
+        <h2>参加中のオープンチャット</h2>
+        <button id="reloadChatsBtn" class="btn ghost small" type="button">更新</button>
+      </div>
+      <input id="chatFilter" type="search" placeholder="名前で絞り込み" autocomplete="off">
+      <ul id="chatList" class="chat-list" aria-live="polite"></ul>
+      <p id="chatListMsg" class="msg"></p>
+    </aside>
+
+    <div class="main-col" id="composeView">
+      <div class="card target-bar hidden" id="targetBar">
+        <div class="step-head"><span class="step-no">T</span><div><h3>送信先</h3><p class="step-help">左の「参加中のオープンチャット」から選ぶと m... の ID が反映されます。</p></div></div>
+        <div class="target">
+          <span class="label">選択中</span>
+          <span id="targetName" class="target-name">未選択</span>
+        </div>
+        <input id="chatMid" type="text" placeholder="m... （左の一覧から選択）" readonly>
+      </div>
+
+      <div class="dash" id="dash">
+        <p class="dash-title">機能を選んでください</p>
+        <input id="featureSearch" class="feature-search" type="search" placeholder="機能を検索（例: 送信、ノート、トークン、メンション）" autocomplete="off">
+        <p id="noFeature" class="msg hidden">該当する機能がありません</p>
+        <div class="tiles">
+          <button class="tile" type="button" data-panel="send">
+            <span class="tile-ico">✉</span>
+            <span class="tile-name">送信</span>
+            <span class="tile-sub">チャットに文章を送る</span>
+          </button>
+          <button class="tile" type="button" data-panel="mentionattack">
+            <span class="tile-ico">@</span>
+            <span class="tile-name">Random Mention Attack</span>
+            <span class="tile-sub">最大20人ずつ全員にランダム順でメンション送信</span>
+          </button>
+          <button class="tile" type="button" data-panel="note">
+            <span class="tile-ico">✎</span>
+            <span class="tile-name">ノート</span>
+            <span class="tile-sub">ノートの投稿と削除</span>
+          </button>
+          <button class="tile" type="button" data-panel="log">
+            <span class="tile-ico">≡</span>
+            <span class="tile-name">送信ログ</span>
+            <span class="tile-sub">送った内容の履歴</span>
+          </button>
+          <button class="tile" type="button" data-panel="token">
+            <span class="tile-ico">◈</span>
+            <span class="tile-name">トークン</span>
+            <span class="tile-sub">認証トークンの表示</span>
+          </button>
+          <button class="tile" type="button" data-panel="count">
+            <span class="tile-ico">#</span>
+            <span class="tile-name">文字数カウンター</span>
+            <span class="tile-sub">文字数と行数を数える（送信はしない）</span>
+          </button>
+          <button class="tile" type="button" data-panel="unicode">
+            <span class="tile-ico">U</span>
+            <span class="tile-name">ユニコード解析</span>
+            <span class="tile-sub">1文字ずつ、コードと見えない文字を調べる</span>
+          </button>
+          <button class="tile" type="button" data-panel="notesearch">
+            <span class="tile-ico">N</span>
+            <span class="tile-name">ノート検索</span>
+            <span class="tile-sub">部屋のノートを、投稿 ID と内容つきで見る</span>
+          </button>
+          <button class="tile" type="button" data-panel="shortener">
+            <span class="tile-ico">🔗</span>
+            <span class="tile-name">短縮URL発行</span>
+            <span class="tile-sub">URLの短縮</span>
+          </button>
+        </div>
+      </div>
+
+      <button id="dashBack" class="btn ghost small back-dash hidden" type="button">← 機能一覧に戻る</button>
+
+      <!-- 送信パネル -->
+      <section class="panel" data-panel="send">
+      <div class="card compose">
+        <form id="sendForm" autocomplete="off">
+          <div class="step">
+            <div class="step-head"><span class="step-no">1</span><div><h3>メッセージ</h3><p class="step-help">送る文章です。Ctrl + Enter でも送信できます。</p></div></div>
+            <textarea id="text" rows="4" maxlength="500" placeholder="ここに文章を入力" required></textarea>
+            <div class="step-foot">
+              <label class="check sig-check">
+                <input type="checkbox" id="signature" checked>
+                <span>末尾に「— by Byakuya Bot Tool」を付ける（おすすめ）</span>
+              </label>
+              <span id="counter" class="counter">0 / 500</span>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-head"><span class="step-no">2</span><div><h3>送信の設定</h3><p class="step-help">1 回だけなら、そのままで大丈夫です。連続で送る場合だけ変更してください。</p></div></div>
+            <div class="burst-row">
+              <label class="burst-field">回数
+                <span class="field-help">1〜12 回（空欄や 1 なら 1 回）</span>
+                <input id="burstCount" type="number" min="1" max="12" value="1">
+              </label>
+              <label class="burst-field">間隔（秒）
+                <span class="field-help">4 秒以上（空欄なら 4 秒）</span>
+                <input id="burstInterval" type="number" min="4" step="1" placeholder="4">
+              </label>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-head"><span class="step-no">3</span><div><h3>送信</h3><p class="step-help">送信すると、右下の送信ログに記録されます。</p></div></div>
+            <div class="compose-foot">
+              <button id="stopBtn" class="btn ghost small hidden" type="button">連続送信を停止</button>
+              <button class="btn send" type="submit" id="sendBtn">
+                <span class="btn-label">送信する</span>
+                <span class="ripple" aria-hidden="true"></span>
+              </button>
+            </div>
+          </div>
+        </form>
+        <p id="sendMsg" class="msg" role="status" aria-live="polite"></p>
+      </div>
+      </section>
+
+      <!-- Random Mention Attack（メッセージ入力欄なし・メンションのみ送信） -->
+      <section class="panel" data-panel="mentionattack">
+        <div class="card compose">
+          <form id="mentionAttackForm" autocomplete="off">
+            <div class="step">
+              <div class="step-head"><span class="step-no">1</span><div><h3>メッセージ（任意）</h3><p class="step-help">メンションと一緒に送る文章です。空欄ならメンションのみ送信します。</p></div></div>
+              <textarea id="mentionText" rows="3" maxlength="400" placeholder="一緒に送るメッセージを入力（任意）"></textarea>
+              <div class="step-foot">
+                <span class="field-help">メンション対象と合わせて 500 文字以内に収まります</span>
+                <span id="mentionCounter" class="counter">0 / 400</span>
+              </div>
+            </div>
+
+            <div class="step">
+              <div class="step-head"><span class="step-no">2</span><div><h3>送信の設定</h3><p class="step-help">1 回につき最大 20 人まで全員に順番にメンションします。</p></div></div>
+              <div class="burst-row">
+                <label class="burst-field">回数
+                  <span class="field-help">1〜12 回（自動ON時は必要回数）</span>
+                  <input id="mentionBurstCount" type="number" min="1" max="12" value="1">
+                </label>
+                <label class="burst-field">間隔（秒）
+                  <span class="field-help">0.5〜60 秒・0.1 秒単位（空欄なら 4 秒）</span>
+                  <input id="mentionBurstInterval" type="number" min="0.5" max="60" step="0.1" placeholder="4">
+                </label>
+              </div>
+              <div class="burst-row">
+                <label class="burst-field">1回あたりの人数
+                  <span class="field-help">1〜20 人（重複なし・全員到達）</span>
+                  <input id="mentionPickCount" type="number" min="1" max="20" value="20">
+                </label>
+                <label class="burst-field">対象メンバー
+                  <span class="field-help">左の一覧で選んだ部屋の参加者</span>
+                  <button id="mentionReloadMembersBtn" class="btn ghost small" type="button">メンバー更新</button>
+                </label>
+              </div>
+              <label class="check sig-check">
+                <input type="checkbox" id="mentionCoverAll" checked>
+                <span>プール全員に 1 周するまで自動で連投する（上限 12 回）</span>
+              </label>
+              <label class="check sig-check">
+                <input type="checkbox" id="mentionSignature">
+                <span>末尾に「— by Byakuya Bot Tool」を付ける</span>
+              </label>
+              <p id="mentionPoolInfo" class="msg" style="text-align:left; margin-top:4px;">左のオープンチャット一覧から送信先（m...）を選んでください</p>
+            </div>
+
+            <div class="step">
+              <div class="step-head"><span class="step-no">3</span><div><h3>送信</h3><p class="step-help">送信すると、送信ログに記録されます。</p></div></div>
+              <div class="compose-foot">
+                <button id="mentionStopBtn" class="btn ghost small hidden" type="button">連続送信を停止</button>
+                <button class="btn send" type="submit" id="mentionAttackBtn">
+                  <span class="btn-label">送信する</span>
+                  <span class="ripple" aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
+          </form>
+          <p id="mentionAttackMsg" class="msg" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section class="panel" data-panel="note">
+      <div class="card note-card">
+        <form id="noteForm" autocomplete="off">
+          <div class="step-head"><span class="step-no">N</span><div><h3>ノート投稿</h3><p class="step-help">送信先は上の「送信先」で選んだチャットです。ノートはタイムラインに残ります。</p></div></div>
+          <textarea id="noteText" rows="3" maxlength="500" placeholder="ノートの内容を入力" required></textarea>
+          <div class="burst-row">
+            <label class="burst-field">回数
+              <span class="field-help">1〜12 回</span>
+              <input id="noteCount" type="number" min="1" max="12" value="1">
+            </label>
+            <label class="burst-field">間隔（秒）
+              <span class="field-help">4 秒以上（空欄なら 4 秒）</span>
+              <input id="noteInterval" type="number" min="4" step="1" placeholder="4">
+            </label>
+          </div>
+          <div class="step-foot">
+            <label class="check">
+              <input type="checkbox" id="noteSignature" checked>
+              <span>末尾に「— by Byakuya Bot Tool」を付ける</span>
+            </label>
+            <button class="btn send" type="submit" id="noteBtn"><span class="btn-label">ノートを投稿</span></button>
+          </div>
+        </form>
+        <p id="noteMsg" class="msg" role="status" aria-live="polite"></p>
+      </div>
+      <div class="card note-card danger-card">
+        <div class="step-head"><span class="step-no danger-no">!</span><div><h3>ノート削除</h3><p class="step-help">選んだチャットにある<b>全員のノート</b>を削除します（他の人のノートも含みます）。<b>取り消しはできません。</b></p></div></div>
+        <div class="step-foot">
+          <span id="deleteMsg" class="msg"></span>
+          <button id="deleteNotesBtn" class="btn danger" type="button">全員のノートを削除</button>
+        </div>
+      </div>
+      </section>
+
+      <section class="panel" data-panel="log">
+      <div class="card log">
+        <div class="side-head">
+          <h2>送信ログ</h2>
+          <button id="clearLogBtn" class="btn ghost small" type="button">クリア</button>
+        </div>
+        <ul id="sendLog" class="send-log"></ul>
+        <p id="logEmpty" class="msg">まだ送信はありません</p>
+      </div>
+      </section>
+
+<section class="panel" data-panel="count">
+  <div class="card">
+    <div class="step-head"><span class="step-no">#</span><div><h3>文字数カウンター</h3><p class="step-help">文字を入れると、文字数と行数を数えます。LINE に送る前の確認用です。送信はしません。</p></div></div>
+    <p class="msg count-stats"><span id="countNum">0</span> 文字 ・ <span id="countLines">0</span> 行 ・ 送信の上限は 500 文字</p>
+    <p id="countWarn" class="msg err hidden">500 文字を超えています</p>
+    <textarea id="countInput" rows="6" placeholder="ここに文字を入れてください"></textarea>
+  </div>
+</section>
+<section class="panel" data-panel="unicode">
+  <div class="card">
+    <div class="step-head"><span class="step-no">U</span><div><h3>ユニコード解析</h3><p class="step-help">貼った文字を 1 文字ずつ調べます。見えない文字（空白の種類、制御文字、書式の文字）には印を付けます。送信はしません。</p></div></div>
+    <textarea id="uniInput" rows="5" placeholder="調べたい文字を貼ってください（先頭 300 文字まで表示）"></textarea>
+    <p id="uniSummary" class="msg"></p>
+    <div class="uni-wrap"><table class="uni-table"><thead><tr><th>文字</th><th>コード</th><th>10進</th><th>注意</th></tr></thead><tbody id="uniBody"></tbody></table></div>
+  </div>
+</section>
+<section class="panel" data-panel="notesearch">
+  <div class="card">
+    <div class="step-head"><span class="step-no">N</span><div><h3>ノート検索</h3><p class="step-help">参加中のオープンチャットを選ぶと、そのノートを見られます。投稿 ID と内容を表示します。</p></div></div>
+    <div class="find-row">
+      <select id="noteRoom" aria-label="部屋を選ぶ"></select>
+      <button id="noteLoadBtn" class="btn small" type="button">読み込む</button>
+    </div>
+    <div class="note-room-box">
+      <span class="note-label">部屋 ID</span>
+      <code id="noteRoomId" class="note-code">—</code>
+      <button id="noteCopyRoomBtn" class="btn ghost small" type="button">コピー</button>
+    </div>
+    <input id="noteFilter" class="feature-search" type="search" placeholder="読み込んだノートを検索（本文・投稿 ID）" autocomplete="off">
+    <p id="noteTotal" class="msg note-total" aria-live="polite"></p>
+    <p id="noteSearchMsg" class="msg" role="status" aria-live="polite"></p>
+    <div id="noteList" class="note-list"></div>
+    <button id="noteMoreBtn" class="btn ghost small hidden" type="button">もっと読む</button>
+  </div>
+</section>
+<section class="panel" data-panel="token">
+      <div class="card token-card">
+        <div class="side-head">
+          <h2>認証トークン</h2>
+          <div class="token-actions">
+            <button id="tokenToggleBtn" class="btn ghost small" type="button">表示</button>
+            <button id="tokenCopyBtn" class="btn ghost small" type="button">コピー</button>
+          </div>
+        </div>
+        <p class="msg token-note">このトークンは、ログインに使えるため、他人に見せないでください。</p>
+        <code id="tokenValue" class="token-value">••••••••••••••••••••</code>
+        <div class="token-check">
+          <button id="tokenCheckBtn" class="btn ghost small" type="button">有効か確認</button>
+          <span id="tokenCheckResult" class="check-result">未確認</span>
+        </div>
+        <p id="tokenMsg" class="msg"></p>
+      </div>
+      </section>
+
+      <section class="panel shortener-panel" data-panel="shortener" aria-label="短縮URL発行">
+        <div class="card">
+          <div class="side-head"><h2>短縮URL発行</h2></div>
+          <p class="step-help">is.gdを利用してURLを短縮します。</p>
+          <div class="step">
+            <label for="shortUrlInput">短縮するURL</label>
+            <input id="shortUrlInput" type="url" inputmode="url" placeholder="https://example.com/long-url" autocomplete="url">
+          </div>
+          <div class="step">
+            <label>短縮サービス</label>
+            <div class="shortener-provider" aria-label="短縮サービス is.gd 固定">
+              <strong>is.gd</strong><span>無料・APIキー不要</span>
+            </div>
+          </div>
+          <div class="step">
+            <label for="shortUrlTitle">タイトル（任意）</label>
+            <input id="shortUrlTitle" type="text" placeholder="URLのタイトル" maxlength="100">
+          </div>
+          <div class="step">
+            <label for="shortUrlCustom">カスタムコード（任意）</label>
+            <input id="shortUrlCustom" type="text" placeholder="英数字と _（5〜30文字）" maxlength="30" autocomplete="off">
+          </div>
+          <div class="compose-foot">
+            <button id="shortenerBtn" class="btn send" type="button">短縮URLを発行</button>
+          </div>
+          <div id="shortenerResult" class="shortener-result hidden" aria-live="polite">
+            <h3>発行結果</h3>
+            <code id="shortenedUrl" class="token-value"></code>
+            <button id="copyShortUrlBtn" class="btn ghost small" type="button">コピー</button>
+          </div>
+          <p id="shortenerMsg" class="msg" role="status" aria-live="polite"></p>
+        </div>
+        <div class="card">
+          <div class="side-head">
+            <h2>発行履歴</h2>
+            <button id="reloadShortUrlsBtn" class="btn ghost small" type="button">更新</button>
+          </div>
+          <ul id="shortUrlHistory" class="send-log"></ul>
+          <p id="shortUrlEmpty" class="msg">まだ発行履歴はありません</p>
+        </div>
+      </section>
+    </div>
+
+    <div class="main-col hidden" id="detailView">
+      <div class="card detail">
+        <div class="detail-head">
+          <button id="backBtn" class="btn ghost small" type="button">← 戻る</button>
+          <button id="recordBtn" class="btn ghost small" type="button">記録を開始</button>
+          <button id="useTargetBtn" class="btn small" type="button">このチャットに送る</button>
+        </div>
+        <h2 id="detailName" class="detail-name">読み込み中…</h2>
+        <div class="detail-meta">
+          <span>チャット ID: <code id="detailMid"></code>
+            <button id="copyMidBtn" class="btn ghost small" type="button">コピー</button>
+          </span>
+          <span>メンバー数: <b id="detailCount">-</b></span>
+        </div>
+        <div class="member-tools">
+          <input id="memberSearch" type="search" placeholder="名前や PID で検索" autocomplete="off">
+          <select id="roleFilter" aria-label="権限で絞り込み">
+            <option value="all">すべての権限</option>
+            <option value="1">管理者</option>
+            <option value="2">副管理者</option>
+            <option value="10">メンバー</option>
+          </select>
+        </div>
+        <p id="detailMsg" class="msg"></p>
+        <ul id="memberList" class="member-list"></ul>
+        <div id="recordPanel" class="record-panel hidden">
+          <div class="side-head">
+            <h3 id="recordTitle">発言ログ</h3>
+            <button id="recordClose" class="btn ghost small" type="button">閉じる</button>
+          </div>
+          <p class="step-help">記録を開始してから届いた発言だけが出ます。</p>
+          <ul id="recordList" class="record-list"></ul>
+          <p id="recordMsg" class="msg"></p>
+        </div>
+      </div>
+    </div>
+
+  </section>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="index.js" defer></script>
+  <div id="navBackdrop" class="nav-backdrop" aria-hidden="true"></div>
+  <aside id="navDrawer" class="nav-drawer" aria-hidden="true" aria-label="メニュー">
+    <div class="nav-head">
+      <span class="grad nav-title">メニュー</span>
+      <button id="navClose" class="btn ghost small" type="button">閉じる</button>
+    </div>
+    <div class="nav-section">
+      <p class="nav-label">機能へ移動</p>
+      <button class="nav-item" type="button" data-go="send">送信</button>
+      <button class="nav-item" type="button" data-go="mentionattack">Random Mention Attack</button>
+      <button class="nav-item" type="button" data-go="note">ノート</button>
+      <button class="nav-item" type="button" data-go="log">送信ログ</button>
+      <button class="nav-item" type="button" data-go="token">トークン</button>
+      <button class="nav-item" type="button" data-go="count">文字数カウンター</button>
+      <button class="nav-item" type="button" data-go="unicode">ユニコード解析</button>
+      <button class="nav-item" type="button" data-go="notesearch">ノート検索</button>
+      <button class="nav-item" type="button" data-go="shortener">短縮URL発行</button>
+    </div>
+    <div class="nav-section">
+      <p class="nav-label">使い方</p>
+      <ul class="nav-help">
+        <li>ログイン後、機能の一覧から使いたい機能を選びます。</li>
+        <li>送信先は、参加中のチャットの一覧から選びます。</li>
+        <li>メンバーを押すと、その人の記録が開きます。</li>
+        <li>困ったときは、下のサポートを見てください。</li>
+      </ul>
+    </div>
+    <div class="nav-section">
+      <p class="nav-label">サポート</p>
+      <a id="supportLink" class="nav-item" href="#" target="_blank" rel="noopener noreferrer" hidden>サポートを開く</a>
+      <figure class="support-figure">
+        <img class="support-qr" src="/img/support-qr.png" alt="公式 LINE の窓口の QR コード" width="180" height="180">
+        <figcaption class="msg">QR コードを、スマホの LINE で読み取ってください。</figcaption>
+      </figure>
+      <p id="supportNote" class="msg">サポートの窓口は準備中です。</p>
+    </div>
+    <div class="nav-section">
+      <button id="navLogout" class="nav-item nav-danger" type="button">ログアウト</button>
+    </div>
+  </aside>
+</body>
+</html>

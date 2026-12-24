@@ -1,0 +1,1545 @@
+// フロントエンド。server.mjs が 127.0.0.1 で提供する API を呼びます。
+const $ = (id) => document.getElementById(id);
+
+const termsCard = $("termsCard");
+const loginCard = $("loginCard");
+const sendCard = $("sendCard");
+const agree = $("agree");
+const agreeBtn = $("agreeBtn");
+const loginForm = $("loginForm");
+const loginBtn = $("loginBtn");
+const pincodeBox = $("pincodeBox");
+const pincodeEl = $("pincode");
+const loginMsg = $("loginMsg");
+const sendForm = $("sendForm");
+const sendBtn = $("sendBtn");
+const sendMsg = $("sendMsg");
+const logoutBtn = $("logoutBtn");
+const toast = $("toast");
+const statusDot = $("statusDot");
+const statusText = $("statusText");
+const chatList = $("chatList");
+const chatListMsg = $("chatListMsg");
+const chatFilter = $("chatFilter");
+const chatMidInput = $("chatMid");
+const textInput = $("text");
+const counter = $("counter");
+const targetName = $("targetName");
+const sendLog = $("sendLog");
+const logEmpty = $("logEmpty");
+
+let toastTimer = null;
+let pollTimer = null;
+let chats = [];
+let selectedMid = "";
+
+// ---------- 共通 ----------
+function showToast(text, isError = false) {
+  toast.textContent = text;
+  toast.classList.toggle("err", isError);
+  toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+}
+
+function setMsg(el, text, kind) {
+  if (!el) return;
+  el.textContent = text;
+  el.classList.remove("ok", "err");
+  if (kind) {
+    void el.offsetWidth; // アニメーションを再生し直す
+    el.classList.add(kind);
+  }
+}
+
+function setStatus(kind, text) {
+  statusDot.className = `dot ${kind}`;
+  statusText.textContent = text;
+}
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok && res.status !== 202) throw new Error(data.error || `エラー (${res.status})`);
+  return data;
+}
+
+function showCard(card) {
+  card.classList.remove("hidden");
+  $("heroArt").classList.toggle("hidden", card === sendCard);
+  if (card === sendCard) {
+    $("logoutBtn").classList.remove("hidden");
+    loadMe();
+    loadChats();
+  }
+}
+
+// ---------- ログイン画面の AA アート（1 行ずつ出す） ----------
+function revealArt(art) {
+  const lines = art.textContent.split("\n");
+  art.textContent = "";
+  lines.forEach((line, i) => {
+    [...line].forEach((ch, j) => {
+      if (ch === " ") {
+        art.appendChild(document.createTextNode(" "));
+        return;
+      }
+      const span = document.createElement("span");
+      span.className = "aa-ch";
+      span.style.animationDelay = `${(i * 0.1 + j * 0.012).toFixed(3)}s`;
+      span.textContent = ch;
+      art.appendChild(span);
+    });
+    if (i < lines.length - 1) art.appendChild(document.createTextNode("\n"));
+  });
+}
+
+document.querySelectorAll(".aa-art").forEach(revealArt);
+
+// ---------- 右上: ログイン中の自分 ----------
+let meRealMid = "";
+let meMidRevealed = false;
+let meInfo = null;
+let drawerMidRevealed = false;
+
+function renderMeMid() {
+  const el = $("meMid");
+  if (!meRealMid) {
+    el.textContent = "—";
+    return;
+  }
+  el.textContent = meMidRevealed ? meRealMid : "•".repeat(Math.min(meRealMid.length, 16));
+  $("meMidToggle").textContent = meMidRevealed ? "隠す" : "表示";
+}
+
+function renderDrawer() {
+  const mid = meRealMid;
+  $("dName").textContent = meInfo?.name || "（名前なし）";
+  $("dUserId").textContent = meInfo?.userId || "（未設定）";
+  $("dStatus").textContent = meInfo?.statusMessage || "（未設定）";
+  $("dMid").textContent = mid ? (drawerMidRevealed ? mid : "•".repeat(Math.min(mid.length, 16))) : "—";
+  $("dMidToggle").textContent = drawerMidRevealed ? "隠す" : "表示";
+  const userId = meInfo?.userId || "";
+  const link = userId ? `https://line.me/ti/p/~${userId}` : "";
+  $("shareLink").textContent = link || "LINE ID が未設定のため作れません";
+  $("shareCopyBtn").disabled = !link;
+  $("editName").value = meInfo?.name || "";
+  $("editStatus").value = meInfo?.statusMessage || "";
+}
+
+async function saveProfile(body, label) {
+  if (!confirm(`LINE のプロフィールの${label}を変更します。よろしいですか？`)) return;
+  setMsg($("drawerMsg"), "変更しています…");
+  try {
+    await api("/api/profile", body);
+    setMsg($("drawerMsg"), `${label}を変更しました`, "ok");
+    await loadMe();
+    renderDrawer();
+  } catch (err) {
+    setMsg($("drawerMsg"), err.message, "err");
+  }
+}
+
+$("qrBtn").addEventListener("click", async () => {
+  const box = $("qrBox");
+  try {
+    const r = await api("/api/share-qr");
+    box.innerHTML = r.svg;
+    box.classList.remove("hidden");
+    setMsg($("shareMsg"), "QR コードを表示しました", "ok");
+  } catch (err) {
+    box.classList.add("hidden");
+    setMsg($("shareMsg"), err.message, "err");
+  }
+});
+
+$("shareCopyBtn").addEventListener("click", async () => {
+  const link = $("shareLink").textContent;
+  try {
+    await navigator.clipboard.writeText(link);
+    setMsg($("shareMsg"), "コピーしました", "ok");
+  } catch {
+    setMsg($("shareMsg"), "コピーできませんでした。リンクを選んで手でコピーしてください", "err");
+  }
+});
+
+$("nameForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  saveProfile({ name: $("editName").value }, "名前");
+});
+$("statusForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  saveProfile({ statusMessage: $("editStatus").value }, "ステータス");
+});
+
+$("picFile").addEventListener("change", () => {
+  const file = $("picFile").files[0];
+  const img = $("picPreview");
+  if (!file) {
+    img.classList.add("hidden");
+    img.removeAttribute("src");
+    return;
+  }
+  img.src = URL.createObjectURL(file);
+  img.classList.remove("hidden");
+});
+
+$("pictureForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const file = $("picFile").files[0];
+  if (!file) return setMsg($("drawerMsg"), "画像を選んでください", "err");
+  if (!["image/jpeg", "image/png"].includes(file.type)) return setMsg($("drawerMsg"), "JPEG か PNG を選んでください", "err");
+  if (file.size > 2 * 1024 * 1024) return setMsg($("drawerMsg"), "画像は 2MB 以下にしてください", "err");
+  if (!confirm("LINE のプロフィール画像を変更します。よろしいですか？")) return;
+  setMsg($("drawerMsg"), "変更しています…");
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("画像を読めませんでした"));
+      reader.readAsDataURL(file);
+    });
+    await api("/api/profile-picture", { image: dataUrl, type: file.type });
+    setMsg($("drawerMsg"), "プロフィール画像を変更しました。反映まで少し時間がかかることがあります", "ok");
+    $("picFile").value = "";
+    $("picPreview").classList.add("hidden");
+    await loadMe();
+  } catch (err) {
+    setMsg($("drawerMsg"), err.message, "err");
+  }
+});
+
+$("meBox").addEventListener("click", () => {
+  if (!meInfo) return;
+  renderDrawer();
+  $("meDrawer").classList.remove("hidden");
+});
+$("drawerClose").addEventListener("click", () => $("meDrawer").classList.add("hidden"));
+$("dMidToggle").addEventListener("click", () => {
+  drawerMidRevealed = !drawerMidRevealed;
+  renderDrawer();
+});
+$("meMidToggle").addEventListener("click", () => {
+  if (!meRealMid) return;
+  meMidRevealed = !meMidRevealed;
+  renderMeMid();
+});
+
+async function loadMe() {
+  const box = $("meBox");
+  try {
+    const me = await api("/api/me");
+    $("meName").textContent = me.name || "（名前なし）";
+    meRealMid = me.mid || "";
+    meInfo = me;
+    meMidRevealed = false;
+    renderMeMid();
+    statusText.textContent = `ログイン中：${me.name || "（名前なし）"}`;
+    const initial = (me.name || "?").trim().charAt(0).toUpperCase() || "?";
+    $("meInitial").textContent = initial;
+    const img = $("meIcon");
+    if (me.pictureUrl) {
+      img.onload = () => { img.hidden = false; $("meInitial").hidden = true; };
+      img.onerror = () => { img.hidden = true; $("meInitial").hidden = false; };
+      img.src = me.pictureUrl;
+    } else {
+      img.hidden = true;
+      $("meInitial").hidden = false;
+    }
+    box.classList.remove("hidden");
+  } catch (err) {
+    $("meName").textContent = "取得できませんでした";
+    meRealMid = "";
+    $("meMid").textContent = err.message;
+    $("meMid").title = "";
+    $("meIcon").hidden = true;
+    $("meInitial").hidden = false;
+    $("meInitial").textContent = "!";
+    box.classList.remove("hidden");
+  }
+}
+
+function timeNow() {
+  return new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+// ---------- 利用規約 ----------
+const termsBox = $("termsBox");
+const scrollHint = $("scrollHint");
+
+function checkTermsEnd() {
+  const atEnd = termsBox.scrollTop + termsBox.clientHeight >= termsBox.scrollHeight - 6;
+  if (atEnd) {
+    agree.disabled = false;
+    scrollHint.textContent = "読みました。同意できます";
+    scrollHint.classList.add("done");
+    termsBox.removeEventListener("scroll", checkTermsEnd);
+  }
+}
+
+termsBox.addEventListener("scroll", checkTermsEnd);
+window.addEventListener("load", checkTermsEnd);
+
+agree.addEventListener("change", () => { agreeBtn.disabled = !agree.checked; });
+
+agreeBtn.addEventListener("click", () => {
+  termsCard.classList.add("hidden");
+  showCard(loginCard);
+  setStatus("idle", "未ログイン");
+});
+
+// ---------- パスワード・トークンの表示切り替え ----------
+document.querySelectorAll(".pw-toggle").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const input = $(btn.dataset.target);
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    btn.textContent = show ? "隠す" : "表示";
+    btn.setAttribute("aria-pressed", String(show));
+    btn.setAttribute("aria-label", show ? "非表示にする" : "表示する");
+  });
+});
+
+// ---------- ログイン方法の説明（?） ----------
+const helpBtn = $("helpBtn");
+const helpBox = $("helpBox");
+helpBtn.addEventListener("click", () => {
+  const open = helpBox.classList.toggle("hidden") === false;
+  helpBtn.setAttribute("aria-expanded", String(open));
+  helpBtn.classList.toggle("on", open);
+});
+
+// ---------- ログイン方法のタブ ----------
+const tokenForm = $("tokenForm");
+document.querySelectorAll(".tab").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    const isToken = tab.dataset.tab === "token";
+    document.querySelectorAll(".tab").forEach((t) => {
+      const on = t === tab;
+      t.classList.toggle("on", on);
+      t.setAttribute("aria-selected", String(on));
+    });
+    loginForm.classList.toggle("hidden", isToken);
+    tokenForm.classList.toggle("hidden", !isToken);
+    pincodeBox.classList.add("hidden");
+    setMsg(loginMsg, "");
+  });
+});
+
+// ---------- 認証トークンでログイン ----------
+tokenForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!tokenHoldOk) {
+    setMsg(loginMsg, "トークンでログインのボタンを長押ししてください", "err");
+    return;
+  }
+  tokenHoldOk = false;
+  const tokenLoginBtn = $("tokenLoginBtn");
+  tokenLoginBtn.disabled = true;
+  setMsg(loginMsg, "トークンでログインしています…");
+  setStatus("busy", "ログイン中");
+  try {
+    await api("/api/login-token", { authToken: $("authToken").value });
+    $("authToken").value = "";
+    checkStatus();
+  } catch (err) {
+    setMsg(loginMsg, err.message, "err");
+    setStatus("error", "エラー");
+  } finally {
+    tokenLoginBtn.disabled = false;
+  }
+});
+
+// ---------- 認証トークンの表示・コピー ----------
+const tokenValue = $("tokenValue");
+const tokenToggleBtn = $("tokenToggleBtn");
+let tokenCache = "";
+let tokenRevealed = false;
+
+async function fetchToken() {
+  if (!tokenCache) {
+    const data = await api("/api/token");
+    tokenCache = data.token;
+  }
+  return tokenCache;
+}
+
+tokenToggleBtn.addEventListener("click", async () => {
+  if (tokenRevealed) {
+    tokenRevealed = false;
+    tokenValue.textContent = "••••••••••••••••••••";
+    tokenToggleBtn.textContent = "表示";
+    return;
+  }
+  try {
+    tokenValue.textContent = await fetchToken();
+    tokenRevealed = true;
+    tokenToggleBtn.textContent = "隠す";
+    setMsg($("tokenMsg"), "");
+  } catch (err) {
+    setMsg($("tokenMsg"), err.message, "err");
+  }
+});
+
+$("tokenCopyBtn").addEventListener("click", async () => {
+  try {
+    const token = await fetchToken();
+    await navigator.clipboard.writeText(token);
+    setMsg($("tokenMsg"), "コピーしました", "ok");
+    showToast("トークンをコピーしました");
+  } catch (err) {
+    setMsg($("tokenMsg"), `コピーに失敗しました: ${err.message}`, "err");
+  }
+});
+
+$("tokenCheckBtn").addEventListener("click", async () => {
+  const btn = $("tokenCheckBtn");
+  const result = $("tokenCheckResult");
+  btn.disabled = true;
+  result.className = "check-result";
+  result.textContent = "確認中…";
+  try {
+    const r = await api("/api/token-check");
+    const time = new Date(r.checkedAt || Date.now()).toLocaleTimeString("ja-JP");
+    if (r.valid) {
+      result.classList.add("ok");
+      result.textContent = `有効です（${time} 確認）`;
+    } else {
+      result.classList.add("err");
+      result.textContent = `無効、または切れています: ${r.reason || "不明"}`;
+    }
+  } catch (err) {
+    result.classList.add("err");
+    result.textContent = `確認できませんでした: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+function resetTokenView() {
+  tokenCache = "";
+  tokenRevealed = false;
+  tokenValue.textContent = "••••••••••••••••••••";
+  tokenToggleBtn.textContent = "表示";
+  setMsg($("tokenMsg"), "");
+  $("tokenCheckResult").className = "check-result";
+  $("tokenCheckResult").textContent = "未確認";
+}
+
+// ---------- メールアドレス ----------
+const emailLocal = $("emailLocal");
+const emailDomain = $("emailDomain");
+const emailDomainCustom = $("emailDomainCustom");
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function syncEmail() {
+  const custom = emailDomain.value === "__custom__";
+  let address = "";
+  if (custom) {
+    address = emailDomainCustom.value.trim();
+  } else {
+    const local = emailLocal.value.trim();
+    address = local ? `${local}@${emailDomain.value}` : "";
+  }
+  $("email").value = EMAIL_PATTERN.test(address) ? address : "";
+}
+
+emailDomain.addEventListener("change", () => {
+  const custom = emailDomain.value === "__custom__";
+  emailDomainCustom.classList.toggle("hidden", !custom);
+  emailLocal.classList.toggle("hidden", custom);
+  $("atSign").classList.toggle("hidden", custom);
+  syncEmail();
+});
+emailLocal.addEventListener("input", syncEmail);
+emailDomainCustom.addEventListener("input", syncEmail);
+syncEmail();
+
+// ---------- 長押し ----------
+const HOLD_MS = 1200;
+function attachHold(btn, onConfirm, hintEl) {
+  let start = 0;
+  let raf = 0;
+  const tick = (now) => {
+    const p = Math.min((now - start) / HOLD_MS, 1);
+    btn.style.setProperty("--hold", p.toFixed(3));
+    if (p >= 1) {
+      cancel(false);
+      onConfirm();
+      return;
+    }
+    raf = requestAnimationFrame(tick);
+  };
+  const begin = () => {
+    if (raf || btn.disabled) return;
+    start = performance.now();
+    raf = requestAnimationFrame(tick);
+  };
+  const cancel = (showHint = true) => {
+    if (!raf) return;
+    cancelAnimationFrame(raf);
+    raf = 0;
+    btn.style.setProperty("--hold", "0");
+    if (showHint) setMsg(hintEl, "長押しで確定します", "");
+  };
+  btn.addEventListener("pointerdown", (e) => { if (e.button === 0) begin(); });
+  ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => btn.addEventListener(ev, () => cancel()));
+  btn.addEventListener("keydown", (e) => {
+    if ((e.key === " " || e.key === "Enter") && !e.repeat) {
+      e.preventDefault();
+      begin();
+    }
+  });
+  btn.addEventListener("keyup", (e) => {
+    if (e.key === " " || e.key === "Enter") cancel();
+  });
+}
+
+let loginHoldOk = false;
+let tokenHoldOk = false;
+attachHold(loginBtn, () => { loginHoldOk = true; loginForm.requestSubmit(); }, loginMsg);
+attachHold($("tokenLoginBtn"), () => { tokenHoldOk = true; tokenForm.requestSubmit(); }, loginMsg);
+
+loginForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!loginHoldOk) {
+    setMsg(loginMsg, "ログインボタンを長押ししてください", "err");
+    return;
+  }
+  loginHoldOk = false;
+  syncEmail();
+  if (!$("email").value) {
+    setMsg(loginMsg, "メールアドレスを正しく入力してください（例: name@gmail.com）", "err");
+    return;
+  }
+  loginBtn.disabled = true;
+  setMsg(loginMsg, "ログインしています…");
+  setStatus("busy", "ログイン中");
+  try {
+    await api("/api/login", {
+      email: $("email").value.trim(),
+      password: $("password").value,
+    });
+    $("password").value = "";
+    startPolling();
+  } catch (err) {
+    loginBtn.disabled = false;
+    setMsg(loginMsg, err.message, "err");
+    setStatus("error", "エラー");
+  }
+});
+
+function startPolling() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(checkStatus, 1500);
+  checkStatus();
+}
+
+async function checkStatus() {
+  try {
+    const s = await api("/api/status");
+    if (s.pincode) {
+      pincodeBox.classList.remove("hidden");
+      pincodeEl.textContent = s.pincode;
+    } else {
+      pincodeBox.classList.add("hidden");
+    }
+    if (s.loggedIn) {
+      clearInterval(pollTimer);
+      loginBtn.disabled = false;
+      loginCard.classList.add("hidden");
+      showCard(sendCard);
+      setStatus("ok", "ログイン中");
+      showToast("ログインしました");
+      return;
+    }
+    if (s.status === "error") {
+      clearInterval(pollTimer);
+      loginBtn.disabled = false;
+      setMsg(loginMsg, `ログインに失敗しました: ${s.error}`, "err");
+      setStatus("error", "エラー");
+      return;
+    }
+    if (s.status === "logging_in") {
+      setMsg(loginMsg, s.pincode ? "スマホの LINE で番号を確認してください" : "ログインしています…");
+    }
+  } catch (err) {
+    setMsg(loginMsg, err.message, "err");
+  }
+}
+
+// ---------- チャット一覧 ----------
+function renderChats() {
+  const q = chatFilter.value.trim().toLowerCase();
+  chatList.innerHTML = "";
+  const visible = chats.filter((c) => !q || c.name.toLowerCase().includes(q));
+  if (!chats.length) {
+    setMsg(chatListMsg, "参加中のチャットが見つかりませんでした");
+    return;
+  }
+  setMsg(chatListMsg, visible.length ? "" : "一致するチャットはありません");
+  visible.forEach((chat, i) => {
+    const li = document.createElement("li");
+    li.style.animationDelay = `${Math.min(i, 12) * 40}ms`;
+    if (chat.mid === selectedMid) li.classList.add("selected");
+    const name = document.createElement("span");
+    name.className = "chat-name";
+    name.textContent = chat.name;
+    const mid = document.createElement("code");
+    mid.className = "chat-mid";
+    mid.textContent = chat.mid;
+    li.append(name, mid);
+    li.addEventListener("click", () => {
+      selectChat(chat);
+      if (document.querySelector('.panel[data-panel="mentionattack"]')?.classList.contains("on")) {
+        ensureMentionMembers(chat.mid, false).catch((err) => setMsg($("mentionAttackMsg"), err.message, "err"));
+      }
+    });
+    chatList.appendChild(li);
+  });
+}
+
+function selectChat(chat) {
+  selectedMid = chat.mid;
+  chatMidInput.value = chat.mid;
+  targetName.textContent = chat.name;
+  if ($("mentionPoolInfo")) {
+    const cached = mentionCache.get(chat.mid);
+    $("mentionPoolInfo").textContent = cached
+      ? `対象プール: ${cached.length} 人（${chat.name}）`
+      : `選択中: ${chat.name}（${chat.mid}）— メンバー未取得`;
+  }
+  renderChats();
+}
+
+// ---------- チャットの詳細 ----------
+const composeView = $("composeView");
+const detailView = $("detailView");
+const detailName = $("detailName");
+const detailMid = $("detailMid");
+const detailCount = $("detailCount");
+const detailMsg = $("detailMsg");
+const memberList = $("memberList");
+let currentDetailChat = null;
+let currentMembers = [];
+
+const ROLE_LABEL = { 1: ["管理者", "admin"], 2: ["副管理者", "co-admin"], 10: ["メンバー", "member"] };
+
+async function openDetail(chat) {
+  currentDetailChat = chat;
+  composeView.classList.add("hidden");
+  detailView.classList.remove("hidden");
+  detailName.textContent = chat.name;
+  detailMid.textContent = chat.mid;
+  detailCount.textContent = "-";
+  memberList.innerHTML = "";
+  setMsg(detailMsg, "メンバーを読み込み中…");
+  recordPanel.classList.add("hidden");
+  api(`/api/records?mid=${encodeURIComponent(chat.mid)}&pid=`)
+    .then((data) => setRecordingUI(data.recording))
+    .catch(() => setRecordingUI(false));
+  const slowTimer = setTimeout(() => {
+    setMsg(detailMsg, "メンバーが多いため、時間がかかっています。しばらく待つか、もう一度開いてください");
+  }, 12000);
+  try {
+    const d = await api(`/api/chat-detail?mid=${encodeURIComponent(chat.mid)}`);
+    clearTimeout(slowTimer);
+    detailName.textContent = d.name;
+    detailCount.textContent = d.memberCount;
+    setMsg(detailMsg, d.memberCount ? "" : "メンバーが見つかりませんでした");
+    currentMembers = d.members;
+    mentionCache.set(chat.mid, d.members);
+    renderMembers();
+  } catch (err) {
+    clearTimeout(slowTimer);
+    setMsg(detailMsg, err.message, "err");
+  }
+}
+
+const memberSearch = $("memberSearch");
+const roleFilter = $("roleFilter");
+
+function renderMembers() {
+  const q = memberSearch.value.trim().toLowerCase();
+  const role = roleFilter.value;
+  memberList.innerHTML = "";
+  const shown = currentMembers.filter((m) => {
+    const matchQ = !q || m.name.toLowerCase().includes(q) || m.pid.toLowerCase().includes(q);
+    const matchRole = role === "all" || String(m.role) === role;
+    return matchQ && matchRole;
+  });
+  if (currentMembers.length && !shown.length) {
+    setMsg(detailMsg, "一致するメンバーはいません");
+  } else if (detailMsg.textContent === "一致するメンバーはいません") {
+    setMsg(detailMsg, "");
+  }
+  shown.forEach((m, i) => {
+    const li = document.createElement("li");
+    li.style.animationDelay = `${Math.min(i, 15) * 35}ms`;
+    const [label, cls] = ROLE_LABEL[m.role] || [`不明（値: ${m.role}）`, "member"];
+    const top = document.createElement("div");
+    top.className = "member-top";
+    const name = document.createElement("span");
+    name.className = "member-name";
+    name.textContent = m.name;
+    const badge = document.createElement("span");
+    badge.className = `role role-${cls}`;
+    badge.textContent = label;
+    top.append(name, badge);
+    const pid = document.createElement("code");
+    pid.className = "member-pid";
+    pid.textContent = m.pid;
+    const copy = document.createElement("button");
+    copy.className = "btn ghost small member-copy";
+    copy.type = "button";
+    copy.textContent = "PIDをコピー";
+    copy.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      try {
+        await navigator.clipboard.writeText(m.pid);
+        copy.textContent = "コピーしました";
+      } catch {
+        copy.textContent = "失敗しました";
+      }
+      setTimeout(() => { copy.textContent = "PIDをコピー"; }, 1500);
+    });
+    li.append(top, pid, copy);
+    li.addEventListener("click", () => openRecords(m));
+    memberList.appendChild(li);
+  });
+}
+
+const recordBtn = $("recordBtn");
+const recordPanel = $("recordPanel");
+const recordTitle = $("recordTitle");
+const recordList = $("recordList");
+const recordMsg = $("recordMsg");
+let recording = false;
+
+function setRecordingUI(on) {
+  recording = on;
+  recordBtn.textContent = on ? "記録を停止" : "記録を開始";
+  recordBtn.classList.toggle("on", on);
+}
+
+function fmtTime(ms) {
+  return new Date(ms).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+async function openRecords(member) {
+  if (!currentDetailChat) return;
+  recordPanel.classList.remove("hidden");
+  recordTitle.textContent = `${member.name} の発言`;
+  recordList.innerHTML = "";
+  setMsg(recordMsg, "読み込み中…");
+  try {
+    const data = await api(`/api/records?mid=${encodeURIComponent(currentDetailChat.mid)}&pid=${encodeURIComponent(member.pid)}`);
+    setRecordingUI(data.recording);
+    recordList.innerHTML = "";
+    if (!data.messages.length) {
+      setMsg(recordMsg, data.recording ? "まだ発言がありません" : "この人の発言はまだ記録されていません。「記録を開始」で記録を始めてください");
+      return;
+    }
+    setMsg(recordMsg, "");
+    data.messages.forEach((r) => {
+      const li = document.createElement("li");
+      const t = document.createElement("div");
+      t.className = "log-time";
+      t.textContent = fmtTime(r.at);
+      const body = document.createElement("div");
+      body.className = "log-text";
+      body.textContent = r.text;
+      li.append(t, body);
+      recordList.appendChild(li);
+    });
+  } catch (err) {
+    setMsg(recordMsg, err.message, "err");
+  }
+}
+
+recordBtn.addEventListener("click", async () => {
+  if (!currentDetailChat) return;
+  recordBtn.disabled = true;
+  try {
+    const data = await api("/api/record", { chatMid: currentDetailChat.mid, on: !recording });
+    setRecordingUI(data.recording);
+    showToast(data.recording ? "記録を開始しました" : "記録を停止しました");
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    recordBtn.disabled = false;
+  }
+});
+
+$("recordClose").addEventListener("click", () => recordPanel.classList.add("hidden"));
+memberSearch.addEventListener("input", renderMembers);
+roleFilter.addEventListener("change", renderMembers);
+
+$("copyMidBtn").addEventListener("click", async () => {
+  const mid = detailMid.textContent;
+  if (!mid) return;
+  try {
+    await navigator.clipboard.writeText(mid);
+    showToast("チャット ID をコピーしました");
+  } catch {
+    showToast("コピーに失敗しました", true);
+  }
+});
+
+function closeDetail() {
+  detailView.classList.add("hidden");
+  composeView.classList.remove("hidden");
+}
+
+$("backBtn").addEventListener("click", closeDetail);
+
+$("useTargetBtn").addEventListener("click", () => {
+  if (!currentDetailChat) return;
+  selectChat(currentDetailChat);
+  closeDetail();
+  textInput.focus();
+});
+
+async function loadChats() {
+  chatList.innerHTML = "";
+  setMsg(chatListMsg, "読み込み中…");
+  try {
+    const data = await api("/api/chats");
+    chats = data.chats;
+    renderChats();
+  } catch (err) {
+    setMsg(chatListMsg, err.message, "err");
+  }
+}
+
+$("reloadChatsBtn").addEventListener("click", loadChats);
+chatFilter.addEventListener("input", renderChats);
+
+chatMidInput.addEventListener("input", () => {
+  const v = chatMidInput.value.trim();
+  const hit = chats.find((c) => c.mid === v);
+  selectedMid = hit ? hit.mid : "";
+  targetName.textContent = hit ? hit.name : (v ? "（手入力の ID）" : "未選択");
+  renderChats();
+});
+
+// ---------- 文字数カウンター ----------
+textInput.addEventListener("input", () => {
+  counter.textContent = `${textInput.value.length} / 500`;
+});
+
+// ---------- 送信 ----------
+function addLog(chatName, text, ok, error) {
+  logEmpty.classList.add("hidden");
+  const li = document.createElement("li");
+  li.className = ok ? "log-ok" : "log-err";
+  const head = document.createElement("div");
+  head.className = "log-head";
+  const t = document.createElement("span");
+  t.className = "log-time";
+  t.textContent = timeNow();
+  const mark = document.createElement("span");
+  mark.className = "log-mark";
+  mark.textContent = ok ? "✓ 送信" : "✕ 失敗";
+  head.append(t, mark);
+  const who = document.createElement("div");
+  who.className = "log-target";
+  who.textContent = chatName;
+  const body = document.createElement("div");
+  body.className = "log-text";
+  body.textContent = ok ? text : `${text}（${error}）`;
+  li.append(head, who, body);
+  sendLog.prepend(li);
+}
+
+const burstCount = $("burstCount");
+const burstInterval = $("burstInterval");
+const stopBtn = $("stopBtn");
+const MIN_INTERVAL = 4;
+const MAX_COUNT = 12;
+let stopRequested = false;
+
+function readBurst() {
+  let count = parseInt(burstCount.value, 10);
+  if (!Number.isFinite(count) || count < 1) count = 1;
+  if (count > MAX_COUNT) count = MAX_COUNT;
+  let interval = parseFloat(burstInterval.value);
+  if (!Number.isFinite(interval)) interval = MIN_INTERVAL;
+  if (interval < MIN_INTERVAL) interval = MIN_INTERVAL;
+  burstCount.value = count;
+  burstInterval.value = interval;
+  return { count, interval };
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function submitSend() {
+  const chatMid = chatMidInput.value.trim();
+  const text = textInput.value.trim();
+  if (!chatMid || !text) return;
+  const chatName = targetName.textContent;
+  const { count, interval } = readBurst();
+  const useSignature = $("signature").checked;
+  if (count > 1 && !confirm(`「${chatName}」に ${count} 回、${interval} 秒間隔で送ります。よろしいですか？`)) return;
+  stopRequested = false;
+  sendBtn.disabled = true;
+  stopBtn.classList.toggle("hidden", count === 1);
+  setMsg(sendMsg, "");
+  let sent = 0;
+  for (let i = 0; i < count; i++) {
+    if (stopRequested) break;
+    sendBtn.classList.remove("firing", "loading");
+    void sendBtn.offsetWidth;
+    sendBtn.classList.add("firing", "loading");
+    setMsg(sendMsg, `送信中… ${i + 1} / ${count}`);
+    try {
+      await api("/api/send", { chatMid, text, signature: useSignature });
+      addLog(chatName, text, true);
+      sent++;
+    } catch (err) {
+      addLog(chatName, text, false, err.message);
+      setMsg(sendMsg, err.message, "err");
+      showToast(err.message, true);
+      break;
+    }
+    if (i < count - 1 && !stopRequested) await sleep(interval * 1000);
+  }
+  if (sent > 0) {
+    setMsg(sendMsg, stopRequested ? `停止しました（${sent} 回送信）` : `${sent} 回送信しました`, "ok");
+    showToast(`${sent} 回送信しました`);
+    textInput.value = "";
+    counter.textContent = "0 / 500";
+  }
+  sendBtn.disabled = false;
+  sendBtn.classList.remove("loading");
+  stopBtn.classList.add("hidden");
+  stopRequested = false;
+}
+
+stopBtn.addEventListener("click", () => {
+  stopRequested = true;
+  setMsg(sendMsg, "停止しています…");
+});
+sendForm.addEventListener("submit", (e) => { e.preventDefault(); submitSend(); });
+textInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    sendForm.requestSubmit();
+  }
+});
+
+// ---------- is.gd 短縮URL ----------
+const shortUrlInput = $("shortUrlInput");
+const shortUrlTitle = $("shortUrlTitle");
+const shortUrlCustom = $("shortUrlCustom");
+const shortenerBtn = $("shortenerBtn");
+const shortenerMsg = $("shortenerMsg");
+const shortenerResult = $("shortenerResult");
+const shortenedUrl = $("shortenedUrl");
+const shortUrlHistory = $("shortUrlHistory");
+const shortUrlEmpty = $("shortUrlEmpty");
+let currentShortUrl = "";
+
+function renderShortUrlHistory(items) {
+  shortUrlHistory.replaceChildren();
+  const rows = Array.isArray(items) ? items : [];
+  shortUrlEmpty.classList.toggle("hidden", rows.length > 0);
+  for (const item of rows) {
+    const li = document.createElement("li");
+    li.className = "shortener-history-item";
+    const title = document.createElement("strong");
+    title.textContent = item.title || "短縮URL";
+    const short = document.createElement("a");
+    short.href = item.shortUrl;
+    short.target = "_blank";
+    short.rel = "noopener noreferrer";
+    short.textContent = item.shortUrl;
+    const original = document.createElement("span");
+    original.textContent = item.originalUrl;
+    const date = document.createElement("time");
+    date.textContent = item.createdAt ? new Date(item.createdAt).toLocaleString("ja-JP") : "";
+    li.append(title, short, original, date);
+    shortUrlHistory.append(li);
+  }
+}
+
+async function loadShortUrlHistory() {
+  try {
+    const data = await api("/api/shortener/history");
+    renderShortUrlHistory(data.history);
+  } catch (err) {
+    setMsg(shortenerMsg, `履歴を読み込めませんでした: ${err.message}`, "err");
+  }
+}
+
+shortenerBtn.addEventListener("click", async () => {
+  const originalUrl = shortUrlInput.value.trim();
+  const title = shortUrlTitle.value.trim();
+  const customCode = shortUrlCustom.value.trim();
+  if (!originalUrl) {
+    setMsg(shortenerMsg, "短縮するURLを入力してください", "err");
+    shortUrlInput.focus();
+    return;
+  }
+  try {
+    const parsed = new URL(originalUrl);
+    if (!["http:", "https:"].includes(parsed.protocol)) throw new Error();
+  } catch {
+    setMsg(shortenerMsg, "http:// または https:// から始まる正しいURLを入力してください", "err");
+    shortUrlInput.focus();
+    return;
+  }
+  if (customCode && !/^[A-Za-z0-9_]{5,30}$/.test(customCode)) {
+    setMsg(shortenerMsg, "カスタムコードは英数字と _ の5〜30文字で入力してください", "err");
+    shortUrlCustom.focus();
+    return;
+  }
+  shortenerBtn.disabled = true;
+  shortenerBtn.classList.add("loading");
+  setMsg(shortenerMsg, "is.gdで短縮しています…");
+  shortenerResult.classList.add("hidden");
+  try {
+    const data = await api("/api/shortener", { originalUrl, title, customCode });
+    currentShortUrl = data.shortUrl;
+    shortenedUrl.textContent = currentShortUrl;
+    shortenerResult.classList.remove("hidden");
+    setMsg(shortenerMsg, data.cached ? "発行済みのURLを履歴から再利用しました" : "短縮URLを発行しました", "ok");
+    await loadShortUrlHistory();
+  } catch (err) {
+    setMsg(shortenerMsg, err.message, "err");
+  } finally {
+    shortenerBtn.disabled = false;
+    shortenerBtn.classList.remove("loading");
+  }
+});
+
+$("copyShortUrlBtn").addEventListener("click", async () => {
+  if (!currentShortUrl) return;
+  try {
+    await navigator.clipboard.writeText(currentShortUrl);
+    showToast("短縮URLをコピーしました");
+  } catch {
+    setMsg(shortenerMsg, "コピーできませんでした。URLを選択してコピーしてください", "err");
+  }
+});
+$("reloadShortUrlsBtn").addEventListener("click", loadShortUrlHistory);
+loadShortUrlHistory();
+
+// ---------- ダッシュボード ----------
+const dash = $("dash");
+const dashBack = $("dashBack");
+const isChatMid = (v) => typeof v === "string" && /^m[0-9A-Za-z]{10,}$/.test(v);
+
+function openPanel(name) {
+  closeDetail();
+  if (name === "notesearch") fillNoteRooms();
+  const targetPanel = document.querySelector(`.panel[data-panel="${name}"]`);
+  if (!targetPanel) return;
+  dash.classList.add("hidden");
+  dashBack.classList.remove("hidden");
+  $("targetBar").classList.toggle("hidden", !(name === "send" || name === "note" || name === "mentionattack"));
+  document.querySelectorAll(".panel").forEach((panel) => {
+    panel.classList.toggle("on", panel === targetPanel);
+  });
+  if (name === "mentionattack") {
+    const mid = chatMidInput.value.trim();
+    if (!isChatMid(mid)) {
+      setMsg($("mentionAttackMsg"), "左の「参加中のオープンチャット」から m... の部屋を選んでください", "err");
+    } else {
+      setMsg($("mentionAttackMsg"), "");
+      ensureMentionMembers(mid, false).catch((err) => setMsg($("mentionAttackMsg"), err.message, "err"));
+    }
+  }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function showDashboard() {
+  document.querySelectorAll(".panel").forEach((p) => p.classList.remove("on"));
+  $("targetBar").classList.add("hidden");
+  dash.classList.remove("hidden");
+  dashBack.classList.add("hidden");
+}
+
+document.querySelectorAll(".tile").forEach((tile) => {
+  tile.addEventListener("click", () => openPanel(tile.dataset.panel));
+});
+dashBack.addEventListener("click", showDashboard);
+
+// ---------- 文字数カウンター ----------
+$("countInput").addEventListener("input", (e) => {
+  const s = e.target.value;
+  const chars = Array.from(s).length;
+  $("countNum").textContent = String(chars);
+  $("countLines").textContent = String(s ? s.split("\n").length : 0);
+  $("countWarn").classList.toggle("hidden", chars <= 500);
+});
+
+// ---------- ユニコード解析 ----------
+const UNI_LIMIT = 300;
+const INVISIBLE_RE = /\p{Cf}|\p{Zs}|\p{Cc}/u;
+$("uniInput").addEventListener("input", (e) => {
+  const chars = Array.from(e.target.value);
+  const body = $("uniBody");
+  body.replaceChildren();
+  const shown = chars.slice(0, UNI_LIMIT);
+  for (const ch of shown) {
+    const cp = ch.codePointAt(0);
+    const tr = document.createElement("tr");
+    const cells = [
+      ch === "\n" ? "改行" : ch === "\t" ? "タブ" : ch === " " ? "空白" : ch,
+      "U+" + cp.toString(16).toUpperCase().padStart(4, "0"),
+      String(cp),
+      INVISIBLE_RE.test(ch) ? "見えない文字" : "",
+    ];
+    for (const text of cells) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.appendChild(td);
+    }
+    body.appendChild(tr);
+  }
+  const extra = chars.length > UNI_LIMIT ? `（先頭 ${UNI_LIMIT} 文字のみ表示）` : "";
+  $("uniSummary").textContent = chars.length ? `全 ${chars.length} 文字 ${extra}` : "";
+});
+
+// ---------- ノート検索 ----------
+let noteCursor = "";
+let noteRoomMid = "";
+const noteSearchMsgEl = $("noteSearchMsg") || $("noteMsg");
+
+function fillNoteRooms() {
+  const keep = $("noteRoom").value;
+  $("noteRoom").replaceChildren();
+  for (const c of chats) {
+    const opt = document.createElement("option");
+    opt.value = c.mid;
+    opt.textContent = c.name || "（名前なし）";
+    $("noteRoom").appendChild(opt);
+  }
+  if (keep && chats.some((c) => c.mid === keep)) $("noteRoom").value = keep;
+}
+
+async function loadNotes(more) {
+  const mid = $("noteRoom").value;
+  if (!mid) return setMsg(noteSearchMsgEl, "先に参加中のチャットを読み込んでください", "err");
+  if (!more || mid !== noteRoomMid) {
+    noteCursor = "";
+    noteRoomMid = mid;
+    $("noteList").replaceChildren();
+  }
+  $("noteRoomId").textContent = mid;
+  setMsg(noteSearchMsgEl, "読み込んでいます…");
+  api(`/api/notes/count?mid=${encodeURIComponent(mid)}`)
+    .then((c) => { $("noteTotal").textContent = `この部屋のノート：全 ${c.count} 件`; })
+    .catch(() => { $("noteTotal").textContent = "この部屋のノート：件数を取れませんでした"; });
+  try {
+    const r = await api(`/api/notes-list?chatMid=${encodeURIComponent(mid)}&cursor=${encodeURIComponent(noteCursor)}`);
+    for (const n of r.notes) {
+      const card = document.createElement("div");
+      card.className = "find-item";
+      const head = document.createElement("div");
+      head.className = "note-head";
+      const idLabel = document.createElement("span");
+      idLabel.className = "note-label";
+      idLabel.textContent = "投稿 ID";
+      const idCode = document.createElement("code");
+      idCode.className = "note-code";
+      idCode.textContent = n.postId;
+      const copyBtn = document.createElement("button");
+      copyBtn.className = "btn ghost small";
+      copyBtn.type = "button";
+      copyBtn.textContent = "コピー";
+      copyBtn.addEventListener("click", () => copyText(n.postId, "投稿 ID をコピーしました"));
+      head.append(idLabel, idCode, copyBtn);
+      const body = document.createElement("p");
+      body.className = "find-desc";
+      body.textContent = n.text || "（内容なし）";
+      card.append(head, body);
+      if (n.createdTime) {
+        const t = document.createElement("span");
+        t.className = "find-meta";
+        t.textContent = n.createdTime;
+        card.append(t);
+      }
+      $("noteList").appendChild(card);
+    }
+    noteCursor = r.next || "";
+    $("noteMoreBtn").classList.toggle("hidden", !noteCursor);
+    const total = $("noteList").children.length;
+    setMsg(noteSearchMsgEl, total ? `${total} 件表示しています` : "ノートはありません", total ? "ok" : "");
+  } catch (err) {
+    setMsg(noteSearchMsgEl, err.message, "err");
+  }
+}
+
+async function copyText(text, doneMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    setMsg(noteSearchMsgEl, doneMsg, "ok");
+  } catch {
+    setMsg(noteSearchMsgEl, "コピーできませんでした。文字を選んでコピーしてください", "err");
+  }
+}
+$("noteCopyRoomBtn").addEventListener("click", () => {
+  const id = $("noteRoomId").textContent;
+  if (!id || id === "—") return setMsg(noteSearchMsgEl, "先にチャットを読み込んでください", "err");
+  copyText(id, "部屋 ID をコピーしました");
+});
+$("noteFilter").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  let shown = 0;
+  for (const card of $("noteList").children) {
+    const match = !q || card.textContent.toLowerCase().includes(q);
+    card.classList.toggle("hidden", !match);
+    if (match) shown++;
+  }
+  setMsg(noteSearchMsgEl, q ? `${shown} 件が一致（読み込んだ分だけ）` : "", "");
+});
+$("noteLoadBtn").addEventListener("click", () => loadNotes(false));
+$("noteMoreBtn").addEventListener("click", () => loadNotes(true));
+
+// ---------- 左メニュー ----------
+const SUPPORT_URL = "https://lin.ee/snl4iWi";
+function openNav() {
+  $("navDrawer").classList.add("open");
+  $("navBackdrop").classList.add("open");
+  $("navDrawer").setAttribute("aria-hidden", "false");
+  $("navOpen").setAttribute("aria-expanded", "true");
+}
+function closeNav() {
+  $("navDrawer").classList.remove("open");
+  $("navBackdrop").classList.remove("open");
+  $("navDrawer").setAttribute("aria-hidden", "true");
+  $("navOpen").setAttribute("aria-expanded", "false");
+}
+$("navOpen").addEventListener("click", openNav);
+$("navClose").addEventListener("click", closeNav);
+$("navBackdrop").addEventListener("click", closeNav);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeNav(); });
+
+document.querySelectorAll("[data-go]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    closeNav();
+    const name = btn.dataset.go;
+    if (!document.querySelector(`.panel[data-panel="${name}"]`)) return;
+    openPanel(name);
+  });
+});
+$("navLogout").addEventListener("click", () => { closeNav(); $("logoutBtn").click(); });
+
+if (SUPPORT_URL) {
+  const link = $("supportLink");
+  link.href = SUPPORT_URL;
+  link.hidden = false;
+  $("supportNote").hidden = true;
+}
+
+$("featureSearch").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  let shown = 0;
+  document.querySelectorAll(".tile").forEach((tile) => {
+    const match = !q || tile.textContent.toLowerCase().includes(q);
+    tile.classList.toggle("hidden", !match);
+    if (match) shown++;
+  });
+  $("noFeature").classList.toggle("hidden", shown > 0);
+});
+
+// ---------- Random Mention Attack ----------
+const MENTION_MAX_PER_MSG = 20;
+const MENTION_MIN_INTERVAL = 0.5;
+const MENTION_MAX_INTERVAL = 60;
+const mentionCache = new Map();
+let mentionStopRequested = false;
+
+function requireMentionTarget() {
+  const mid = chatMidInput.value.trim();
+  const name = targetName.textContent.trim();
+  if (!mid || !isChatMid(mid) || name === "未選択") {
+    setMsg($("mentionAttackMsg"), "先に左の「参加中のオープンチャット」から m... の部屋を選んでください", "err");
+    $("targetBar").classList.remove("hidden");
+    return "";
+  }
+  return mid;
+}
+
+async function ensureMentionMembers(mid, force = false) {
+  if (!force && mentionCache.has(mid)) {
+    const cached = mentionCache.get(mid);
+    $("mentionPoolInfo").textContent = `対象プール: ${cached.length} 人（${targetName.textContent}）`;
+    return cached;
+  }
+  $("mentionPoolInfo").textContent = "メンバーを取得中…";
+  const d = await api(`/api/chat-detail?mid=${encodeURIComponent(mid)}`);
+  const list = Array.isArray(d.members) ? d.members : [];
+  mentionCache.set(mid, list);
+  $("mentionPoolInfo").textContent = `対象プール: ${list.length} 人（${d.name || mid}）`;
+  return list;
+}
+
+function buildMentionChunks(pool, chunkSize) {
+  const copy = [...pool];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  const chunks = [];
+  for (let i = 0; i < copy.length; i += chunkSize) {
+    chunks.push(copy.slice(i, i + chunkSize));
+  }
+  return chunks;
+}
+
+const mentionTextEl = $("mentionText");
+const mentionCounterEl = $("mentionCounter");
+if (mentionTextEl && mentionCounterEl) {
+  mentionTextEl.addEventListener("input", () => {
+    mentionCounterEl.textContent = `${mentionTextEl.value.length} / 400`;
+  });
+}
+
+$("mentionReloadMembersBtn").addEventListener("click", async () => {
+  const mid = requireMentionTarget();
+  if (!mid) return;
+  try {
+    await ensureMentionMembers(mid, true);
+    setMsg($("mentionAttackMsg"), "メンバー一覧を更新しました", "ok");
+  } catch (err) {
+    setMsg($("mentionAttackMsg"), err.message, "err");
+  }
+});
+
+$("mentionStopBtn").addEventListener("click", () => {
+  mentionStopRequested = true;
+  setMsg($("mentionAttackMsg"), "停止しています…");
+});
+
+$("mentionAttackForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const chatMid = requireMentionTarget();
+  if (!chatMid) return;
+  const text = mentionTextEl ? mentionTextEl.value.trim() : "";
+
+  let pickCount = parseInt($("mentionPickCount").value, 10);
+  if (!Number.isFinite(pickCount) || pickCount < 1) pickCount = 1;
+  if (pickCount > MENTION_MAX_PER_MSG) pickCount = MENTION_MAX_PER_MSG;
+  $("mentionPickCount").value = pickCount;
+
+  let interval = parseFloat($("mentionBurstInterval").value);
+  if (!Number.isFinite(interval)) interval = MIN_INTERVAL;
+  if (interval < MENTION_MIN_INTERVAL) interval = MENTION_MIN_INTERVAL;
+  if (interval > MENTION_MAX_INTERVAL) interval = MENTION_MAX_INTERVAL;
+  interval = Math.round(interval * 10) / 10;
+  $("mentionBurstInterval").value = interval;
+
+  const chatName = targetName.textContent;
+  const useSignature = $("mentionSignature").checked;
+  const coverAll = $("mentionCoverAll")?.checked ?? true;
+
+  mentionStopRequested = false;
+  $("mentionAttackBtn").disabled = true;
+  setMsg($("mentionAttackMsg"), "");
+
+  let pool = [];
+  try {
+    pool = await ensureMentionMembers(chatMid, false);
+  } catch (err) {
+    setMsg($("mentionAttackMsg"), err.message, "err");
+    $("mentionAttackBtn").disabled = false;
+    return;
+  }
+  if (!pool.length) {
+    setMsg($("mentionAttackMsg"), "メンションできるメンバーが見つかりませんでした", "err");
+    $("mentionAttackBtn").disabled = false;
+    return;
+  }
+
+  let queue = buildMentionChunks(pool, pickCount);
+  const neededRounds = queue.length;
+
+  let count = parseInt($("mentionBurstCount").value, 10);
+  if (!Number.isFinite(count) || count < 1) count = 1;
+  if (coverAll) {
+    count = Math.min(MAX_COUNT, neededRounds);
+    $("mentionBurstCount").value = count;
+  } else if (count > MAX_COUNT) {
+    count = MAX_COUNT;
+    $("mentionBurstCount").value = count;
+  }
+
+  $("mentionStopBtn").classList.toggle("hidden", count === 1);
+
+  let sent = 0;
+  let covered = 0;
+  for (let i = 0; i < count; i++) {
+    if (mentionStopRequested) break;
+    if (!queue.length) {
+      queue = buildMentionChunks(pool, pickCount);
+      covered = 0;
+    }
+    const targets = queue.shift();
+    covered += targets.length;
+    setMsg(
+      $("mentionAttackMsg"),
+      `送信中… ${i + 1} / ${count}（間隔 ${interval}s・今回 ${targets.length} 人 / 全員 ${pool.length} 人中 ${Math.min(covered, pool.length)} 人目）`
+    );
+    try {
+      const r = await api("/api/mention-attack", { chatMid, text, targets, signature: useSignature });
+      const names = targets.map((t) => `@${t.name}`).join(" ");
+      addLog(`メンション: ${chatName}`, `${text ? `${text} ` : ""}${names}${r.fallbackPlainText ? " (プレーン)" : ""}`, true);
+      sent++;
+    } catch (err) {
+      addLog(`メンション: ${chatName}`, text || "(メンションのみ)", false, err.message);
+      setMsg($("mentionAttackMsg"), err.message, "err");
+      showToast(err.message, true);
+      break;
+    }
+    if (i < count - 1 && !mentionStopRequested) await sleep(interval * 1000);
+  }
+
+  if (sent > 0) {
+    const doneMsg = mentionStopRequested
+      ? `停止しました（${sent} 回送信）`
+      : `${sent} 回送信しました（${Math.min(covered, pool.length)} / ${pool.length} 人に到達）`;
+    setMsg($("mentionAttackMsg"), doneMsg, "ok");
+    showToast(doneMsg);
+    if (mentionTextEl) mentionTextEl.value = "";
+    if (mentionCounterEl) mentionCounterEl.textContent = "0 / 400";
+  }
+
+  $("mentionAttackBtn").disabled = false;
+  $("mentionStopBtn").classList.add("hidden");
+  mentionStopRequested = false;
+});
+
+// ---------- ノート投稿 ----------
+const noteForm = $("noteForm");
+const noteBtn = $("noteBtn");
+const noteMsg = $("noteMsg");
+
+async function submitNote(e) {
+  e.preventDefault();
+  const chatMid = chatMidInput.value.trim();
+  const text = $("noteText").value.trim();
+  if (!chatMid) {
+    setMsg(noteMsg, "先に「送信先」でチャットを選んでください", "err");
+    return;
+  }
+  if (!text) return;
+  let count = parseInt($("noteCount").value, 10);
+  if (!Number.isFinite(count) || count < 1) count = 1;
+  if (count > MAX_COUNT) count = MAX_COUNT;
+  let interval = parseFloat($("noteInterval").value);
+  if (!Number.isFinite(interval) || interval < MIN_INTERVAL) interval = MIN_INTERVAL;
+  $("noteCount").value = count;
+  $("noteInterval").value = interval;
+  const chatName = targetName.textContent;
+  const useSignature = $("noteSignature").checked;
+  if (count > 1 && !confirm(`「${chatName}」にノートを ${count} 回、${interval} 秒間隔で投稿します。よろしいですか？`)) return;
+  noteBtn.disabled = true;
+  let posted = 0;
+  for (let i = 0; i < count; i++) {
+    setMsg(noteMsg, `投稿中… ${i + 1} / ${count}`);
+    try {
+      await api("/api/note", { chatMid, text, signature: useSignature });
+      addLog(`ノート: ${chatName}`, text, true);
+      posted++;
+    } catch (err) {
+      addLog(`ノート: ${chatName}`, text, false, err.message);
+      setMsg(noteMsg, err.message, "err");
+      showToast(err.message, true);
+      break;
+    }
+    if (i < count - 1) await sleep(interval * 1000);
+  }
+  if (posted > 0) {
+    setMsg(noteMsg, `${posted} 件のノートを投稿しました`, "ok");
+    showToast(`ノートを ${posted} 件投稿しました`);
+  }
+  noteBtn.disabled = false;
+}
+noteForm.addEventListener("submit", submitNote);
+
+// ---------- ノート全件削除 ----------
+const deleteNotesBtn = $("deleteNotesBtn");
+const deleteMsg = $("deleteMsg");
+
+deleteNotesBtn.addEventListener("click", async () => {
+  const chatMid = chatMidInput.value.trim();
+  if (!chatMid) {
+    setMsg(deleteMsg, "先に「送信先」でチャットを選んでください", "err");
+    return;
+  }
+  const chatName = targetName.textContent;
+  deleteNotesBtn.disabled = true;
+  setMsg(deleteMsg, "件数を確認しています…");
+  try {
+    const { count } = await api(`/api/notes/count?mid=${encodeURIComponent(chatMid)}`);
+    if (count === 0) {
+      setMsg(deleteMsg, "削除するノートはありません");
+      return;
+    }
+    const typed = prompt(
+      `「${chatName}」の全員のノート ${count} 件を削除します。\n` +
+      `他の人のノートも消え、取り消しはできません。\n\n` +
+      `実行するには「削除」と入力してください。`
+    );
+    if (typed !== "削除") {
+      setMsg(deleteMsg, "キャンセルしました");
+      return;
+    }
+    setMsg(deleteMsg, `削除中… （${count} 件）`);
+    const r = await api("/api/notes/delete-all", { chatMid, expectedCount: count });
+    const summary = `削除 ${r.deleted} 件 / 失敗 ${r.failed} 件（全 ${r.total} 件）`;
+    if (r.rateLimited) {
+      setMsg(deleteMsg, `${summary}。レート制限のため途中で止まりました`, "err");
+    } else {
+      setMsg(deleteMsg, summary, r.failed ? "err" : "ok");
+    }
+    showToast(summary, r.failed > 0);
+  } catch (err) {
+    setMsg(deleteMsg, err.message, "err");
+    showToast(err.message, true);
+  } finally {
+    deleteNotesBtn.disabled = false;
+  }
+});
+
+$("clearLogBtn").addEventListener("click", () => {
+  sendLog.innerHTML = "";
+  logEmpty.classList.remove("hidden");
+});
+
+// ---------- ログアウト ----------
+logoutBtn.addEventListener("click", async () => {
+  await api("/api/logout", {}).catch(() => {});
+  sendCard.classList.add("hidden");
+  logoutBtn.classList.add("hidden");
+  $("meBox").classList.add("hidden");
+  pincodeBox.classList.add("hidden");
+  resetTokenView();
+  chats = [];
+  selectedMid = "";
+  mentionCache.clear();
+  setMsg(loginMsg, "");
+  loginBtn.disabled = false;
+  setStatus("idle", "未ログイン");
+  showCard(loginCard);
+  showToast("ログアウトしました");
+});
+
+(async () => {
+  try {
+    const s = await api("/api/status");
+    if (s.loggedIn) {
+      termsCard.classList.add("hidden");
+      loginCard.classList.add("hidden");
+      setStatus("ok", "ログイン中");
+      showCard(sendCard);
+    }
+  } catch {}
+})();
