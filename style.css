@@ -371,22 +371,24 @@ body {
 
 .tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
   padding: 4px;
   border-radius: 12px;
   background: rgba(0, 0, 0, 0.5);
   border: 1px solid var(--line);
 }
 .tab {
-  padding: 9px 8px;
+  padding: 9px 4px;
   border: none;
   border-radius: 9px;
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.25s, color 0.25s, box-shadow 0.25s;
 }
