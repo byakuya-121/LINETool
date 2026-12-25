@@ -29,6 +29,19 @@
   @keyframes noticeFadeOut { to { opacity: 0; } }
   @keyframes noticePop { from { opacity: 0; transform: translateY(18px) scale(.96); } to { opacity: 1; transform: none; } }
   @keyframes noticeOut { to { opacity: 0; transform: translateY(12px) scale(.96); } }
+  #noticeOverlay .notice-dialog { max-width: 520px; width: 92%; max-height: 80vh; overflow: auto; }
+  .notice-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .notice-version { margin: 4px 0 0; font-size: .85rem; opacity: .7; }
+  .notice-x { background: none; border: 0; color: inherit; font-size: 1.6rem; line-height: 1; cursor: pointer; padding: 4px 8px; opacity: .7; }
+  .notice-x:hover, .notice-x:focus-visible { opacity: 1; }
+  .notice-list { margin-top: 12px; }
+  .notice-item { border-top: 1px solid rgba(255,255,255,.12); }
+  .notice-item summary { cursor: pointer; padding: 12px 0; display: flex; gap: 10px; align-items: baseline; list-style: none; }
+  .notice-item summary::-webkit-details-marker { display: none; }
+  .notice-item summary::after { content: "＋"; margin-left: auto; opacity: .6; }
+  .notice-item[open] summary::after { content: "－"; }
+  .notice-date { font-size: .8rem; opacity: .6; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .notice-item p { margin: 0 0 12px; line-height: 1.7; opacity: .9; }
   @media (prefers-reduced-motion: reduce) {
     #noticeOverlay, #noticeOverlay > div, #noticeOverlay.is-closing, #noticeOverlay.is-closing > div { animation: none; }
   }
@@ -604,14 +617,16 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <!-- お知らせ掲示板 -->
-<div id="noticeOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);align-items:center;justify-content:center;z-index:900;">
-  <div role="dialog" aria-modal="true" aria-labelledby="noticeTitle" class="card" style="max-width:520px;width:92%;max-height:80vh;overflow:auto;">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-      <h2 id="noticeTitle">お知らせ掲示板</h2>
-      <button id="noticeClose" class="btn ghost small" type="button">閉じる</button>
+<div id="noticeOverlay" style="display:none;position:fixed;inset:0;background:rgba(5,8,12,.72);backdrop-filter:blur(4px);align-items:center;justify-content:center;z-index:900;">
+  <div role="dialog" aria-modal="true" aria-labelledby="noticeTitle" class="card notice-dialog">
+    <div class="notice-head">
+      <div>
+        <h2 id="noticeTitle">お知らせ掲示板</h2>
+        <p id="noticeVersion" class="notice-version"></p>
+      </div>
+      <button id="noticeClose" class="notice-x" type="button" aria-label="閉じる">×</button>
     </div>
-    <p id="noticeVersion" class="msg"></p>
-    <ul id="noticeList" style="list-style:none;padding:0;margin:0;"></ul>
+    <div id="noticeList" class="notice-list"></div>
   </div>
 </div>
 <script src="index.js" defer></script>

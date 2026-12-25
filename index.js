@@ -25,18 +25,22 @@ const noticeVersion = $("noticeVersion");
 async function loadNotices() {
   try {
     const data = await api("/api/announcements");
-    noticeVersion.textContent = `現在のバージョン: ${data.version || "不明"}`;
+    noticeVersion.textContent = `現在のバージョン ${data.version || "不明"}`;
     noticeList.textContent = "";
     for (const item of data.updates || []) {
-      const li = document.createElement("li");
-      li.style.cssText = "border-top:1px solid rgba(255,255,255,.12);padding:10px 0;";
-      const head = document.createElement("div");
-      head.style.fontWeight = "700";
-      head.textContent = `${item.date || ""}  ${item.title || ""}`;
-      const body = document.createElement("div");
+      const det = document.createElement("details");
+      det.className = "notice-item";
+      const sum = document.createElement("summary");
+      const date = document.createElement("span");
+      date.className = "notice-date";
+      date.textContent = item.date || "";
+      const title = document.createElement("span");
+      title.textContent = item.title || "";
+      sum.append(date, title);
+      const body = document.createElement("p");
       body.textContent = item.body || "";
-      li.append(head, body);
-      noticeList.append(li);
+      det.append(sum, body);
+      noticeList.append(det);
     }
   } catch (err) {
     noticeVersion.textContent = `読み込みに失敗しました: ${err.message}`;
