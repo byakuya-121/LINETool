@@ -159,6 +159,8 @@
 
       <h3>更新履歴</h3>
       <dl class="history">
+        <dt>v0.4.0 <span>2026-12-25</span></dt>
+        <dd>アクセスリンクを追加：ログイン後にリンクを発行して別端末からログイン、または「この端末で自動ログイン」を有効にできます。</dd>
         <dt>v0.3.0 <span>2026-12-25</span></dt>
         <dd>OC既読チェックを強化：停止するまで計測し続け、役職・PID つきで一覧表示、結果のコピーと目印メッセージの自動削除に対応。</dd>
         <dt>v0.2.9 <span>2026-12-25</span></dt>
@@ -343,6 +345,11 @@
             <span class="tile-ico">◈</span>
             <span class="tile-name">トークン</span>
             <span class="tile-sub">認証トークンの表示</span>
+          </button>
+          <button class="tile" type="button" data-panel="access">
+            <span class="tile-ico">🔑</span>
+            <span class="tile-name">アクセスリンク</span>
+            <span class="tile-sub">リンク発行・この端末で自動ログイン</span>
           </button>
           <button class="tile" type="button" data-panel="schedule">
             <span class="tile-ico">⏰</span>
@@ -729,6 +736,26 @@
         </div>
         <p id="tokenMsg" class="msg"></p>
       </div>
+      </section>
+
+      <section class="panel" data-panel="access">
+        <div class="card">
+          <div class="side-head"><h2>アクセスリンク</h2></div>
+          <p class="msg warn-note">⚠️ このリンクや自動ログインを有効にした端末では、パスワード無しでこのアカウントにログインできます。リンクの共有先に注意してください（有効期限 24 時間）。</p>
+          <button id="accIssueBtn" class="btn ghost small" type="button">アクセスリンクを発行</button>
+          <div id="accLinkWrap" class="access-link-wrap hidden">
+            <input id="accLinkUrl" class="token-value" readonly />
+            <div class="token-actions"><button id="accCopyBtn" class="btn ghost small" type="button">コピー</button></div>
+            <p id="accExpire" class="msg sub"></p>
+          </div>
+          <hr class="access-sep" />
+          <label class="access-remember">
+            <input type="checkbox" id="accRemember" />
+            <span>この端末で次回から自動ログインする</span>
+          </label>
+          <p class="msg sub">この端末のブラウザにだけ保存します。ログアウトすると解除されます。</p>
+          <p id="accMsg" class="msg"></p>
+        </div>
       </section>
 
       <section class="panel shortener-panel" data-panel="shortener" aria-label="短縮URL発行">

@@ -1,6 +1,6 @@
 // Byakuya Bot Tool サーバー（管理者ツール対応完全版）
 import http from "node:http";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, randomBytes } from "node:crypto";
 import QRCode from "qrcode";
 import { readFile, appendFile, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -42,7 +42,30 @@ function newSession(id) {
     adminConfirm: null, // 実行前の確認（1 回限り・期限つき）
     mutes: new Map(), // オールミュート中の部屋: chatMid → { ac, deleted, myPid, myMid }
     readcheck: null, // OC既読チェックの進行状況
+    linkHandle: null, // 発行済みアクセスリンクのハンドル
+    deviceHandle: null, // 端末内自動ログインのハンドル
   };
+}
+
+const ACCESS_TTL_MS = 24 * 60 * 60 * 1000; // アクセスリンク/端末ログインの有効期限（24時間）
+const accessHandles = new Map(); // handle → { authToken, expiresAt }
+function pruneAccess() {
+  const now = Date.now();
+  for (const [h, v] of accessHandles) if (v.expiresAt <= now) accessHandles.delete(h);
+}
+function issueAccess(authToken) {
+  pruneAccess();
+  const handle = randomBytes(24).toString("base64url");
+  accessHandles.set(handle, { authToken, expiresAt: Date.now() + ACCESS_TTL_MS });
+  return handle;
+}
+function originOf(req) {
+  const host = req.headers.host || "";
+  const fwd = req.headers["x-forwarded-proto"];
+  const proto = fwd
+    ? String(fwd).split(",")[0].trim()
+    : (/^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(host) || /^\d+\.\d+\.\d+\.\d+/.test(host) ? "http" : "https");
+  return `${proto}://${host}`;
 }
 
 function getSession(req, res) {
@@ -662,6 +685,48 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 202, { status: "started" });
     }
 
+    if (req.method === "POST" && url.pathname === "/api/access/issue") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const token = s.client.authToken;
+      if (!token) return sendJson(res, 400, { error: "このログイン方法ではアクセスリンクを発行できません" });
+      const body = await readJson(req).catch(() => ({}));
+      const kind = body && body.purpose === "device" ? "device" : "link";
+      const prev = kind === "device" ? s.deviceHandle : s.linkHandle;
+      if (prev) accessHandles.delete(prev); // 再発行で前のものを無効化
+      const handle = issueAccess(token);
+      if (kind === "device") s.deviceHandle = handle; else s.linkHandle = handle;
+      const v = accessHandles.get(handle);
+      return sendJson(res, 200, { handle, url: `${originOf(req)}/?k=${handle}`, expiresAt: v.expiresAt });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/access/consume") {
+      const body = await readJson(req).catch(() => ({}));
+      const handle = body && typeof body.handle === "string" ? body.handle.trim() : "";
+      pruneAccess();
+      const v = handle && accessHandles.get(handle);
+      if (!v) return sendJson(res, 404, { error: "リンクが無効か、期限切れです" });
+      if (s.client) return sendJson(res, 200, { status: "ok" });
+      s.state = { status: "logging_in", pincode: null, error: null };
+      try {
+        s.client = await loginWithAuthToken(v.authToken, { device: "IOSIPAD" });
+        s.state = { status: "ok", pincode: null, error: null };
+        return sendJson(res, 200, { status: "ok" });
+      } catch (e) {
+        accessHandles.delete(handle); // 失敗したトークンは捨てる
+        s.state = { status: "error", pincode: null, error: String(e?.message ?? e) };
+        return sendJson(res, 401, { error: `自動ログインに失敗しました: ${s.state.error}` });
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/access/forget") {
+      const body = await readJson(req).catch(() => ({}));
+      const handle = body && typeof body.handle === "string" ? body.handle.trim() : "";
+      if (handle) accessHandles.delete(handle);
+      if (s.deviceHandle === handle) s.deviceHandle = null;
+      if (s.linkHandle === handle) s.linkHandle = null;
+      return sendJson(res, 200, { ok: true });
+    }
+
     if (req.method === "GET" && url.pathname === "/api/share-qr") {
       if (!s.client) return sendJson(res, 401, { error: "ログインしていません" });
       try {
@@ -1276,6 +1341,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/api/logout") {
+      if (s.linkHandle) accessHandles.delete(s.linkHandle);
+      if (s.deviceHandle) accessHandles.delete(s.deviceHandle);
       destroySession(s);
       res.setHeader("set-cookie", `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${COOKIE_SECURE}`);
       return sendJson(res, 200, { status: "idle" });

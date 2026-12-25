@@ -1707,6 +1707,7 @@ function openPanel(name) {
   if (name === "notesearch") fillNoteRooms();
   if (name === "admintool") openAdminTool();
   if (name === "readcheck") openReadCheck();
+  if (name === "access") openAccessPanel();
   if (name === "schedule") {
     $("schedChat").value = chatMidInput.value.trim();
     loadSchedule();
@@ -1744,6 +1745,54 @@ document.querySelectorAll(".tile").forEach((tile) => {
   tile.addEventListener("click", () => openPanel(tile.dataset.panel));
 });
 dashBack.addEventListener("click", showDashboard);
+
+// ---------- アクセスリンク / 端末内自動ログイン ----------
+const DEVICE_KEY = "lt_device_key";
+function fmtExpire(ms) { try { return new Date(ms).toLocaleString(); } catch { return ""; } }
+function openAccessPanel() {
+  $("accLinkWrap").classList.add("hidden");
+  $("accLinkUrl").value = "";
+  setMsg($("accMsg"), "");
+  $("accRemember").checked = !!localStorage.getItem(DEVICE_KEY);
+}
+$("accIssueBtn").addEventListener("click", async () => {
+  const btn = $("accIssueBtn");
+  btn.disabled = true;
+  setMsg($("accMsg"), "発行しています…");
+  try {
+    const r = await api("/api/access/issue", { purpose: "link" });
+    $("accLinkUrl").value = r.url;
+    $("accExpire").textContent = `有効期限: ${fmtExpire(r.expiresAt)}`;
+    $("accLinkWrap").classList.remove("hidden");
+    setMsg($("accMsg"), "");
+  } catch (err) {
+    setMsg($("accMsg"), err.message, "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+$("accCopyBtn").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("accLinkUrl").value); showToast("アクセスリンクをコピーしました"); }
+  catch { showToast("コピーできませんでした", true); }
+});
+$("accRemember").addEventListener("change", async (e) => {
+  const on = e.currentTarget.checked;
+  try {
+    if (on) {
+      const r = await api("/api/access/issue", { purpose: "device" });
+      localStorage.setItem(DEVICE_KEY, r.handle);
+      showToast("この端末で自動ログインを有効にしました");
+    } else {
+      const handle = localStorage.getItem(DEVICE_KEY);
+      localStorage.removeItem(DEVICE_KEY);
+      if (handle) await api("/api/access/forget", { handle }).catch(() => {});
+      showToast("自動ログインを解除しました");
+    }
+  } catch (err) {
+    e.currentTarget.checked = !on;
+    setMsg($("accMsg"), err.message, "err");
+  }
+});
 
 // ---------- OC既読チェック ----------
 let rcTimer = null;
@@ -2399,6 +2448,7 @@ $("clearLogBtn").addEventListener("click", () => {
 logoutBtn.addEventListener("click", async () => {
   await pollAdminJob(); // 操作ログに未記録の分を残す
   await api("/api/logout", {}).catch(() => {});
+  localStorage.removeItem(DEVICE_KEY);
   sendCard.classList.add("hidden");
   logoutBtn.classList.add("hidden");
   $("meBox").classList.add("hidden");
@@ -2415,16 +2465,33 @@ logoutBtn.addEventListener("click", async () => {
   showToast("ログアウトしました");
 });
 
+function enterApp() {
+  termsCard.classList.add("hidden");
+  loginCard.classList.add("hidden");
+  setStatus("ok", "ログイン中");
+  showCard(sendCard);
+}
 (async () => {
+  const params = new URLSearchParams(location.search);
+  const urlKey = params.get("k");
+  if (urlKey) {
+    params.delete("k");
+    const qs = params.toString();
+    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+  }
   try {
     const s = await api("/api/status");
-    if (s.loggedIn) {
-      termsCard.classList.add("hidden");
-      loginCard.classList.add("hidden");
-      setStatus("ok", "ログイン中");
-      showCard(sendCard);
-    }
+    if (s.loggedIn) { enterApp(); return; }
   } catch {}
+  const key = urlKey || localStorage.getItem(DEVICE_KEY);
+  if (!key) return;
+  try {
+    await api("/api/access/consume", { handle: key });
+    enterApp();
+  } catch (err) {
+    if (urlKey) showToast("リンクが無効か期限切れです", true);
+    else localStorage.removeItem(DEVICE_KEY);
+  }
 })();
 
 (()=>{
