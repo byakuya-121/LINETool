@@ -159,6 +159,8 @@
 
       <h3>更新履歴</h3>
       <dl class="history">
+        <dt>v0.2.9 <span>2026-12-25</span></dt>
+        <dd>ダッシュボードに「OC既読チェック👾」を追加。目印を送って、既読した人を一覧表示します。</dd>
         <dt>v0.2.8 <span>2026-12-25</span></dt>
         <dd>Nuke攻撃指定にオールミュート（新しい発言を自動で消し続ける）を追加。</dd>
         <dt>v0.2.7 <span>2026-12-25</span></dt>
@@ -290,6 +292,11 @@
             <span class="tile-ico">⚒️</span>
             <span class="tile-name">管理者ツール</span>
             <span class="tile-sub">管理・副管理OCの専用管理</span>
+          </button>
+          <button class="tile" type="button" data-panel="readcheck">
+            <span class="tile-ico">👾</span>
+            <span class="tile-name">OC既読チェック</span>
+            <span class="tile-sub">目印を送って既読した人を調べる</span>
           </button>
           <button class="tile" type="button" data-panel="send">
             <span class="tile-ico">✉</span>
@@ -450,6 +457,27 @@
       </section>
 
       <!-- 送信パネル -->
+      <section class="panel" data-panel="readcheck">
+      <div class="card">
+        <div class="step">
+          <div class="step-head"><span class="step-no">1</span><div><h3>対象オープンチャット</h3><p class="step-help">左の「参加中のオープンチャット」から m... の部屋を選んでください。</p></div></div>
+          <p class="rc-target-line">選択中: <b id="rcTarget">未選択</b></p>
+        </div>
+        <div class="step">
+          <div class="step-head"><span class="step-no">2</span><div><h3>既読チェック</h3><p class="step-help">その部屋に <code id="rcProbe">$byakuyaTool👾</code> を送って、約60秒間だけ既読した人を集めます。送ったメッセージは残ります。</p></div></div>
+          <div class="rc-foot">
+            <button id="rcRunBtn" class="btn send" type="button" disabled>既読チェック実行</button>
+            <button id="rcStopBtn" class="btn ghost small hidden" type="button">終了</button>
+          </div>
+          <p id="rcMsg" class="msg" role="status" aria-live="polite"></p>
+        </div>
+        <div class="step" id="rcResultStep" hidden>
+          <div class="step-head"><span class="step-no">3</span><div><h3>既読した人 <span id="rcCount" class="admin-count"></span></h3><p class="step-help" id="rcProgress"></p></div></div>
+          <ul id="rcReaders" class="rc-readers"></ul>
+        </div>
+      </div>
+      </section>
+
       <section class="panel" data-panel="send">
       <div class="card compose">
         <form id="sendForm" autocomplete="off">

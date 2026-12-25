@@ -668,6 +668,7 @@ function selectChat(chat) {
       : `選択中: ${chat.name}（${chat.mid}）— メンバー未取得`;
   }
   renderChats();
+  refreshReadCheckTarget();
 }
 
 // ---------- チャットの詳細 ----------
@@ -1629,6 +1630,7 @@ function openPanel(name) {
   closeDetail();
   if (name === "notesearch") fillNoteRooms();
   if (name === "admintool") openAdminTool();
+  if (name === "readcheck") openReadCheck();
   if (name === "schedule") {
     $("schedChat").value = chatMidInput.value.trim();
     loadSchedule();
@@ -1638,7 +1640,7 @@ function openPanel(name) {
   sendCard.classList.toggle("admin-mode", name === "admintool");
   dash.classList.add("hidden");
   dashBack.classList.remove("hidden");
-  $("targetBar").classList.toggle("hidden", !(name === "send" || name === "note" || name === "mentionattack"));
+  $("targetBar").classList.toggle("hidden", !(name === "send" || name === "note" || name === "mentionattack" || name === "readcheck"));
   document.querySelectorAll(".panel").forEach((panel) => {
     panel.classList.toggle("on", panel === targetPanel);
   });
@@ -1666,6 +1668,89 @@ document.querySelectorAll(".tile").forEach((tile) => {
   tile.addEventListener("click", () => openPanel(tile.dataset.panel));
 });
 dashBack.addEventListener("click", showDashboard);
+
+// ---------- OC既読チェック ----------
+let rcTimer = null;
+function refreshReadCheckTarget() {
+  const el = $("rcTarget");
+  if (!el) return;
+  const hit = chats.find((c) => c.mid === selectedMid);
+  el.textContent = hit ? hit.name : (selectedMid ? selectedMid : "未選択");
+  const running = !$("rcStopBtn").classList.contains("hidden");
+  $("rcRunBtn").disabled = !isChatMid(selectedMid) || running;
+}
+function openReadCheck() {
+  setMsg($("rcMsg"), isChatMid(selectedMid) ? "" : "左の一覧から OC を選んでください");
+  refreshReadCheckTarget();
+  pollReadCheck();
+}
+function renderReadCheck(st) {
+  const step = $("rcResultStep");
+  if (!st.running) { step.hidden = true; return; }
+  step.hidden = false;
+  $("rcCount").textContent = `(${st.count})`;
+  const sec = Math.ceil((st.durationMs - st.elapsed) / 1000);
+  if (st.error) $("rcProgress").textContent = `エラー: ${st.error}`;
+  else if (!st.done) $("rcProgress").textContent = st.hasProbe ? `計測中… 残り ${Math.max(0, sec)} 秒` : "目印を送信中…";
+  else $("rcProgress").textContent = `完了。約60秒で ${st.count} 人が既読しました。`;
+  const ul = $("rcReaders");
+  ul.innerHTML = "";
+  if (!st.readers.length) {
+    const li = document.createElement("li");
+    li.className = "rc-empty";
+    li.textContent = st.done ? "既読した人はいませんでした（通知を切っている部屋では取得できません）。" : "まだ既読した人はいません。";
+    ul.appendChild(li);
+  } else {
+    st.readers.forEach((r) => {
+      const li = document.createElement("li");
+      const name = document.createElement("span");
+      name.className = "rc-name";
+      name.textContent = r.name;
+      const time = document.createElement("span");
+      time.className = "rc-time";
+      time.textContent = fmtClock(r.at);
+      li.append(name, time);
+      ul.appendChild(li);
+    });
+  }
+}
+function setReadCheckRunning(running) {
+  $("rcStopBtn").classList.toggle("hidden", !running);
+  $("rcRunBtn").disabled = running || !isChatMid(selectedMid);
+}
+async function pollReadCheck() {
+  clearTimeout(rcTimer);
+  let st;
+  try { st = await api("/api/readcheck/status"); } catch { return; }
+  renderReadCheck(st);
+  const running = st.running && !st.done;
+  setReadCheckRunning(running);
+  if (running) rcTimer = setTimeout(pollReadCheck, 1500);
+}
+function fmtClock(ms) {
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+$("rcRunBtn").addEventListener("click", async () => {
+  if (!isChatMid(selectedMid)) return;
+  const name = (chats.find((c) => c.mid === selectedMid) || {}).name || selectedMid;
+  if (!confirm(`「${name}」に $byakuyaTool👾 を送って既読チェックします。よろしいですか？`)) return;
+  $("rcRunBtn").disabled = true;
+  setMsg($("rcMsg"), "");
+  try {
+    await api("/api/readcheck/start", { chatMid: selectedMid });
+    setReadCheckRunning(true);
+    pollReadCheck();
+  } catch (err) {
+    setMsg($("rcMsg"), err.message, "err");
+    refreshReadCheckTarget();
+  }
+});
+$("rcStopBtn").addEventListener("click", async () => {
+  try { await api("/api/readcheck/stop", {}); } catch {}
+  pollReadCheck();
+});
 
 // ---------- 予約送信 ----------
 const STATUS_LABEL = { pending: "予約中", sent: "送信済み", failed: "失敗", cancelled: "取り消し" };

@@ -1968,6 +1968,13 @@ html.auth-pending .mobile-nav{display:none!important;}
 .admin-mute-state { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 10px 12px; border: 1px solid rgba(255, 77, 109, 0.4); border-radius: 10px; background: rgba(255, 77, 109, 0.08); font-size: 13px; font-weight: 700; color: var(--danger); }
 .admin-mute-state.hidden { display: none !important; }
 .admin-mute-state .btn { width: auto; margin: 0; flex: 0 0 auto; }
+.rc-foot { display: flex; align-items: center; gap: 12px; }
+.rc-target-line { margin: 4px 0 0; }
+.rc-readers { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rc-readers li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,0.02); }
+.rc-readers .rc-name { font-weight: 700; }
+.rc-readers .rc-time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rc-readers .rc-empty { justify-content: flex-start; color: var(--muted); }
 .admin-picked { margin: 0; font-size: 18px; font-weight: 700; }
 .admin-job { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
 .admin-job p { margin: 0; }
