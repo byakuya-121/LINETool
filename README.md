@@ -3,12 +3,17 @@
 <img width="2000" height="257" alt="image" src="https://github.com/user-attachments/assets/093774b2-71d1-488b-9161-0b0bdc327015" />
 
 # ✦ LINE Openchat Sender ✦
+![Node.js](https://img.shields.io/badge/Node.js-LTS-1F2937?style=flat-square&logo=nodedotjs&logoColor=6EE7B7&labelColor=111827)
+![LINE](https://img.shields.io/badge/LINE-OpenChat-1F2937?style=flat-square&logo=line&logoColor=06C755&labelColor=111827)
+![Local Only](https://img.shields.io/badge/Mode-Local%20Only-1F2937?style=flat-square&logoColor=FCD34D&labelColor=111827)
+![Unofficial](https://img.shields.io/badge/Status-Unofficial-1F2937?style=flat-square&labelColor=111827)
+![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-1F2937?style=flat-square&logo=javascript&logoColor=F7DF1E&labelColor=111827)
+![Express](https://img.shields.io/badge/Server-Node%20HTTP-1F2937?style=flat-square&logo=express&logoColor=FFFFFF&labelColor=111827)
+![QR Code](https://img.shields.io/badge/Feature-QR%20Code-1F2937?style=flat-square&logo=qrcode&logoColor=FFFFFF&labelColor=111827)
+![is.gd](https://img.shields.io/badge/Shortener-is.gd-1F2937?style=flat-square&logoColor=60A5FA&labelColor=111827)
 
 自分の LINE アカウントから、オープンチャットへメッセージを送るための **外部アプリケーション操作ツール** です。
 
-![Node.js](https://img.shields.io/badge/Node.js-LTS-339933?logo=nodedotjs&logoColor=white)
-![Local Only](https://img.shields.io/badge/Mode-Local%20Only-111111)
-![Status](https://img.shields.io/badge/Status-Unofficial-orange)
 
 <img width="300" height="306" alt="image" src="https://github.com/user-attachments/assets/95f157e1-1508-4133-a066-1378291c697a" />
 
