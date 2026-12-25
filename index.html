@@ -43,6 +43,7 @@
         </span>
       </span>
     </div>
+    <button id="lockBtn" class="btn ghost small hidden" type="button">ロック</button>
     <button id="logoutBtn" class="btn ghost small hidden" type="button">ログアウト</button>
   </div>
 </header>
@@ -588,6 +589,21 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+<!-- 画面ロック解除フォーム（ログイン時のパスワードで解除） -->
+<div id="unlockOverlay" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:1000;">
+  <form id="unlockForm" class="card narrow" autocomplete="off" style="max-width:360px;width:90%;">
+    <h2>画面がロックされています</h2>
+    <p>LINE ログイン時のパスワードを入力すると、MID やメンバー情報を表示できます（30 分で再ロック）。</p>
+    <label>パスワード
+      <span class="pw-wrap">
+        <input id="unlockPassword" type="password" autocomplete="current-password">
+        <button type="button" class="pw-toggle" data-target="unlockPassword" aria-label="パスワードを表示" aria-pressed="false">表示</button>
+      </span>
+    </label>
+    <button class="btn" type="submit" id="unlockBtn">解除</button>
+    <p id="unlockMsg" class="msg" role="status" aria-live="polite"></p>
+  </form>
+</div>
 <script src="index.js" defer></script>
   <div id="navBackdrop" class="nav-backdrop" aria-hidden="true"></div>
   <aside id="navDrawer" class="nav-drawer" aria-hidden="true" aria-label="メニュー">
