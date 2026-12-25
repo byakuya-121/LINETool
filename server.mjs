@@ -24,6 +24,8 @@ const COOKIE_SECURE = process.env.COOKIE_SECURE === "1" ? "; Secure" : "";
 const ALLOWED_HOSTS = new Set([
   `127.0.0.1:${PORT}`,
   `localhost:${PORT}`,
+  // Render が自動設定する公開ホスト名（例: linetool.onrender.com）を自動で許可
+  ...(process.env.RENDER_EXTERNAL_HOSTNAME ? [process.env.RENDER_EXTERNAL_HOSTNAME] : []),
   ...(process.env.ALLOWED_HOSTS || "").split(",").map((s) => s.trim()).filter(Boolean),
 ]);
 
