@@ -1,8 +1,8 @@
 <div align="center">
 
-<img width="100%" alt="LINE Openchat Sender" src="https://github.com/user-attachments/assets/093774b2-71d1-488b-9161-0b0bdc327015" />
+<img width="100%" alt="ByakuyaTool-Bot" src="https://github.com/user-attachments/assets/093774b2-71d1-488b-9161-0b0bdc327015" />
 
-# LINE Openchat Sender
+# ✦ ByakuyaTool-Bot ✦
 
 自分の LINE アカウントからオープンチャットへメッセージを送信・管理するための<br>
 **外部アプリケーション操作ツール**
@@ -35,31 +35,35 @@
 
 <div align="center">
 
-**Tool Link**
+**🔗 Tool Link**
+
+ブラウザからすぐ開く場合は、下のボタンからアクセスしてください。
 
 <a href="https://linetool.onrender.com">
-  <img src="https://img.shields.io/badge/LINE_OpenChat_Sender-Open_App-111827?style=flat-square&logo=line&logoColor=06C755&labelColor=06C755&color=111827" alt="Open App">
+  <img src="https://img.shields.io/badge/ByakuyaTool--Bot-Open_App-111827?style=flat-square&logo=line&logoColor=06C755&labelColor=06C755&color=111827" alt="Open ByakuyaTool-Bot">
 </a>
+
+<sub>※ 自分用の環境・アカウント以外ではログインしないでください。</sub>
 
 </div>
 
 ---
 
-## Features
+## ✨ Features
 
-| 機能 | 概要 |
-| :--- | :--- |
-| **Login** | メールアドレス + パスワード（PIN 認証）、または認証トークンでのログイン |
-| **Account** | 表示名・ステータスメッセージ・プロフィール画像の確認と変更 |
-| **Invite / QR** | 自分の LINE ID から招待リンクを生成し、QR コードで表示 |
-| **OpenChat List** | 参加中のオープンチャット一覧を表示し、送信先を選択 |
-| **Message Sender** | 1〜500 文字のメッセージ送信（オプションで署名を付与） |
-| **URL Shortener** | `is.gd` を利用した URL 短縮（履歴保存・カスタムコード対応） |
-| **Message Records** | 起動中に受信した発言を `records/` に自動保存 |
+| | 機能 | 概要 |
+| :-: | :--- | :--- |
+| 🔐 | **Login** | メールアドレス + パスワード（PIN 認証）、または認証トークンでのログイン |
+| 👤 | **Account** | 表示名・ステータスメッセージ・プロフィール画像の確認と変更 |
+| 🔗 | **Invite / QR** | 自分の LINE ID から招待リンクを生成し、QR コードで表示 |
+| 💬 | **OpenChat List** | 参加中のオープンチャット一覧を表示し、送信先を選択 |
+| 📨 | **Message Sender** | 1〜500 文字のメッセージ送信（オプションで署名を付与） |
+| 🌐 | **URL Shortener** | `is.gd` を利用した URL 短縮（履歴保存・カスタムコード対応） |
+| 📝 | **Message Records** | 起動中に受信した発言を `records/` に自動保存 |
 
 ---
 
-## Requirements
+## 🧰 Requirements
 
 - **Node.js**（LTS 推奨）
 - **npm**
@@ -67,7 +71,7 @@
 
 ---
 
-## Quick Start
+## 🚀 Quick Start
 
 ```powershell
 # 1. 依存関係をインストール
@@ -92,7 +96,7 @@ npm start
 
 ---
 
-## Project Structure
+## 🗂️ Project Structure
 
 ```text
 LINETool/
@@ -107,17 +111,17 @@ LINETool/
 
 ---
 
-## Data Handling
+## 🔒 Data Handling
 
 | データ | 保存・管理方法 |
 | :--- | :--- |
-| **認証情報** | **ファイルには保存しません**。ログイン後の LINE クライアントはサーバーのメモリ上のみに保持 |
-| **短縮 URL 履歴** | `shortener-history.json` に保存（最大 100 件 / `.gitignore` 対象） |
-| **発言の記録** | `records/` に保存（`.gitignore` 対象） |
+| 🔑 **認証情報** | **ファイルには保存しません**。ログイン後の LINE クライアントはサーバーのメモリ上のみに保持 |
+| 🔗 **短縮 URL 履歴** | `shortener-history.json` に保存（最大 100 件 / `.gitignore` 対象） |
+| 📝 **発言の記録** | `records/` に保存（`.gitignore` 対象） |
 
 ---
 
-## Notice
+## ⚠️ Notice
 
 - LINE の利用規約と、各オープンチャットのルールを守って使用してください。
 - 連続送信や大量の通知を発生させる使い方は避けてください。
