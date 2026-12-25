@@ -342,59 +342,62 @@
 
       <!-- 管理者ツールパネル -->
       <section class="panel" data-panel="admintool">
-        <div class="card">
+        <div class="card admin-pick">
           <div class="side-head">
             <h2>管理しているオープンチャット</h2>
             <button id="loadAdminChatsBtn" class="btn ghost small" type="button">更新</button>
           </div>
-          <p class="step-help">あなたが管理者・副管理者のオープンチャットです。押すと、下のターゲットに入ります。</p>
-          <ul id="adminChatList" class="chat-list"></ul>
+          <ul id="adminChatList" class="chat-list admin-chats"></ul>
           <p id="adminToolMsg" class="msg" role="status" aria-live="polite"></p>
-          <label>ターゲット
-            <input id="adminTarget" type="text" placeholder="m... （上の一覧から選択）" readonly>
+          <label class="admin-target">ターゲット
+            <input id="adminTarget" type="text" placeholder="m... （上から選択）" readonly>
           </label>
         </div>
 
-        <div id="adminJob" class="card hidden" role="status" aria-live="polite">
-          <div class="side-head">
-            <b id="adminJobText"></b>
-            <button id="adminJobStop" class="btn ghost small" type="button">停止</button>
-          </div>
-          <progress id="adminJobBar" class="admin-progress" max="1" value="0"></progress>
-        </div>
-
         <div id="adminWork" class="admin-cols hidden">
-          <div class="card">
-            <div class="side-head">
-              <h2>メンバー <span id="adminMemberCount"></span></h2>
-              <button id="adminMembersReload" class="btn ghost small" type="button">更新</button>
+          <div class="card admin-main">
+            <div class="admin-tabs" role="tablist">
+              <button id="adminTabMembers" class="admin-tab on" type="button" role="tab" aria-selected="true" aria-controls="adminPaneMembers">メンバー <span id="adminMemberCount"></span></button>
+              <button id="adminTabNotes" class="admin-tab" type="button" role="tab" aria-selected="false" aria-controls="adminPaneNotes">ノート <span id="adminNoteCount"></span></button>
             </div>
-            <input id="adminMemberSearch" type="search" placeholder="名前や PID で検索" autocomplete="off">
-            <ul id="adminMemberList" class="admin-list"></ul>
-            <p id="adminMemberMsg" class="msg" role="status" aria-live="polite"></p>
-          </div>
 
-          <div class="admin-side">
-            <div class="card danger-card">
-              <h2>強制退会</h2>
-              <p class="step-help">左で選んだ人、または一般メンバー全員を退会させます。自分と管理者は対象外です。</p>
-              <div class="admin-actions">
-                <button id="adminKickBtn" class="btn danger" type="button" disabled>選択した人を強制退会</button>
-                <button id="adminKickAllBtn" class="btn danger" type="button">All 強制退会</button>
+            <div id="adminPaneMembers" role="tabpanel" aria-labelledby="adminTabMembers">
+              <input id="adminMemberSearch" type="search" placeholder="名前や PID で検索" autocomplete="off">
+              <div class="admin-bar">
+                <label class="admin-all"><input id="adminMembersAll" type="checkbox"> 表示中をすべて選択</label>
+                <button id="adminMembersReload" class="btn ghost small" type="button">更新</button>
               </div>
+              <ul id="adminMemberList" class="admin-list"></ul>
+              <p id="adminMemberMsg" class="msg" role="status" aria-live="polite"></p>
             </div>
-            <div class="card danger-card">
-              <div class="side-head">
-                <h2>ノート削除</h2>
+
+            <div id="adminPaneNotes" class="hidden" role="tabpanel" aria-labelledby="adminTabNotes">
+              <div class="admin-bar">
+                <label class="admin-all"><input id="adminNotesAll" type="checkbox"> 表示中をすべて選択</label>
                 <button id="adminNotesReload" class="btn ghost small" type="button">更新</button>
               </div>
               <ul id="adminNoteList" class="admin-list"></ul>
               <button id="adminNotesMore" class="btn ghost small hidden" type="button">もっと読む</button>
               <p id="adminNoteMsg" class="msg" role="status" aria-live="polite"></p>
-              <div class="admin-actions">
-                <button id="adminNotesDelBtn" class="btn danger" type="button" disabled>選択したノートを削除</button>
-                <button id="adminNotesAllBtn" class="btn danger" type="button">ノートをオール削除</button>
-              </div>
+            </div>
+          </div>
+
+          <div class="card danger-card admin-ops">
+            <p id="adminPicked" class="admin-picked"></p>
+            <div id="adminOpsMembers" class="admin-actions">
+              <button id="adminKickBtn" class="btn danger" type="button" disabled>選択した人を強制退会</button>
+              <button id="adminKickAllBtn" class="btn danger" type="button">All 強制退会</button>
+              <p class="step-help">All は一般メンバー全員が対象です。管理者・副管理者は残ります。</p>
+            </div>
+            <div id="adminOpsNotes" class="admin-actions hidden">
+              <button id="adminNotesDelBtn" class="btn danger" type="button" disabled>選択したノートを削除</button>
+              <button id="adminNotesAllBtn" class="btn danger" type="button">ノートをオール削除</button>
+              <p class="step-help">オール削除は、まだ読み込んでいないノートも対象です。</p>
+            </div>
+            <div id="adminJob" class="admin-job hidden" role="status" aria-live="polite">
+              <p id="adminJobText"></p>
+              <progress id="adminJobBar" class="admin-progress" max="1" value="0"></progress>
+              <button id="adminJobStop" class="btn ghost small" type="button">停止</button>
             </div>
           </div>
         </div>
@@ -728,13 +731,10 @@
     </dl>
     <ul id="acNames" class="ac-names"></ul>
     <p class="ac-warn">この操作は取り消せません。</p>
-    <label>確認のため「<b id="acWord"></b>」と入力してください
-      <input id="acInput" type="text">
-    </label>
     <p id="acMsg" class="msg" role="status" aria-live="polite"></p>
     <div class="ac-foot">
       <button id="acCancel" class="btn ghost small" type="button">キャンセル</button>
-      <button id="acRun" class="btn danger" type="submit" disabled>実行する</button>
+      <button id="acRun" class="btn danger" type="submit"></button>
     </div>
   </form>
 </dialog>

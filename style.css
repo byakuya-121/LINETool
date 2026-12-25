@@ -1931,12 +1931,31 @@ button,.btn,[role="button"]{min-height:44px;touch-action:manipulation;}
 }
 @media (min-width:769px){.mobile-nav{display:none;}}
 html.auth-pending .mobile-nav{display:none!important;}
-/* 管理者ツール */
-.admin-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-.admin-cols .card { position: relative; min-width: 0; }
-.admin-side { display: grid; gap: 18px; min-width: 0; }
-.admin-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; max-height: 460px; overflow: auto; }
-.admin-side .admin-list { max-height: 260px; }
+/* 管理者ツール（左の一覧は使わないので隠し、幅を広く使う） */
+#sendCard.admin-mode { grid-template-columns: minmax(0, 1fr); }
+#sendCard.admin-mode > .side { display: none; }
+#sendCard.admin-mode > .main-col { width: min(1200px, 100%); margin: 0 auto; }
+.admin-pick { padding: 18px 22px; }
+.admin-chats { grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); max-height: 172px; }
+.admin-chats li:hover { transform: none; }
+.admin-chats .chat-mid { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.admin-pick .msg:empty { display: none; }
+.admin-target { white-space: nowrap; display: flex; align-items: center; gap: 12px; }
+.admin-target input { flex: 1 1 auto; min-width: 0; margin-top: 0; padding: 8px 12px; font-size: 13px; }
+.admin-cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
+.admin-cols > .card { min-width: 0; padding: 18px 20px; border-radius: 18px; }
+.admin-ops { position: sticky; top: 90px; }
+.admin-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 14px; }
+.admin-tab { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.admin-tab.on { color: var(--neon); border-color: var(--neon); background: rgba(57, 255, 136, 0.1); }
+.admin-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.admin-all { display: flex; align-items: center; gap: 10px; margin: 0; padding-left: 10px; font-size: 13px; cursor: pointer; }
+.admin-all input { width: 18px; height: 18px; accent-color: var(--danger); }
+.admin-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; align-content: start; max-height: max(320px, calc(100vh - 330px)); overflow: auto; }
+.admin-picked { margin: 0; font-size: 18px; font-weight: 700; }
+.admin-job { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+.admin-job p { margin: 0; }
+.admin-job .btn { margin-top: 10px; }
 .admin-row { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 10px; border: 1px solid rgba(57, 255, 136, 0.15); border-radius: 10px; background: rgba(0, 0, 0, 0.45); cursor: pointer; }
 .admin-row input { flex: 0 0 auto; width: 18px; height: 18px; accent-color: var(--danger); }
 .admin-row.locked { opacity: 0.55; cursor: default; }
@@ -1957,4 +1976,10 @@ html.auth-pending .mobile-nav{display:none!important;}
 .ac-names:empty { display: none; }
 .ac-warn { margin: 12px 0 0; font-size: 13px; color: var(--danger); }
 .ac-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
-@media (max-width: 900px) { .admin-cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) {
+  .admin-cols { grid-template-columns: minmax(0, 1fr); }
+  .admin-list { max-height: 50vh; }
+  .admin-ops { top: auto; bottom: 8px; z-index: 5; background: #0a1015; }
+  .admin-ops .step-help { display: none; }
+  .admin-ops .admin-actions { grid-template-columns: 1fr 1fr; }
+}

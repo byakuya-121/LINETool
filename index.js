@@ -1102,6 +1102,7 @@ let adminNoteCursor = "";
 let adminPending = null;
 let adminJobTimer = null;
 let adminJobRunning = false;
+let adminTab = "members";
 const adminPickedMembers = new Set();
 const adminPickedNotes = new Set();
 
@@ -1205,9 +1206,49 @@ function adminRow(set, id, title, sub, enabled, extra) {
   return li;
 }
 
+function shownAdminMembers() {
+  const q = $("adminMemberSearch").value.trim().toLowerCase();
+  return adminMembers.filter((m) => !q || m.name.toLowerCase().includes(q) || m.pid.toLowerCase().includes(q));
+}
+
+function syncAdminAll(box, ids, set) {
+  const n = ids.filter((id) => set.has(id)).length;
+  box.disabled = ids.length === 0;
+  box.checked = ids.length > 0 && n === ids.length;
+  box.indeterminate = n > 0 && n < ids.length;
+}
+
+function toggleAdminAll(box, ids, set, render) {
+  for (const id of ids) {
+    if (box.checked) set.add(id);
+    else set.delete(id);
+  }
+  render();
+}
+
+const adminMemberIds = () => shownAdminMembers().filter((m) => m.kickable).map((m) => m.pid);
+const adminNoteIds = () => adminNotes.map((n) => n.postId);
+
+function showAdminTab(tab) {
+  adminTab = tab;
+  const members = tab === "members";
+  $("adminTabMembers").classList.toggle("on", members);
+  $("adminTabNotes").classList.toggle("on", !members);
+  $("adminTabMembers").setAttribute("aria-selected", String(members));
+  $("adminTabNotes").setAttribute("aria-selected", String(!members));
+  $("adminPaneMembers").classList.toggle("hidden", !members);
+  $("adminOpsMembers").classList.toggle("hidden", !members);
+  $("adminPaneNotes").classList.toggle("hidden", members);
+  $("adminOpsNotes").classList.toggle("hidden", members);
+  updateAdminButtons();
+}
+
 function updateAdminButtons() {
   const m = adminPickedMembers.size;
   const n = adminPickedNotes.size;
+  $("adminPicked").textContent = adminTab === "members" ? `選択中: ${m} 人` : `選択中: ${n} 件`;
+  syncAdminAll($("adminMembersAll"), adminMemberIds(), adminPickedMembers);
+  syncAdminAll($("adminNotesAll"), adminNoteIds(), adminPickedNotes);
   $("adminKickBtn").disabled = m === 0;
   $("adminKickBtn").textContent = m ? `選択した ${m} 人を強制退会` : "選択した人を強制退会";
   $("adminNotesDelBtn").disabled = n === 0;
@@ -1215,9 +1256,7 @@ function updateAdminButtons() {
 }
 
 function renderAdminMembers() {
-  const q = $("adminMemberSearch").value.trim().toLowerCase();
-  const shown = adminMembers.filter((m) => !q || m.name.toLowerCase().includes(q) || m.pid.toLowerCase().includes(q));
-  $("adminMemberList").replaceChildren(...shown.map((m) =>
+  $("adminMemberList").replaceChildren(...shownAdminMembers().map((m) =>
     adminRow(adminPickedMembers, m.pid, m.me ? `${m.name}（自分）` : m.name, m.pid, m.kickable, roleBadge(m.role))));
   updateAdminButtons();
 }
@@ -1247,6 +1286,7 @@ function renderAdminNotes() {
     const time = Number(n.createdTime) ? fmtTime(Number(n.createdTime)) : n.postId;
     return adminRow(adminPickedNotes, n.postId, n.text.slice(0, 80) || "（本文なし）", time, true);
   }));
+  $("adminNoteCount").textContent = adminNotes.length ? `(${adminNotes.length}${adminNoteCursor ? "+" : ""})` : "";
   $("adminNotesMore").classList.toggle("hidden", !adminNoteCursor);
   updateAdminButtons();
 }
@@ -1296,13 +1336,12 @@ async function askAdminConfirm(action, ids, btn, msgEl) {
       li.textContent = name;
       return li;
     }));
-    $("acWord").textContent = p.word;
-    $("acInput").value = "";
-    $("acRun").disabled = true;
+    $("acRun").textContent = isKick ? `${p.count} 人を強制退会する` : `${p.count} 件を削除する`;
+    $("acRun").disabled = false;
     setMsg($("acMsg"), "");
     setMsg(msgEl, "");
     adminDialog.showModal();
-    $("acInput").focus();
+    $("acCancel").focus();
   } catch (err) {
     setMsg(msgEl, err.message, "err");
   } finally {
@@ -1311,17 +1350,13 @@ async function askAdminConfirm(action, ids, btn, msgEl) {
   }
 }
 
-$("acInput").addEventListener("input", () => {
-  $("acRun").disabled = !adminPending || $("acInput").value.trim() !== adminPending.word;
-});
 $("acCancel").addEventListener("click", () => adminDialog.close());
-adminDialog.addEventListener("close", () => { adminPending = null; });
 $("acForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!adminPending || $("acRun").disabled) return;
   $("acRun").disabled = true;
   try {
-    await api("/api/admin/execute", { token: adminPending.token, confirm: $("acInput").value.trim() });
+    await api("/api/admin/execute", { token: adminPending.token });
     adminDialog.close();
     pollAdminJob();
   } catch (err) {
@@ -1347,7 +1382,7 @@ async function pollAdminJob() {
   $("adminJobBar").value = job.done;
   $("adminJobStop").classList.toggle("hidden", !running);
   if (running) {
-    adminJobTimer = setTimeout(pollAdminJob, 1500);
+    adminJobTimer = setTimeout(pollAdminJob, 1000);
   } else if (adminJobRunning) {
     if (job.type === "kick") loadAdminMembers();
     else loadAdminNotes(false);
@@ -1366,6 +1401,10 @@ $("adminJobStop").addEventListener("click", async () => {
 $("loadAdminChatsBtn").addEventListener("click", loadAdminChats);
 $("adminMembersReload").addEventListener("click", loadAdminMembers);
 $("adminMemberSearch").addEventListener("input", renderAdminMembers);
+$("adminTabMembers").addEventListener("click", () => showAdminTab("members"));
+$("adminTabNotes").addEventListener("click", () => showAdminTab("notes"));
+$("adminMembersAll").addEventListener("change", (e) => toggleAdminAll(e.currentTarget, adminMemberIds(), adminPickedMembers, renderAdminMembers));
+$("adminNotesAll").addEventListener("change", (e) => toggleAdminAll(e.currentTarget, adminNoteIds(), adminPickedNotes, renderAdminNotes));
 $("adminNotesReload").addEventListener("click", () => loadAdminNotes(false));
 $("adminNotesMore").addEventListener("click", () => loadAdminNotes(true));
 $("adminKickBtn").addEventListener("click", (e) => askAdminConfirm("kick", [...adminPickedMembers], e.currentTarget, $("adminMemberMsg")));
@@ -1388,6 +1427,7 @@ function openPanel(name) {
   }
   const targetPanel = document.querySelector(`.panel[data-panel="${name}"]`);
   if (!targetPanel) return;
+  sendCard.classList.toggle("admin-mode", name === "admintool");
   dash.classList.add("hidden");
   dashBack.classList.remove("hidden");
   $("targetBar").classList.toggle("hidden", !(name === "send" || name === "note" || name === "mentionattack"));
@@ -1407,6 +1447,7 @@ function openPanel(name) {
 }
 
 function showDashboard() {
+  sendCard.classList.remove("admin-mode");
   document.querySelectorAll(".panel").forEach((p) => p.classList.remove("on"));
   $("targetBar").classList.add("hidden");
   dash.classList.remove("hidden");

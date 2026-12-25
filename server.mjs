@@ -75,16 +75,11 @@ setInterval(() => {
 }, 10 * 60 * 1000).unref();
 
 // ---------- 管理者ツール（管理・副管理OCのみ） ----------
-// 流れ: prepare（対象を確定し、確認トークンを発行）→ 画面で確認 → execute（トークンと確認の文字で実行）
+// 流れ: prepare（対象を確定し、確認トークンを発行）→ 画面で確認ボタン → execute（トークンで実行）
 const ADMIN_CONFIRM_MS = 2 * 60 * 1000;
-const ADMIN_JOB_INTERVAL_MS = 1500;
+const ADMIN_JOB_INTERVAL_MS = { kick: 1000, notes: 1500 };
 const ADMIN_MAX_CONSECUTIVE_FAILS = 5;
-const ADMIN_ACTIONS = {
-  kick: { word: "強制退会", job: "kick" },
-  "kick-all": { word: "全員退会", job: "kick" },
-  notes: { word: "ノート削除", job: "notes" },
-  "notes-all": { word: "ノート全削除", job: "notes" },
-};
+const ADMIN_ACTIONS = { kick: "kick", "kick-all": "kick", notes: "notes", "notes-all": "notes" };
 
 function toMember(m) {
   return { pid: String(m.squareMemberMid), name: m.displayName || "(名前なし)", role: normalizeRole(m.role) };
@@ -160,7 +155,7 @@ function startJob(s, type, items, worker) {
         job.error = `失敗が続いたため中断しました: ${job.error}`;
         return;
       }
-      if (job.done < job.total) await sleepMs(ADMIN_JOB_INTERVAL_MS);
+      if (job.done < job.total) await sleepMs(ADMIN_JOB_INTERVAL_MS[type]);
     }
     if (job.status === "running") job.status = "done";
   })();
@@ -977,10 +972,9 @@ const server = http.createServer(async (req, res) => {
       }
 
       const token = randomUUID();
-      const { word } = ADMIN_ACTIONS[action];
       s.adminConfirm = { token, action, squareMid: ctx.squareMid, targets, expiresAt: Date.now() + ADMIN_CONFIRM_MS };
       return sendJson(res, 200, {
-        token, action, word, skipped, names,
+        token, action, skipped, names,
         count: targets.length,
         chatName: ctx.chat.raw?.name || "(名前なし)",
         chatMid,
@@ -990,13 +984,12 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "POST" && url.pathname === "/api/admin/execute") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
-      const { token, confirm } = await readJson(req);
+      const { token } = await readJson(req);
       const c = s.adminConfirm;
       if (!c || typeof token !== "string" || c.token !== token || Date.now() > c.expiresAt) {
         return sendJson(res, 409, { error: "確認の期限が切れました。もう一度やり直してください" });
       }
-      const { word, job: type } = ADMIN_ACTIONS[c.action];
-      if (confirm !== word) return sendJson(res, 400, { error: "確認の文字が一致しません" });
+      const type = ADMIN_ACTIONS[c.action];
       s.adminConfirm = null;
       const worker = type === "kick"
         ? (pid) => s.client.base.square.deleteOtherFromSquare(pid)
