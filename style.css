@@ -1981,6 +1981,11 @@ html.auth-pending .mobile-nav{display:none!important;}
 .rc-who .rc-pid { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .rc-result-tools { display: flex; justify-content: flex-end; margin-top: 8px; }
 .rc-del-check { margin-top: 10px; }
+.qr-login { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+.qr-login .qr-help { color: var(--muted); font-size: 13px; margin: 0; }
+.qr-login-box { display: flex; align-items: center; justify-content: center; min-height: 220px; padding: 16px; border-radius: 12px; background: #fff; }
+.qr-login-box svg { width: 220px; height: 220px; display: block; }
+.qr-login-box .qr-loading { color: #333; font-size: 13px; }
 .admin-picked { margin: 0; font-size: 18px; font-weight: 700; }
 .admin-job { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
 .admin-job p { margin: 0; }

@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import { readFile, appendFile, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loginWithPassword, loginWithAuthToken } from "@evex-dev/linejs";
+import { loginWithPassword, loginWithAuthToken, loginWithQR } from "@evex-dev/linejs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || (process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
@@ -32,7 +32,7 @@ function newSession(id) {
     lastSeen: Date.now(),
     client: null,
     loginPromise: null,
-    state: { status: "idle", pincode: null, error: null },
+    state: { status: "idle", pincode: null, error: null, qrSvg: null },
     recorders: new Map(),
     shortenerHistory: [],
     shortenerRequestInFlight: false,
@@ -627,6 +627,39 @@ const server = http.createServer(async (req, res) => {
         s.state = { status: "error", pincode: null, error: String(e?.message ?? e) };
         return sendJson(res, 401, { error: `トークンでのログインに失敗しました: ${s.state.error}` });
       }
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/login-qr") {
+      if (s.client) return sendJson(res, 200, { status: "ok" });
+      if (s.loginPromise) return sendJson(res, 202, { status: "started" });
+      s.state = { status: "logging_in", pincode: null, error: null, qrSvg: null };
+      s.loginPromise = loginWithQR(
+        {
+          async onReceiveQRUrl(qrUrl) {
+            try {
+              const svg = await QRCode.toString(String(qrUrl), { type: "svg", margin: 2, color: { dark: "#000000", light: "#ffffff" } });
+              s.state = { ...s.state, qrSvg: svg };
+            } catch {
+              // QR 画像が作れなくてもログイン自体は続ける
+            }
+          },
+          onPincodeRequest(pincode) {
+            s.state = { ...s.state, pincode: String(pincode) };
+          },
+        },
+        { device: "IOSIPAD" },
+      )
+        .then((c) => {
+          s.client = c;
+          s.state = { status: "ok", pincode: null, error: null, qrSvg: null };
+        })
+        .catch((e) => {
+          s.state = { status: "error", pincode: null, error: String(e?.message ?? e), qrSvg: null };
+        })
+        .finally(() => {
+          s.loginPromise = null;
+        });
+      return sendJson(res, 202, { status: "started" });
     }
 
     if (req.method === "GET" && url.pathname === "/api/share-qr") {

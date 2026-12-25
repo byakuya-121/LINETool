@@ -198,6 +198,7 @@
     <div class="tabs" role="tablist">
       <button class="tab on" type="button" data-tab="pw" role="tab" aria-selected="true">メール・パスワード</button>
       <button class="tab" type="button" data-tab="token" role="tab" aria-selected="false">認証トークン</button>
+      <button class="tab" type="button" data-tab="qr" role="tab" aria-selected="false">QRコード</button>
     </div>
     <form id="tokenForm" class="hidden" autocomplete="off">
       <label>認証トークン
@@ -236,6 +237,11 @@
       </label>
       <button class="btn hold-btn" type="button" id="loginBtn">長押しでログイン</button>
     </form>
+    <div id="qrForm" class="hidden qr-login">
+      <p class="qr-help">スマホの LINE アプリで、この QR コードを読み取ってログインします。読み取ったあと番号を求められたら、下に出る番号を LINE に入力してください。</p>
+      <div id="qrLoginBox" class="qr-login-box"><p class="qr-loading">QR コードを準備しています…</p></div>
+      <button class="btn ghost small" type="button" id="qrRefreshBtn">QR を取り直す</button>
+    </div>
     <div id="pincodeBox" class="pincode hidden">
       <p>LINE アプリで次の番号を入力してください</p>
       <div class="digits" id="pincode"></div>
@@ -257,6 +263,12 @@
       <ol>
         <li>「認証トークン」のタブを選び、保存しておいたトークンを貼り付けます。</li>
         <li>「トークンでログイン」を押します。番号の入力は不要です。</li>
+      </ol>
+      <p><b>QRコード</b></p>
+      <ol>
+        <li>「QRコード」のタブを選ぶと、QR コードが表示されます。</li>
+        <li>スマホの LINE アプリ（ホーム → 友だち追加 → QRコード）で読み取ります。</li>
+        <li>番号を求められたら、画面に出る番号を LINE に入力すると完了します。QR には有効時間があるので、切れたら「QR を取り直す」を押してください。</li>
       </ol>
       <p>何度も失敗すると、アカウントが一時的に制限されることがあります。間違えた場合は、少し時間をおいてください。</p>
     </div>

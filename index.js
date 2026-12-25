@@ -374,16 +374,18 @@ helpBtn.addEventListener("click", () => {
 const tokenForm = $("tokenForm");
 document.querySelectorAll(".tab").forEach((tab) => {
   tab.addEventListener("click", () => {
-    const isToken = tab.dataset.tab === "token";
+    const which = tab.dataset.tab;
     document.querySelectorAll(".tab").forEach((t) => {
       const on = t === tab;
       t.classList.toggle("on", on);
       t.setAttribute("aria-selected", String(on));
     });
-    loginForm.classList.toggle("hidden", isToken);
-    tokenForm.classList.toggle("hidden", !isToken);
+    loginForm.classList.toggle("hidden", which !== "pw");
+    tokenForm.classList.toggle("hidden", which !== "token");
+    $("qrForm").classList.toggle("hidden", which !== "qr");
     pincodeBox.classList.add("hidden");
     setMsg(loginMsg, "");
+    if (which === "qr") startQrLogin();
   });
 });
 
@@ -601,7 +603,12 @@ async function checkStatus() {
     } else {
       pincodeBox.classList.add("hidden");
     }
+    if (s.qrSvg) {
+      const qbox = $("qrLoginBox");
+      if (qbox && qbox.dataset.rendered !== "1") { qbox.innerHTML = s.qrSvg; qbox.dataset.rendered = "1"; }
+    }
     if (s.loggedIn) {
+      qrStarted = false;
       clearInterval(pollTimer);
       loginBtn.disabled = false;
       loginCard.classList.add("hidden");
@@ -611,6 +618,7 @@ async function checkStatus() {
       return;
     }
     if (s.status === "error") {
+      qrStarted = false;
       clearInterval(pollTimer);
       loginBtn.disabled = false;
       setMsg(loginMsg, `ログインに失敗しました: ${s.error}`, "err");
@@ -618,12 +626,34 @@ async function checkStatus() {
       return;
     }
     if (s.status === "logging_in") {
-      setMsg(loginMsg, s.pincode ? "スマホの LINE で番号を確認してください" : "ログインしています…");
+      setMsg(loginMsg, s.pincode ? "スマホの LINE で番号を確認してください" : (s.qrSvg ? "LINE で QR を読み取ってください" : "ログインの準備をしています…"));
     }
   } catch (err) {
     setMsg(loginMsg, err.message, "err");
   }
 }
+
+let qrStarted = false;
+async function startQrLogin() {
+  if (qrStarted) return;
+  const box = $("qrLoginBox");
+  box.dataset.rendered = "";
+  box.innerHTML = '<p class="qr-loading">QR コードを準備しています…</p>';
+  setMsg(loginMsg, "");
+  try {
+    await api("/api/login-qr", {});
+    qrStarted = true;
+    startPolling();
+  } catch (err) {
+    setMsg(loginMsg, err.message, "err");
+  }
+}
+$("qrRefreshBtn").addEventListener("click", () => {
+  qrStarted = false;
+  const box = $("qrLoginBox");
+  box.dataset.rendered = "";
+  startQrLogin();
+});
 
 // ---------- チャット一覧 ----------
 function renderChats() {
