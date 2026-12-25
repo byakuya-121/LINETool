@@ -3,15 +3,18 @@
 <img width="2000" height="257" alt="image" src="https://github.com/user-attachments/assets/093774b2-71d1-488b-9161-0b0bdc327015" />
 
 # ✦ LINE Openchat Sender ✦
-![Node.js](https://img.shields.io/badge/Node.js-LTS-1F2937?style=flat-square&logo=nodedotjs&logoColor=6EE7B7&labelColor=111827)
-![LINE](https://img.shields.io/badge/LINE-OpenChat-1F2937?style=flat-square&logo=line&logoColor=06C755&labelColor=111827)
-![Local Only](https://img.shields.io/badge/Mode-Local%20Only-1F2937?style=flat-square&logoColor=FCD34D&labelColor=111827)
-![Unofficial](https://img.shields.io/badge/Status-Unofficial-1F2937?style=flat-square&labelColor=111827)
-![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-1F2937?style=flat-square&logo=javascript&logoColor=F7DF1E&labelColor=111827)
-![Express](https://img.shields.io/badge/Server-Node%20HTTP-1F2937?style=flat-square&logo=express&logoColor=FFFFFF&labelColor=111827)
-![QR Code](https://img.shields.io/badge/Feature-QR%20Code-1F2937?style=flat-square&logo=qrcode&logoColor=FFFFFF&labelColor=111827)
-![is.gd](https://img.shields.io/badge/Shortener-is.gd-1F2937?style=flat-square&logoColor=60A5FA&labelColor=111827)
+<p>
+  <img src="https://img.shields.io/badge/Node.js-LTS-1F2937?style=flat-square&logo=nodedotjs&logoColor=6EE7B7&labelColor=111827" height="40" alt="Node.js">
+  <img src="https://img.shields.io/badge/LINE-OpenChat-1F2937?style=flat-square&logo=line&logoColor=06C755&labelColor=111827" height="28" alt="LINE">
+  <img src="https://img.shields.io/badge/Mode-Local%20Only-1F2937?style=flat-square&logoColor=FCD34D&labelColor=111827" height="28" alt="Local Only">
+  <img src="https://img.shields.io/badge/Status-Unofficial-1F2937?style=flat-square&labelColor=111827" height="28" alt="Unofficial">
+  <img src="https://img.shields.io/badge/JavaScript-ES%20Modules-1F2937?style=flat-square&logo=javascript&logoColor=F7DF1E&labelColor=111827" height="28" alt="JavaScript">
+  <img src="https://img.shields.io/badge/Server-Node%20HTTP-1F2937?style=flat-square&logo=express&logoColor=FFFFFF&labelColor=111827" height="28" alt="Express">
+  <img src="https://img.shields.io/badge/Feature-QR%20Code-1F2937?style=flat-square&logo=qrcode&logoColor=FFFFFF&labelColor=111827" height="28" alt="QR Code">
+  <img src="https://img.shields.io/badge/Shortener-is.gd-1F2937?style=flat-square&logoColor=60A5FA&labelColor=111827" height="28" alt="is.gd">
+</p>
 
+****
 自分の LINE アカウントから、オープンチャットへメッセージを送るための **外部アプリケーション操作ツール** です。
 
 
@@ -24,6 +27,7 @@
 > [!CAUTION]
 > このツールは **自分の 端末とアカウントだけで使う前提** です。LINE のトークンなど認証情報を扱うため、外部にリンクやTokenを公開しないでください。
 ---
+<img width="498" height="498" alt="image" src="https://github.com/user-attachments/assets/c1d334f8-bd7f-43bd-9f00-2e8288ecfc04" />
 
 ## ✨ 主な機能
 
