@@ -1747,59 +1747,80 @@ document.querySelectorAll(".tile").forEach((tile) => {
 });
 dashBack.addEventListener("click", showDashboard);
 
-// ---------- 通報リンク作成 ----------
-const REPORT_OFFICIAL_URL = "https://help.line.me/line/?contentId=20000298";
-const REPORT_HELP_URL = "https://help.line.me/line/";
+// ---------- 通報（LINE への実通報）----------
+const REPORT_LABELS = { 1: "スパム / 宣伝目的", 2: "性的いやがらせ / 出会い目的", 3: "迷惑行為", 6: "なりすまし", 7: "詐欺", 4: "その他" };
+let rpPendingMid = "";
 function openReportPanel() {
   const sel = $("rpChat");
   if (!sel) return;
-  const keep = sel.value;
+  const keep = rpPendingMid || sel.value;
+  rpPendingMid = "";
   sel.replaceChildren();
-  const none = document.createElement("option");
-  none.value = "";
-  none.textContent = "— 選ばない —";
-  sel.appendChild(none);
+  if (!chats.length) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "（参加中のオープンチャットがありません）";
+    sel.appendChild(opt);
+  }
   for (const c of chats) {
     const opt = document.createElement("option");
-    opt.value = c.name || "";
+    opt.value = c.mid;
     opt.textContent = c.name || "（名前なし）";
     sel.appendChild(opt);
   }
-  if (keep) sel.value = keep;
+  if (keep && chats.some((c) => c.mid === keep)) sel.value = keep;
+  updateReportLink();
 }
-function buildReportText() {
-  const target = ($("rpTarget").value.trim() || $("rpChat").value.trim());
-  const reason = $("rpReason").value.trim();
-  const lines = [];
-  lines.push("【LINE オープンチャット 通報のご案内】");
-  if (target) lines.push("対象: " + target);
-  if (reason) lines.push("理由・補足: " + reason);
-  lines.push("");
-  lines.push("■ 通報の手順");
-  lines.push("1. アプリ内で通報する");
-  lines.push("　・問題のメッセージを長押し →「通報」");
-  lines.push("　・相手のプロフィール →「通報」");
-  lines.push("2. 公式窓口から報告する");
-  lines.push("　迷惑行為の通報方法: " + REPORT_OFFICIAL_URL);
-  lines.push("　LINEヘルプセンター: " + REPORT_HELP_URL);
-  return lines.join("\n");
+function selectedReportType() {
+  const el = document.querySelector('input[name="rpReason"]:checked');
+  return el ? Number(el.value) : 0;
 }
-$("rpChat")?.addEventListener("change", () => {
-  const v = $("rpChat").value;
-  if (v && !$("rpTarget").value.trim()) $("rpTarget").value = v;
+function updateReportLink() {
+  const wrap = $("rpLinkWrap");
+  if (wrap) wrap.classList.add("hidden");
+}
+$("rpChat")?.addEventListener("change", updateReportLink);
+$("rpLinkBtn")?.addEventListener("click", () => {
+  const mid = $("rpChat").value;
+  if (!isChatMid(mid)) return setMsg($("rpMsg"), "対象のオープンチャットを選んでください", "err");
+  const url = location.origin + "/?report=" + encodeURIComponent(mid);
+  $("rpLinkUrl").value = url;
+  $("rpOpenLink").href = url;
+  $("rpLinkWrap").classList.remove("hidden");
+  setMsg($("rpMsg"), "通報リンクを発行しました。開くとこのボードが対象OC付きで表示されます。", "ok");
 });
-$("rpBuildBtn")?.addEventListener("click", () => {
-  $("rpOut").value = buildReportText();
-  $("rpOutWrap").classList.remove("hidden");
-  setMsg($("rpMsg"), "共有メッセージを作成しました。コピーして配布できます。", "ok");
-});
-$("rpCopyBtn")?.addEventListener("click", async () => {
+$("rpCopyLinkBtn")?.addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText($("rpOut").value);
+    await navigator.clipboard.writeText($("rpLinkUrl").value);
     showToast("コピーしました");
   } catch {
-    $("rpOut").select();
+    $("rpLinkUrl").select();
     setMsg($("rpMsg"), "コピーできませんでした。手動で選択してコピーしてください。", "err");
+  }
+});
+$("rpSendBtn")?.addEventListener("click", async () => {
+  const mid = $("rpChat").value;
+  if (!isChatMid(mid)) return setMsg($("rpMsg"), "対象のオープンチャットを選んでください", "err");
+  const rt = selectedReportType();
+  if (!rt) return setMsg($("rpMsg"), "通報する理由を選んでください", "err");
+  const detail = $("rpDetail").value.trim();
+  if (rt === 4 && !detail) return setMsg($("rpMsg"), "「その他」を選んだ場合は補足を入力してください", "err");
+  const name = $("rpChat").selectedOptions[0]?.textContent || mid;
+  if (!confirm(`「${name}」を LINE に通報します。\n理由: ${REPORT_LABELS[rt]}\n\nこの操作は取り消せません。送信しますか？`)) return;
+  const btn = $("rpSendBtn");
+  btn.disabled = true;
+  setMsg($("rpMsg"), "通報を送信中…");
+  try {
+    const r = await api("/api/report", { chatMid: mid, reportType: rt, otherReason: detail });
+    showToast("LINEに通報しました");
+    setMsg($("rpMsg"), `通報しました（${r?.name || name}／${REPORT_LABELS[rt]}）`, "ok");
+    const checked = document.querySelector('input[name="rpReason"]:checked');
+    if (checked) checked.checked = false;
+    $("rpDetail").value = "";
+  } catch (e) {
+    setMsg($("rpMsg"), e.message || "通報に失敗しました", "err");
+  } finally {
+    btn.disabled = false;
   }
 });
 
@@ -2576,26 +2597,44 @@ function enterApp() {
   setStatus("ok", "ログイン中");
   showCard(sendCard);
 }
+async function openReportFromLink(mid) {
+  if (!isChatMid(mid)) return;
+  try { await loadChats(); } catch {}
+  if (!chats.some((c) => c.mid === mid)) {
+    openPanel("report");
+    setMsg($("rpMsg"), "このオープンチャットが見つかりません（参加していない可能性があります）", "err");
+    return;
+  }
+  rpPendingMid = mid;
+  openPanel("report");
+}
 (async () => {
   const params = new URLSearchParams(location.search);
   const urlKey = params.get("k");
-  if (urlKey) {
+  const reportMid = params.get("report");
+  if (urlKey || reportMid) {
     params.delete("k");
+    params.delete("report");
     const qs = params.toString();
     history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
   }
   try {
     const s = await api("/api/status");
-    if (s.loggedIn) { enterApp(); return; }
+    if (s.loggedIn) { enterApp(); if (reportMid) openReportFromLink(reportMid); return; }
   } catch {}
   const key = urlKey || localStorage.getItem(DEVICE_KEY);
-  if (!key) return;
+  if (!key) {
+    if (reportMid) showToast("通報リンクを使うにはログインしてください", true);
+    return;
+  }
   try {
     await api("/api/access/consume", { handle: key });
     enterApp();
+    if (reportMid) openReportFromLink(reportMid);
   } catch (err) {
     if (urlKey) showToast("リンクが無効か期限切れです", true);
     else localStorage.removeItem(DEVICE_KEY);
+    if (reportMid) showToast("通報リンクを使うにはログインしてください", true);
   }
 })();
 

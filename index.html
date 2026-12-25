@@ -159,8 +159,10 @@
 
       <h3>更新履歴</h3>
       <dl class="history">
+        <dt>v0.6.1 <span>2026-12-26</span></dt>
+        <dd>「通報」を実通報に対応：LINEの通報APIで、対象OCを選び理由（スパム/宣伝・性的いやがらせ/出会い・迷惑行為・なりすまし・詐欺・その他）を選んで実際にLINEへ通報できます。対象OC付きの通報リンクも発行できます。</dd>
         <dt>v0.6.0 <span>2026-12-26</span></dt>
-        <dd>「通報リンク作成」を追加：LINE公式の通報窓口リンクと通報手順をまとめた共有用メッセージを作成できます。</dd>
+        <dd>「通報リンク作成」を追加（通報ボードの土台）。</dd>
         <dt>v0.5.0 <span>2026-12-25</span></dt>
         <dd>「送信」に全管理OCへのノート一括投稿を追加：管理者・副管理者の全OCへ同じノートを順番に投稿（停止可）。</dd>
         <dt>v0.4.0 <span>2026-12-25</span></dt>
@@ -358,7 +360,7 @@
           <button class="tile" type="button" data-panel="report">
             <span class="tile-ico">📎</span>
             <span class="tile-name">通報リンク作成</span>
-            <span class="tile-sub">公式の通報窓口リンクと手順をまとめて作成</span>
+            <span class="tile-sub">LINEに実際の通報を送信／通報リンクを発行</span>
           </button>
           <button class="tile" type="button" data-panel="schedule">
             <span class="tile-ico">⏰</span>
@@ -780,31 +782,40 @@
       </section>
 
       <section class="panel" data-panel="report">
-        <div class="card">
-          <div class="side-head"><h2>通報リンク作成</h2></div>
-          <p class="msg warn-note">⚠️ LINEには特定のオープンチャット専用の通報URLはありません。通報はアプリ内（メッセージを長押し→「通報」／相手のプロフィール→「通報」）か、下記の公式窓口から行います。ここでは、公式リンクと手順をまとめた共有用メッセージを作成できます（データは保存しません）。</p>
+        <div class="card report-card">
+          <div class="side-head"><h2>通報</h2></div>
+          <p class="msg warn-note">⚠️ これは <b>LINE に実際の通報を送信</b> します（ログイン中のアカウントから）。送信後は取り消せません。対象のオープンチャットと理由を選んでください。</p>
           <div class="step">
-            <label for="rpChat">対象の部屋（任意・参加中から選ぶと下に入ります）</label>
-            <select id="rpChat"><option value="">— 選ばない —</option></select>
+            <label for="rpChat">対象のオープンチャット</label>
+            <select id="rpChat"></select>
+          </div>
+          <p class="report-q">通報する理由を以下から選んでください。</p>
+          <div class="report-reasons" id="rpReasons" role="radiogroup" aria-label="通報する理由">
+            <label class="report-reason"><input type="radio" name="rpReason" value="1"><span>スパム / 宣伝目的</span></label>
+            <label class="report-reason"><input type="radio" name="rpReason" value="2"><span>性的いやがらせ / 出会い目的</span></label>
+            <label class="report-reason"><input type="radio" name="rpReason" value="3"><span>迷惑行為</span></label>
+            <label class="report-reason"><input type="radio" name="rpReason" value="6"><span>なりすまし</span></label>
+            <label class="report-reason"><input type="radio" name="rpReason" value="7"><span>詐欺</span></label>
+            <label class="report-reason"><input type="radio" name="rpReason" value="4"><span>その他</span></label>
           </div>
           <div class="step">
-            <label for="rpTarget">対象メモ（部屋名・相手など／任意）</label>
-            <input id="rpTarget" type="text" maxlength="100" placeholder="例）〇〇の部屋 / 迷惑ユーザー" autocomplete="off">
+            <label for="rpDetail">補足（「その他」を選んだ場合は必須）</label>
+            <textarea id="rpDetail" rows="3" maxlength="500" placeholder="詳細を記入"></textarea>
           </div>
-          <div class="step">
-            <label for="rpReason">通報理由・補足（任意）</label>
-            <textarea id="rpReason" rows="3" maxlength="500" placeholder="例）スパム投稿を繰り返している"></textarea>
+          <p class="msg sub">通報すると LINE ヤフー株式会社に、直近のメッセージやオープンチャットの情報・管理者情報などが送信され、不正利用防止などのために利用されます。</p>
+          <div class="report-link-row">
+            <button id="rpLinkBtn" class="btn ghost small" type="button">このOCの通報リンクを発行</button>
           </div>
-          <div class="report-links">
-            <a class="btn ghost small" id="rpOfficialLink" href="https://help.line.me/line/?contentId=20000298" target="_blank" rel="noopener noreferrer">公式: 迷惑行為の通報方法を開く</a>
-            <a class="btn ghost small" id="rpHelpLink" href="https://help.line.me/line/" target="_blank" rel="noopener noreferrer">LINEヘルプセンターを開く</a>
+          <div id="rpLinkWrap" class="access-link-wrap hidden">
+            <input id="rpLinkUrl" class="token-value" readonly />
+            <div class="token-actions">
+              <button id="rpCopyLinkBtn" class="btn ghost small" type="button">コピー</button>
+              <a id="rpOpenLink" class="btn ghost small" target="_blank" rel="noopener noreferrer">開く</a>
+            </div>
+            <p class="msg sub">このリンクを開くと、対象OCがセットされた状態でこの通報ボードが開きます（ログインが必要）。</p>
           </div>
           <div class="compose-foot">
-            <button id="rpBuildBtn" class="btn send" type="button">共有メッセージを作成</button>
-          </div>
-          <div id="rpOutWrap" class="report-out hidden">
-            <textarea id="rpOut" rows="9" readonly></textarea>
-            <div class="token-actions"><button id="rpCopyBtn" class="btn ghost small" type="button">コピー</button></div>
+            <button id="rpSendBtn" class="btn send" type="button">LINEに通報する</button>
           </div>
           <p id="rpMsg" class="msg" role="status" aria-live="polite"></p>
         </div>

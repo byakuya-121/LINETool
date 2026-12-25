@@ -1157,6 +1157,34 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // LINE への実通報（オープンチャット単位）
+    if (req.method === "POST" && url.pathname === "/api/report") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const { chatMid, reportType, otherReason } = await readJson(req);
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "チャットの ID が正しくありません" });
+      const rt = Number(reportType);
+      const ALLOWED_REPORT_TYPES = new Set([1, 2, 3, 4, 6, 7]);
+      if (!ALLOWED_REPORT_TYPES.has(rt)) return sendJson(res, 400, { error: "通報理由を選んでください" });
+      let reason = typeof otherReason === "string" ? otherReason.trim() : "";
+      if (rt === 4 && reason.length === 0) {
+        return sendJson(res, 400, { error: "「その他」を選んだ場合は補足を入力してください" });
+      }
+      if (reason.length > 500) return sendJson(res, 400, { error: "補足は 500 文字以内で入力してください" });
+      try {
+        const chat = await s.client.getSquareChat(chatMid);
+        const squareMid = String(chat.raw?.squareMid ?? "");
+        if (!squareMid.startsWith("s")) {
+          return sendJson(res, 400, { error: "このオープンチャットは通報に対応していない可能性があります" });
+        }
+        await s.client.base.square.reportSquareChat({
+          request: { squareMid, squareChatMid: chatMid, reportType: rt, otherReason: reason },
+        });
+        return sendJson(res, 200, { ok: true, name: String(chat.raw?.name ?? "") });
+      } catch (e) {
+        return sendJson(res, 500, { error: `通報に失敗しました: ${e?.message ?? e}` });
+      }
+    }
+
     if (req.method === "POST" && url.pathname === "/api/record") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const { chatMid, on } = await readJson(req);
