@@ -15,6 +15,44 @@ const sendForm = $("sendForm");
 const sendBtn = $("sendBtn");
 const sendMsg = $("sendMsg");
 const logoutBtn = $("logoutBtn");
+
+// ---------- お知らせ掲示板（表示はすべて textContent で行い、HTML として解釈しない） ----------
+const noticeOpen = $("noticeOpen");
+const noticeOverlay = $("noticeOverlay");
+const noticeList = $("noticeList");
+const noticeVersion = $("noticeVersion");
+
+async function loadNotices() {
+  try {
+    const data = await api("/api/announcements");
+    noticeVersion.textContent = `現在のバージョン: ${data.version || "不明"}`;
+    noticeList.textContent = "";
+    for (const item of data.updates || []) {
+      const li = document.createElement("li");
+      li.style.cssText = "border-top:1px solid rgba(255,255,255,.12);padding:10px 0;";
+      const head = document.createElement("div");
+      head.style.fontWeight = "700";
+      head.textContent = `${item.date || ""}  ${item.title || ""}`;
+      const body = document.createElement("div");
+      body.textContent = item.body || "";
+      li.append(head, body);
+      noticeList.append(li);
+    }
+  } catch (err) {
+    noticeVersion.textContent = `読み込みに失敗しました: ${err.message}`;
+  }
+}
+
+noticeOpen.addEventListener("click", () => {
+  noticeOverlay.style.display = "flex";
+  loadNotices();
+});
+$("noticeClose").addEventListener("click", () => {
+  noticeOverlay.style.display = "none";
+});
+noticeOverlay.addEventListener("click", (e) => {
+  if (e.target === noticeOverlay) noticeOverlay.style.display = "none";
+});
 const toast = $("toast");
 const statusDot = $("statusDot");
 const statusText = $("statusText");

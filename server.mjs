@@ -722,6 +722,16 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { recording: s.recorders.has(chatMid), messages });
     }
 
+    // お知らせ掲示板（ログイン不要。notices.json の内容をそのまま返す）
+    if (req.method === "GET" && url.pathname === "/api/announcements") {
+      try {
+        const data = JSON.parse(await readFile(join(__dirname, "notices.json"), "utf8"));
+        return sendJson(res, 200, data);
+      } catch {
+        return sendJson(res, 200, { version: "", updates: [] });
+      }
+    }
+
     // ログアウトはこのブラウザのセッションだけを破棄する
     if (req.method === "POST" && url.pathname === "/api/logout") {
       destroySession(s);

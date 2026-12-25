@@ -28,6 +28,7 @@
     <img class="logo-img" src="/img/logo.jpg" alt="白夜ボットツールのロゴ" width="34" height="34">
     <span class="brand-name"><span class="grad">Byakuya Bot Tool</span></span>
   </button>
+  <button id="noticeOpen" class="btn ghost small" type="button" aria-haspopup="dialog" aria-controls="noticeOverlay" style="margin-left:10px;">📣 お知らせ</button>
   <div class="top-right">
     <div class="status" id="statusBadge">
       <span class="dot" id="statusDot"></span>
@@ -588,6 +589,17 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+<!-- お知らせ掲示板 -->
+<div id="noticeOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);align-items:center;justify-content:center;z-index:900;">
+  <div role="dialog" aria-modal="true" aria-labelledby="noticeTitle" class="card" style="max-width:520px;width:92%;max-height:80vh;overflow:auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <h2 id="noticeTitle">お知らせ掲示板</h2>
+      <button id="noticeClose" class="btn ghost small" type="button">閉じる</button>
+    </div>
+    <p id="noticeVersion" class="msg"></p>
+    <ul id="noticeList" style="list-style:none;padding:0;margin:0;"></ul>
+  </div>
+</div>
 <script src="index.js" defer></script>
   <div id="navBackdrop" class="nav-backdrop" aria-hidden="true"></div>
   <aside id="navDrawer" class="nav-drawer" aria-hidden="true" aria-label="メニュー">
