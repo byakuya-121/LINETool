@@ -19,6 +19,20 @@
 
 <link rel="icon" href="/img/logo.jpg" type="image/jpeg">
 <link rel="stylesheet" href="style.css">
+<style>
+  /* お知らせ掲示板のアニメーション */
+  #noticeOverlay { animation: noticeFade .2s ease-out; }
+  #noticeOverlay.is-closing { animation: noticeFadeOut .2s ease-in forwards; }
+  #noticeOverlay > div { animation: noticePop .28s cubic-bezier(.2,.8,.2,1); }
+  #noticeOverlay.is-closing > div { animation: noticeOut .2s ease-in forwards; }
+  @keyframes noticeFade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes noticeFadeOut { to { opacity: 0; } }
+  @keyframes noticePop { from { opacity: 0; transform: translateY(18px) scale(.96); } to { opacity: 1; transform: none; } }
+  @keyframes noticeOut { to { opacity: 0; transform: translateY(12px) scale(.96); } }
+  @media (prefers-reduced-motion: reduce) {
+    #noticeOverlay, #noticeOverlay > div, #noticeOverlay.is-closing, #noticeOverlay.is-closing > div { animation: none; }
+  }
+</style>
 </head>
 <body>
 <div class="bg-blobs" aria-hidden="true"><span></span><span></span><span></span></div>

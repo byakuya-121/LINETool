@@ -43,15 +43,30 @@ async function loadNotices() {
   }
 }
 
-noticeOpen.addEventListener("click", () => {
+function openNotice() {
+  noticeOverlay.classList.remove("is-closing");
   noticeOverlay.style.display = "flex";
   loadNotices();
-});
-$("noticeClose").addEventListener("click", () => {
-  noticeOverlay.style.display = "none";
-});
+  $("noticeClose").focus();
+}
+
+function closeNotice() {
+  if (noticeOverlay.style.display === "none") return;
+  noticeOverlay.classList.add("is-closing");
+  setTimeout(() => {
+    noticeOverlay.style.display = "none";
+    noticeOverlay.classList.remove("is-closing");
+    noticeOpen.focus();
+  }, 200);
+}
+
+noticeOpen.addEventListener("click", openNotice);
+$("noticeClose").addEventListener("click", closeNotice);
 noticeOverlay.addEventListener("click", (e) => {
-  if (e.target === noticeOverlay) noticeOverlay.style.display = "none";
+  if (e.target === noticeOverlay) closeNotice();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeNotice();
 });
 const toast = $("toast");
 const statusDot = $("statusDot");
