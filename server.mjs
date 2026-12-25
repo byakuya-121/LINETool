@@ -7,7 +7,7 @@
 //   ALLOWED_HOSTS=自分のホスト名（例: linetool.onrender.com）
 //   COOKIE_SECURE=1   （HTTPS で配信する場合）
 import http from "node:http";
-import { createHash, randomUUID, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import QRCode from "qrcode";
 import { readFile, appendFile, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -49,10 +49,6 @@ function newSession(id) {
     shortenerHistory: [],
     shortenerRequestInFlight: false,
     shortenerRateLimitUntil: 0,
-    lockRec: null, // パスワードログイン時の { salt, hash }（メモリのみ）
-    unlockedUntil: 0,
-    unlockBlockedUntil: 0,
-    failedUnlocks: 0,
   };
 }
 
@@ -84,32 +80,6 @@ setInterval(() => {
     if (now - s.lastSeen > SESSION_IDLE_MS) destroySession(s);
   }
 }, 10 * 60 * 1000).unref();
-
-// ---------- 画面ロック（LINE ログイン時のパスワードで解除。ハッシュのみメモリに保持） ----------
-const UNLOCK_MS = 30 * 60 * 1000;
-const scryptAsync = (pw, salt) =>
-  new Promise((resolve, reject) => scrypt(pw, salt, 64, (err, key) => (err ? reject(err) : resolve(key))));
-
-async function hashPassword(pw) {
-  const salt = randomBytes(16);
-  return { salt, hash: await scryptAsync(pw, salt) };
-}
-
-async function checkPassword(rec, pw) {
-  const key = await scryptAsync(pw, rec.salt);
-  return timingSafeEqual(key, rec.hash);
-}
-
-function isLocked(s) {
-  return !!s.lockRec && Date.now() >= s.unlockedUntil;
-}
-
-// ロック中なら 423 を返して true（呼び出し側は return する）
-function rejectIfLocked(s, res) {
-  if (!isLocked(s)) return false;
-  sendJson(res, 423, { error: "画面がロックされています。パスワードで解除してください", locked: true });
-  return true;
-}
 
 // ---------- is.gd 短縮URL（履歴はセッションのメモリのみ） ----------
 function validateShortenerInput(body) {
@@ -334,7 +304,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/api/status") {
-      return sendJson(res, 200, { ...s.state, loggedIn: s.client !== null, locked: isLocked(s) });
+      return sendJson(res, 200, { ...s.state, loggedIn: s.client !== null });
     }
 
     if (req.method === "POST" && url.pathname === "/api/login") {
@@ -347,7 +317,6 @@ const server = http.createServer(async (req, res) => {
       }
 
       s.state = { status: "logging_in", pincode: null, error: null };
-      const lockRec = await hashPassword(password);
       s.loginPromise = loginWithPassword(
         {
           email,
@@ -360,8 +329,6 @@ const server = http.createServer(async (req, res) => {
       )
         .then((c) => {
           s.client = c;
-          s.lockRec = lockRec; // ログイン直後はロック状態
-          s.unlockedUntil = 0;
           s.state = { status: "ok", pincode: null, error: null };
         })
         .catch((e) => {
@@ -384,7 +351,6 @@ const server = http.createServer(async (req, res) => {
       s.state = { status: "logging_in", pincode: null, error: null };
       try {
         s.client = await loginWithAuthToken(token, { device: "IOSIPAD" });
-        s.lockRec = null; // トークンログインにはパスワードがないため、ロック機能は使えません
         s.state = { status: "ok", pincode: null, error: null };
         return sendJson(res, 200, { status: "ok" });
       } catch (e) {
@@ -437,7 +403,6 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/api/me") {
       if (!s.client) return sendJson(res, 401, { error: "ログインしていません" });
-      if (rejectIfLocked(s, res)) return;
       try {
         const base = s.client.base ?? s.client;
         const talk = base.talk ?? s.client.talk;
@@ -589,7 +554,6 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/api/chat-detail") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
-      if (rejectIfLocked(s, res)) return;
       const mid = url.searchParams.get("mid") ?? "";
       if (!isChatMid(mid)) return sendJson(res, 400, { error: "チャットの ID が正しくありません" });
 
@@ -753,43 +717,9 @@ const server = http.createServer(async (req, res) => {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const chatMid = url.searchParams.get("mid") ?? "";
       const pid = url.searchParams.get("pid") ?? "";
-      if (rejectIfLocked(s, res)) return;
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "チャットの ID が正しくありません" });
       const messages = await readRecords(s, chatMid, pid);
       return sendJson(res, 200, { recording: s.recorders.has(chatMid), messages });
-    }
-
-    // ---------- 画面ロック ----------
-    if (req.method === "GET" && url.pathname === "/api/lock") {
-      return sendJson(res, 200, { hasPassword: !!s.lockRec, locked: isLocked(s) });
-    }
-
-    if (req.method === "POST" && url.pathname === "/api/lock") {
-      if (s.lockRec) s.unlockedUntil = 0;
-      return sendJson(res, 200, { locked: isLocked(s) });
-    }
-
-    if (req.method === "POST" && url.pathname === "/api/unlock") {
-      if (!s.lockRec) return sendJson(res, 400, { error: "ロックはパスワードでログインした場合のみ使えます" });
-      if (Date.now() < s.unlockBlockedUntil) {
-        const sec = Math.ceil((s.unlockBlockedUntil - Date.now()) / 1000);
-        return sendJson(res, 429, { error: `失敗が続いたため、約${sec}秒待ってから再試行してください` });
-      }
-      const { password } = await readJson(req);
-      if (typeof password !== "string" || !password) {
-        return sendJson(res, 400, { error: "パスワードを入力してください" });
-      }
-      if (await checkPassword(s.lockRec, password)) {
-        s.unlockedUntil = Date.now() + UNLOCK_MS;
-        s.failedUnlocks = 0;
-        return sendJson(res, 200, { locked: false });
-      }
-      s.failedUnlocks++;
-      if (s.failedUnlocks >= 5) {
-        s.unlockBlockedUntil = Date.now() + 5 * 60 * 1000;
-        s.failedUnlocks = 0;
-      }
-      return sendJson(res, 401, { error: "パスワードが違います" });
     }
 
     // ログアウトはこのブラウザのセッションだけを破棄する

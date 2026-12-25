@@ -15,44 +15,6 @@ const sendForm = $("sendForm");
 const sendBtn = $("sendBtn");
 const sendMsg = $("sendMsg");
 const logoutBtn = $("logoutBtn");
-const lockBtn = $("lockBtn");
-const unlockOverlay = $("unlockOverlay");
-const unlockForm = $("unlockForm");
-const unlockPassword = $("unlockPassword");
-const unlockMsg = $("unlockMsg");
-
-// ---------- 画面ロック ----------
-function showUnlock() {
-  unlockOverlay.classList.remove("hidden");
-  setTimeout(() => unlockPassword.focus(), 0);
-}
-
-unlockForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const btn = $("unlockBtn");
-  btn.disabled = true;
-  setMsg(unlockMsg, "確認しています…");
-  try {
-    await api("/api/unlock", { password: unlockPassword.value });
-    unlockPassword.value = "";
-    // ロックされていた画面を読み直す
-    location.reload();
-  } catch (err) {
-    setMsg(unlockMsg, err.message, "err");
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-lockBtn.addEventListener("click", async () => {
-  try {
-    await api("/api/lock", {});
-    showUnlock();
-    showToast("ロックしました");
-  } catch (err) {
-    showToast(err.message, true);
-  }
-});
 const toast = $("toast");
 const statusDot = $("statusDot");
 const statusText = $("statusText");
@@ -102,10 +64,6 @@ async function api(path, body) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 423) {
-    showUnlock();
-    throw new Error(data.error || "画面がロックされています");
-  }
   if (!res.ok && res.status !== 202) throw new Error(data.error || `エラー (${res.status})`);
   return data;
 }
@@ -115,7 +73,6 @@ function showCard(card) {
   $("heroArt").classList.toggle("hidden", card === sendCard);
   if (card === sendCard) {
     $("logoutBtn").classList.remove("hidden");
-    lockBtn.classList.remove("hidden");
     loadMe();
     loadChats();
   }
