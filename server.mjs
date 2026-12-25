@@ -44,6 +44,7 @@ function newSession(id) {
     readcheck: null, // OC既読チェックの進行状況
     linkHandle: null, // 発行済みアクセスリンクのハンドル
     deviceHandle: null, // 端末内自動ログインのハンドル
+    bulkNote: null, // 全管理OCノート一括投稿の確認（1回限り・期限つき）
   };
 }
 
@@ -1063,6 +1064,66 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { chatMid, notes, next });
       } catch (e) {
         return sendJson(res, 500, { error: `ノートを読めませんでした: ${e?.message ?? e}` });
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/bulk-note/prepare") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const { text, signature } = await readJson(req);
+      let body = typeof text === "string" ? text.trim() : "";
+      if (body.length === 0 || body.length > 500) return sendJson(res, 400, { error: "ノートは 1〜500 文字で入力してください" });
+      if (signature) {
+        body = `${body}\n\n${SIGNATURE}`;
+        if (body.length > 500) return sendJson(res, 400, { error: "署名を付けると 500 文字を超えます" });
+      }
+      try {
+        const chats = await s.client.fetchJoinedSquareChats();
+        const roles = new Map();
+        const seen = new Set();
+        const targets = [];
+        let failed = 0;
+        for (const c of chats) {
+          const squareMid = c.raw?.squareMid;
+          if (!squareMid || !String(squareMid).startsWith("s")) continue;
+          if (!roles.has(squareMid)) {
+            try {
+              const { myMembership } = await s.client.base.square.getSquare({ squareMid });
+              roles.set(squareMid, normalizeRole(myMembership?.role));
+            } catch { roles.set(squareMid, null); failed++; }
+          }
+          const role = roles.get(squareMid);
+          if ((role === 1 || role === 2) && !seen.has(squareMid)) {
+            seen.add(squareMid);
+            targets.push({ id: squareMid, squareMid, name: c.raw?.name || "(名前なし)", kind: "note" });
+          }
+        }
+        if (targets.length === 0) return sendJson(res, 400, { error: "あなたが管理者・副管理者のOCが見つかりませんでした" });
+        s.bulkNote = { token: randomUUID(), body, targets, expires: Date.now() + 120000 };
+        return sendJson(res, 200, { count: targets.length, names: targets.slice(0, 10).map((t) => t.name), failed, token: s.bulkNote.token });
+      } catch (e) {
+        return sendJson(res, 500, { error: `対象OCの取得に失敗しました: ${e?.message ?? e}` });
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/bulk-note/run") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const runBody = await readJson(req).catch(() => ({}));
+      const bn = s.bulkNote;
+      if (!bn || bn.token !== (runBody && runBody.token) || Date.now() > bn.expires) {
+        s.bulkNote = null;
+        return sendJson(res, 400, { error: "確認の有効期限が切れました。もう一度やり直してください" });
+      }
+      const body = bn.body;
+      const items = bn.targets;
+      s.bulkNote = null;
+      const worker = async (item) => {
+        await s.client.base.timeline.createPost({ homeId: item.squareMid, text: body });
+      };
+      try {
+        const job = startJob(s, "note", items, worker, { label: "全管理OCノート" });
+        return sendJson(res, 200, { id: job.id, total: items.length });
+      } catch (e) {
+        return sendJson(res, e?.status ?? 500, { error: String(e?.message ?? e) });
       }
     }
 

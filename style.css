@@ -1996,6 +1996,10 @@ html.auth-pending .mobile-nav{display:none!important;}
 .access-sep { border: none; border-top: 1px solid var(--line); margin: 16px 0; }
 .access-remember { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .msg.sub { font-size: 12px; opacity: 0.8; }
+.bulk-note-card { margin-top: 14px; }
+.bulk-note-card textarea { width: 100%; box-sizing: border-box; }
+.bn-progress { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; color: var(--ink); }
+.bn-progress.hidden { display: none; }
 .qr-link-row.hidden { display: none; }
 .qr-link-label { font-size: 12px; color: var(--muted); line-height: 1.35; }
 .qr-link-label small { display: block; font-size: 11px; opacity: 0.8; }

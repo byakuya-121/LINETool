@@ -1746,6 +1746,54 @@ document.querySelectorAll(".tile").forEach((tile) => {
 });
 dashBack.addEventListener("click", showDashboard);
 
+// ---------- 全管理OCにノート一括投稿 ----------
+let bnTimer = null;
+function bnSetRunning(on) {
+  $("bnBtn").classList.toggle("hidden", on);
+  $("bnStopBtn").classList.toggle("hidden", !on);
+}
+function bnRenderJob(job) {
+  const p = $("bnProgress");
+  if (!job) { p.classList.add("hidden"); return; }
+  p.classList.remove("hidden");
+  const st = job.status === "running" ? "投稿中…" : job.status === "done" ? "完了" : job.status === "stopped" ? "停止しました" : "中断";
+  p.textContent = `${st} ${job.done}/${job.total}（成功 ${job.ok} / 失敗 ${job.failed}）`;
+}
+async function bnPoll() {
+  try {
+    const r = await api("/api/admin/job");
+    const job = r.job;
+    bnRenderJob(job);
+    if (!job || job.status !== "running") {
+      clearInterval(bnTimer); bnTimer = null;
+      bnSetRunning(false);
+      if (job && job.status === "done") showToast(`ノートを ${job.ok} 件投稿しました`);
+    }
+  } catch { clearInterval(bnTimer); bnTimer = null; bnSetRunning(false); }
+}
+$("bnBtn").addEventListener("click", async () => {
+  const text = $("bnText").value.trim();
+  if (!text) { setMsg($("bnMsg"), "ノートの内容を入力してください", "err"); return; }
+  setMsg($("bnMsg"), "対象の管理OCを確認しています…");
+  let prep;
+  try {
+    prep = await api("/api/bulk-note/prepare", { text, signature: $("bnSig").checked });
+  } catch (err) { setMsg($("bnMsg"), err.message, "err"); return; }
+  if (!confirm(`管理している ${prep.count} 件のOCに、同じノートを投稿します。よろしいですか？`)) { setMsg($("bnMsg"), ""); return; }
+  try {
+    await api("/api/bulk-note/run", { token: prep.token });
+    setMsg($("bnMsg"), "");
+    bnSetRunning(true);
+    bnRenderJob({ status: "running", done: 0, total: prep.count, ok: 0, failed: 0 });
+    if (bnTimer) clearInterval(bnTimer);
+    bnTimer = setInterval(bnPoll, 1200);
+  } catch (err) { setMsg($("bnMsg"), err.message, "err"); bnSetRunning(false); }
+});
+$("bnStopBtn").addEventListener("click", async () => {
+  try { await api("/api/admin/job/stop", {}); showToast("停止しました"); }
+  catch (err) { showToast(err.message, true); }
+});
+
 // ---------- アクセスリンク / 端末内自動ログイン ----------
 const DEVICE_KEY = "lt_device_key";
 function fmtExpire(ms) { try { return new Date(ms).toLocaleString(); } catch { return ""; } }

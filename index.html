@@ -159,6 +159,8 @@
 
       <h3>更新履歴</h3>
       <dl class="history">
+        <dt>v0.5.0 <span>2026-12-25</span></dt>
+        <dd>「送信」に全管理OCへのノート一括投稿を追加：管理者・副管理者の全OCへ同じノートを順番に投稿（停止可）。</dd>
         <dt>v0.4.0 <span>2026-12-25</span></dt>
         <dd>アクセスリンクを追加：ログイン後にリンクを発行して別端末からログイン、または「この端末で自動ログイン」を有効にできます。</dd>
         <dt>v0.3.0 <span>2026-12-25</span></dt>
@@ -560,6 +562,18 @@
           </div>
         </form>
         <p id="sendMsg" class="msg" role="status" aria-live="polite"></p>
+      </div>
+      <div class="card bulk-note-card">
+        <div class="side-head"><h2>全管理OCにノート一括投稿</h2></div>
+        <p class="msg sub">あなたが管理者・副管理者の全OCへ、同じノートを順番に投稿します（約1.5秒間隔）。</p>
+        <textarea id="bnText" rows="3" maxlength="500" placeholder="ノートの内容（500文字まで）"></textarea>
+        <label class="check sig-check"><input type="checkbox" id="bnSig" checked><span>末尾に署名を付ける</span></label>
+        <div class="compose-foot">
+          <button id="bnStopBtn" class="btn ghost small hidden" type="button">停止</button>
+          <button id="bnBtn" class="btn send" type="button">全管理OCに投稿</button>
+        </div>
+        <div id="bnProgress" class="bn-progress hidden"></div>
+        <p id="bnMsg" class="msg" role="status" aria-live="polite"></p>
       </div>
       </section>
 
