@@ -1994,6 +1994,9 @@ html.auth-pending .mobile-nav{display:none!important;}
 .access-link-wrap { display: grid; gap: 8px; margin-top: 10px; }
 .access-link-wrap .token-value { width: 100%; box-sizing: border-box; }
 .access-sep { border: none; border-top: 1px solid var(--line); margin: 16px 0; }
+.report-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.report-out { display: grid; gap: 8px; margin-top: 12px; }
+.report-out textarea { width: 100%; box-sizing: border-box; resize: vertical; font-family: inherit; }
 .access-remember { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .msg.sub { font-size: 12px; opacity: 0.8; }
 .bulk-note-card { margin-top: 14px; }

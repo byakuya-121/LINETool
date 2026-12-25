@@ -1708,6 +1708,7 @@ function openPanel(name) {
   if (name === "admintool") openAdminTool();
   if (name === "readcheck") openReadCheck();
   if (name === "access") openAccessPanel();
+  if (name === "report") openReportPanel();
   if (name === "schedule") {
     $("schedChat").value = chatMidInput.value.trim();
     loadSchedule();
@@ -1745,6 +1746,62 @@ document.querySelectorAll(".tile").forEach((tile) => {
   tile.addEventListener("click", () => openPanel(tile.dataset.panel));
 });
 dashBack.addEventListener("click", showDashboard);
+
+// ---------- 通報リンク作成 ----------
+const REPORT_OFFICIAL_URL = "https://help.line.me/line/?contentId=20000298";
+const REPORT_HELP_URL = "https://help.line.me/line/";
+function openReportPanel() {
+  const sel = $("rpChat");
+  if (!sel) return;
+  const keep = sel.value;
+  sel.replaceChildren();
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = "— 選ばない —";
+  sel.appendChild(none);
+  for (const c of chats) {
+    const opt = document.createElement("option");
+    opt.value = c.name || "";
+    opt.textContent = c.name || "（名前なし）";
+    sel.appendChild(opt);
+  }
+  if (keep) sel.value = keep;
+}
+function buildReportText() {
+  const target = ($("rpTarget").value.trim() || $("rpChat").value.trim());
+  const reason = $("rpReason").value.trim();
+  const lines = [];
+  lines.push("【LINE オープンチャット 通報のご案内】");
+  if (target) lines.push("対象: " + target);
+  if (reason) lines.push("理由・補足: " + reason);
+  lines.push("");
+  lines.push("■ 通報の手順");
+  lines.push("1. アプリ内で通報する");
+  lines.push("　・問題のメッセージを長押し →「通報」");
+  lines.push("　・相手のプロフィール →「通報」");
+  lines.push("2. 公式窓口から報告する");
+  lines.push("　迷惑行為の通報方法: " + REPORT_OFFICIAL_URL);
+  lines.push("　LINEヘルプセンター: " + REPORT_HELP_URL);
+  return lines.join("\n");
+}
+$("rpChat")?.addEventListener("change", () => {
+  const v = $("rpChat").value;
+  if (v && !$("rpTarget").value.trim()) $("rpTarget").value = v;
+});
+$("rpBuildBtn")?.addEventListener("click", () => {
+  $("rpOut").value = buildReportText();
+  $("rpOutWrap").classList.remove("hidden");
+  setMsg($("rpMsg"), "共有メッセージを作成しました。コピーして配布できます。", "ok");
+});
+$("rpCopyBtn")?.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("rpOut").value);
+    showToast("コピーしました");
+  } catch {
+    $("rpOut").select();
+    setMsg($("rpMsg"), "コピーできませんでした。手動で選択してコピーしてください。", "err");
+  }
+});
 
 // ---------- 全管理OCにノート一括投稿 ----------
 let bnTimer = null;
