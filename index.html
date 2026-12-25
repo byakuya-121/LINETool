@@ -159,6 +159,8 @@
 
       <h3>更新履歴</h3>
       <dl class="history">
+        <dt>v0.2.6 <span>2026-12-25</span></dt>
+        <dd>管理者ツールに、操作ログ・保護リスト・メンバーの絞り込みを追加。</dd>
         <dt>v0.2.5 <span>2026-12-25</span></dt>
         <dd>管理者ツールに、メンバー一覧・強制退会・ノート削除と、実行前の確認画面を追加。</dd>
         <dt>v0.2.4 <span>2026-12-25</span></dt>
@@ -354,15 +356,34 @@
           </label>
         </div>
 
-        <div id="adminWork" class="admin-cols hidden">
+        <div id="adminWork" class="admin-cols">
           <div class="card admin-main">
             <div class="admin-tabs" role="tablist">
               <button id="adminTabMembers" class="admin-tab on" type="button" role="tab" aria-selected="true" aria-controls="adminPaneMembers">メンバー <span id="adminMemberCount"></span></button>
               <button id="adminTabNotes" class="admin-tab" type="button" role="tab" aria-selected="false" aria-controls="adminPaneNotes">ノート <span id="adminNoteCount"></span></button>
+              <button id="adminTabLog" class="admin-tab" type="button" role="tab" aria-selected="false" aria-controls="adminPaneLog">操作ログ <span id="adminLogCount"></span></button>
             </div>
 
             <div id="adminPaneMembers" role="tabpanel" aria-labelledby="adminTabMembers">
-              <input id="adminMemberSearch" type="search" placeholder="名前や PID で検索" autocomplete="off">
+              <input id="adminMemberSearch" type="search" placeholder="名前や PID で検索（「、」で区切ると、どれかを含む人）" autocomplete="off">
+              <div class="admin-filters">
+                <label>絞り込み
+                  <select id="adminMemberFilter">
+                    <option value="all">全員</option>
+                    <option value="1">24 時間以内に参加</option>
+                    <option value="7">7 日以内に参加</option>
+                    <option value="same">同じ名前が複数</option>
+                    <option value="protected">保護中</option>
+                  </select>
+                </label>
+                <label>並び順
+                  <select id="adminMemberSort">
+                    <option value="role">権限順</option>
+                    <option value="new">参加が新しい順</option>
+                    <option value="name">名前順</option>
+                  </select>
+                </label>
+              </div>
               <div class="admin-bar">
                 <label class="admin-all"><input id="adminMembersAll" type="checkbox"> 表示中をすべて選択</label>
                 <button id="adminMembersReload" class="btn ghost small" type="button">更新</button>
@@ -380,19 +401,31 @@
               <button id="adminNotesMore" class="btn ghost small hidden" type="button">もっと読む</button>
               <p id="adminNoteMsg" class="msg" role="status" aria-live="polite"></p>
             </div>
+
+            <div id="adminPaneLog" class="hidden" role="tabpanel" aria-labelledby="adminTabLog">
+              <p class="step-help">このブラウザで、このツールから行った操作だけを記録します（最新 1000 件）。他の副管理者や、LINE アプリでの操作は含みません。</p>
+              <ul id="adminLogList" class="admin-list"></ul>
+              <p id="adminLogEmpty" class="msg">まだ操作はありません</p>
+            </div>
           </div>
 
           <div class="card danger-card admin-ops">
-            <p id="adminPicked" class="admin-picked"></p>
+            <div class="admin-bar admin-picked-row">
+              <p id="adminPicked" class="admin-picked"></p>
+              <button id="adminUnpick" class="btn ghost small hidden" type="button">選択解除</button>
+            </div>
             <div id="adminOpsMembers" class="admin-actions">
               <button id="adminKickBtn" class="btn danger" type="button" disabled>選択した人を強制退会</button>
               <button id="adminKickAllBtn" class="btn danger" type="button">All 強制退会</button>
-              <p class="step-help">All は一般メンバー全員が対象です。管理者・副管理者は残ります。</p>
+              <p class="step-help">All は一般メンバー全員が対象です。管理者・副管理者と、保護した人は残ります。</p>
             </div>
             <div id="adminOpsNotes" class="admin-actions hidden">
               <button id="adminNotesDelBtn" class="btn danger" type="button" disabled>選択したノートを削除</button>
               <button id="adminNotesAllBtn" class="btn danger" type="button">ノートをオール削除</button>
               <p class="step-help">オール削除は、まだ読み込んでいないノートも対象です。</p>
+            </div>
+            <div id="adminOpsLog" class="admin-actions hidden">
+              <button id="adminLogClear" class="btn ghost small" type="button">ログを消す</button>
             </div>
             <div id="adminJob" class="admin-job hidden" role="status" aria-live="polite">
               <p id="adminJobText"></p>

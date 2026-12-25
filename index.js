@@ -1103,6 +1103,80 @@ let adminPending = null;
 let adminJobTimer = null;
 let adminJobRunning = false;
 let adminTab = "members";
+let adminAccount = "";
+let adminProtected = new Map(); // PID → { name, chatName }
+
+// ---- 保護リストと操作ログ（このブラウザに、アカウントごとに保存） ----
+const ADMIN_LOG_MAX = 1000;
+const ADMIN_PROTECT_MAX = 500;
+const adminKey = (name) => `lt_admin_${name}:${adminAccount}`;
+
+function adminLoad(name, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(adminKey(name))) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function adminSave(name, value) {
+  try {
+    localStorage.setItem(adminKey(name), JSON.stringify(value));
+    return true;
+  } catch {
+    showToast("ブラウザに保存できませんでした", true);
+    return false;
+  }
+}
+
+function setAdminAccount(account) {
+  if (!account || account === adminAccount) return false;
+  adminAccount = account;
+  adminProtected = new Map(adminLoad("protected", []));
+  renderAdminLog();
+  return true;
+}
+
+function toggleAdminProtect(m) {
+  // 別のタブでの変更を消さないよう、保存済みの内容を読み直してから変える
+  const next = new Map(adminLoad("protected", []));
+  if (adminProtected.has(m.pid)) next.delete(m.pid);
+  else if (next.size >= ADMIN_PROTECT_MAX) return showToast(`保護できるのは ${ADMIN_PROTECT_MAX} 人までです`, true);
+  else next.set(m.pid, { name: m.name, chatName: adminChat.name });
+  if (!adminSave("protected", [...next])) return;
+  adminProtected = next;
+  adminPickedMembers.delete(m.pid);
+  renderAdminMembers();
+}
+
+// サーバーの結果のうち、まだ記録していない分だけを足す
+function saveAdminResults(job, from, results) {
+  const seen = adminLoad("seen", {});
+  if ((seen.id === job.id ? seen.n : 0) !== from || !results.length) return;
+  const rows = results.map((r) => ({ ...r, type: job.type, chatName: job.chatName, chatMid: job.chatMid }));
+  if (!adminSave("log", [...rows.reverse(), ...adminLoad("log", [])].slice(0, ADMIN_LOG_MAX))) return;
+  adminSave("seen", { id: job.id, n: from + results.length });
+  renderAdminLog();
+}
+
+function renderAdminLog() {
+  const log = adminAccount ? adminLoad("log", []) : [];
+  $("adminLogCount").textContent = log.length ? `(${log.length})` : "";
+  $("adminLogEmpty").classList.toggle("hidden", log.length > 0);
+  $("adminLogClear").disabled = log.length === 0;
+  $("adminLogList").replaceChildren(...log.map((r) => {
+    const li = document.createElement("li");
+    li.className = r.ok ? "admin-row locked-log" : "admin-row locked-log failed";
+    const text = document.createElement("span");
+    text.className = "admin-row-text";
+    text.textContent = `${ADMIN_JOB_LABEL[r.type]}${r.ok ? "" : "（失敗）"}: ${r.name}`;
+    const small = document.createElement("small");
+    small.textContent = `${fmtTime(r.at)} ・ ${r.chatName} ・ ${r.id}${r.error ? ` ・ ${r.error}` : ""}`;
+    text.append(small);
+    li.append(text);
+    return li;
+  }));
+}
 const adminPickedMembers = new Set();
 const adminPickedNotes = new Set();
 
@@ -1110,6 +1184,8 @@ const adminPickedNotes = new Set();
 function resetAdminTool() {
   clearTimeout(adminJobTimer);
   adminJobRunning = false;
+  adminAccount = "";
+  adminProtected = new Map();
   adminChats = [];
   adminChat = null;
   adminMembers = [];
@@ -1119,12 +1195,18 @@ function resetAdminTool() {
   adminDialog.close();
   adminChatList.replaceChildren();
   $("adminTarget").value = "";
-  $("adminWork").classList.add("hidden");
+  $("adminMemberCount").textContent = "";
+  renderAdminMembers();
+  renderAdminNotes();
+  renderAdminLog();
   $("adminJob").classList.add("hidden");
 }
 
 function openAdminTool() {
   if (!adminChats.length) loadAdminChats();
+  if (!adminChat) setMsg($("adminMemberMsg"), "上からオープンチャットを選んでください");
+  if (!adminChat) setMsg($("adminNoteMsg"), "上からオープンチャットを選んでください");
+  updateAdminButtons();
   pollAdminJob();
 }
 
@@ -1135,6 +1217,7 @@ async function loadAdminChats() {
   setMsg(adminToolMsg, "管理しているオープンチャットを確認中…");
   try {
     const data = await api("/api/admin/chats");
+    setAdminAccount(data.account);
     adminChats = data.chats;
     renderAdminChats();
     const note = data.failed ? `（${data.failed} 件は権限を確認できませんでした）` : "";
@@ -1173,7 +1256,6 @@ function renderAdminChats() {
       $("adminTarget").value = chat.mid;
       selectChat(chat);
       renderAdminChats();
-      $("adminWork").classList.remove("hidden");
       loadAdminMembers();
       loadAdminNotes(false);
     });
@@ -1206,10 +1288,33 @@ function adminRow(set, id, title, sub, enabled, extra) {
   return li;
 }
 
+// 見た目がほぼ同じ名前をそろえる（全角半角・大文字小文字・空白・見えない文字の違いを無視）
+const adminNorm = (v) => v.normalize("NFKC").toLowerCase().replace(/[\s\p{Cf}]/gu, "");
+
 function shownAdminMembers() {
-  const q = $("adminMemberSearch").value.trim().toLowerCase();
-  return adminMembers.filter((m) => !q || m.name.toLowerCase().includes(q) || m.pid.toLowerCase().includes(q));
+  const words = $("adminMemberSearch").value.split(/[、,，]/).map(adminNorm).filter(Boolean);
+  const filter = $("adminMemberFilter").value;
+  const sort = filter === "same" ? "name" : $("adminMemberSort").value;
+  const known = (m) => m.role !== null && m.name !== "(名前なし)";
+  const counts = new Map();
+  if (filter === "same") {
+    for (const m of adminMembers) if (known(m)) counts.set(adminNorm(m.name), (counts.get(adminNorm(m.name)) || 0) + 1);
+  }
+  const shown = adminMembers.filter((m) => {
+    const name = adminNorm(m.name);
+    if (words.length && !words.some((w) => name.includes(w) || m.pid.toLowerCase().includes(w))) return false;
+    if (filter === "same") return known(m) && counts.get(name) > 1;
+    if (filter === "protected") return adminProtected.has(m.pid);
+    if (filter !== "all") return m.joinedAt > Date.now() - Number(filter) * 86400000;
+    return true;
+  });
+  const newest = (a, b) => b.joinedAt - a.joinedAt;
+  if (sort === "new") shown.sort(newest);
+  if (sort === "name") shown.sort((a, b) => adminNorm(a.name).localeCompare(adminNorm(b.name), "ja") || newest(a, b));
+  return shown;
 }
+
+const canPickMember = (m) => m.kickable && !adminProtected.has(m.pid);
 
 function syncAdminAll(box, ids, set) {
   const n = ids.filter((id) => set.has(id)).length;
@@ -1226,28 +1331,35 @@ function toggleAdminAll(box, ids, set, render) {
   render();
 }
 
-const adminMemberIds = () => shownAdminMembers().filter((m) => m.kickable).map((m) => m.pid);
+const adminMemberIds = () => shownAdminMembers().filter(canPickMember).map((m) => m.pid);
 const adminNoteIds = () => adminNotes.map((n) => n.postId);
 
 function showAdminTab(tab) {
   adminTab = tab;
-  const members = tab === "members";
-  $("adminTabMembers").classList.toggle("on", members);
-  $("adminTabNotes").classList.toggle("on", !members);
-  $("adminTabMembers").setAttribute("aria-selected", String(members));
-  $("adminTabNotes").setAttribute("aria-selected", String(!members));
-  $("adminPaneMembers").classList.toggle("hidden", !members);
-  $("adminOpsMembers").classList.toggle("hidden", !members);
-  $("adminPaneNotes").classList.toggle("hidden", members);
-  $("adminOpsNotes").classList.toggle("hidden", members);
+  for (const [key, id] of [["members", "Members"], ["notes", "Notes"], ["log", "Log"]]) {
+    const on = key === tab;
+    $(`adminTab${id}`).classList.toggle("on", on);
+    $(`adminTab${id}`).setAttribute("aria-selected", String(on));
+    $(`adminPane${id}`).classList.toggle("hidden", !on);
+    $(`adminOps${id}`).classList.toggle("hidden", !on);
+  }
   updateAdminButtons();
 }
 
 function updateAdminButtons() {
   const m = adminPickedMembers.size;
   const n = adminPickedNotes.size;
-  $("adminPicked").textContent = adminTab === "members" ? `選択中: ${m} 人` : `選択中: ${n} 件`;
-  syncAdminAll($("adminMembersAll"), adminMemberIds(), adminPickedMembers);
+  const ids = adminMemberIds();
+  const hiddenCount = m - ids.filter((id) => adminPickedMembers.has(id)).length;
+  $("adminPicked").textContent = {
+    members: `選択中: ${m} 人${hiddenCount ? `（うち表示外 ${hiddenCount} 人）` : ""}`,
+    notes: `選択中: ${n} 件`,
+    log: "操作ログ",
+  }[adminTab];
+  $("adminUnpick").classList.toggle("hidden", !{ members: m, notes: n }[adminTab]);
+  $("adminKickAllBtn").disabled = !adminChat;
+  $("adminNotesAllBtn").disabled = !adminChat;
+  syncAdminAll($("adminMembersAll"), ids, adminPickedMembers);
   syncAdminAll($("adminNotesAll"), adminNoteIds(), adminPickedNotes);
   $("adminKickBtn").disabled = m === 0;
   $("adminKickBtn").textContent = m ? `選択した ${m} 人を強制退会` : "選択した人を強制退会";
@@ -1256,8 +1368,29 @@ function updateAdminButtons() {
 }
 
 function renderAdminMembers() {
-  $("adminMemberList").replaceChildren(...shownAdminMembers().map((m) =>
-    adminRow(adminPickedMembers, m.pid, m.me ? `${m.name}（自分）` : m.name, m.pid, m.kickable, roleBadge(m.role))));
+  const shown = shownAdminMembers();
+  $("adminMemberList").replaceChildren(...shown.map((m) => {
+    const isProtected = adminProtected.has(m.pid);
+    const extra = document.createElement("span");
+    extra.className = "admin-row-extra";
+    extra.append(roleBadge(m.role));
+    if (m.kickable) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = isProtected ? "admin-shield on" : "admin-shield";
+      btn.textContent = isProtected ? "保護中" : "保護";
+      btn.setAttribute("aria-pressed", String(isProtected));
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        toggleAdminProtect(m);
+      });
+      extra.append(btn);
+    }
+    const joined = m.joinedAt ? `参加 ${new Date(m.joinedAt).toLocaleString("ja-JP", { dateStyle: "short", timeStyle: "short" })}` : "参加日 不明";
+    return adminRow(adminPickedMembers, m.pid, m.me ? `${m.name}（自分）` : m.name, `${joined} ・ ${m.pid}`, canPickMember(m), extra);
+  }));
+  $("adminMemberCount").textContent = adminMembers.length ? `(${shown.length === adminMembers.length ? "" : `${shown.length}/`}${adminMembers.length})` : "";
+  if (adminMembers.length) setMsg($("adminMemberMsg"), shown.length ? "" : "条件に合うメンバーはいません");
   updateAdminButtons();
 }
 
@@ -1273,7 +1406,6 @@ async function loadAdminMembers() {
     const data = await api(`/api/admin/members?chatMid=${encodeURIComponent(chat.mid)}`);
     if (adminChat !== chat) return;
     adminMembers = data.members;
-    $("adminMemberCount").textContent = `(${adminMembers.length})`;
     setMsg($("adminMemberMsg"), adminMembers.length ? "" : "メンバーが見つかりませんでした");
     renderAdminMembers();
   } catch (err) {
@@ -1324,13 +1456,13 @@ async function askAdminConfirm(action, ids, btn, msgEl) {
   btn.disabled = true;
   setMsg(msgEl, "対象を確認中…");
   try {
-    const p = await api("/api/admin/prepare", { action, chatMid: adminChat.mid, ids });
+    const p = await api("/api/admin/prepare", { action, chatMid: adminChat.mid, ids, protectedPids: [...new Map(adminLoad("protected", [])).keys()] });
     adminPending = p;
     const isKick = action.startsWith("kick");
     $("acTitle").textContent = ADMIN_TITLE[action];
     $("acChat").textContent = p.chatName;
     $("acMid").textContent = p.chatMid;
-    $("acCount").textContent = `${p.count} ${isKick ? "人" : "件"}${p.skipped ? `（対象外 ${p.skipped} 人を除く）` : ""}`;
+    $("acCount").textContent = `${p.count} ${isKick ? "人" : "件"}${p.skipped ? `（対象外 ${p.skipped} 人を除く）` : ""}${p.protectedCount ? `（保護中 ${p.protectedCount} 人を除く）` : ""}`;
     $("acNames").replaceChildren(...p.names.map((name) => {
       const li = document.createElement("li");
       li.textContent = name;
@@ -1356,7 +1488,9 @@ $("acForm").addEventListener("submit", async (e) => {
   if (!adminPending || $("acRun").disabled) return;
   $("acRun").disabled = true;
   try {
+    await pollAdminJob(); // 前の処理の記録を受け取り終えてから始める
     await api("/api/admin/execute", { token: adminPending.token });
+    adminJobRunning = true; // すぐ終わる処理でも、完了後に一覧を読み直す
     adminDialog.close();
     pollAdminJob();
   } catch (err) {
@@ -1368,7 +1502,11 @@ async function pollAdminJob() {
   clearTimeout(adminJobTimer);
   let job;
   try {
-    ({ job } = await api("/api/admin/job"));
+    const seen = adminLoad("seen", {});
+    const data = await api(`/api/admin/job?id=${encodeURIComponent(seen.id ?? "")}&from=${seen.n ?? 0}`);
+    if (setAdminAccount(data.account)) return pollAdminJob(); // 記録済みの位置を読み直す
+    job = data.job;
+    if (job) saveAdminResults(job, data.from, data.results);
   } catch {
     return;
   }
@@ -1403,6 +1541,18 @@ $("adminMembersReload").addEventListener("click", loadAdminMembers);
 $("adminMemberSearch").addEventListener("input", renderAdminMembers);
 $("adminTabMembers").addEventListener("click", () => showAdminTab("members"));
 $("adminTabNotes").addEventListener("click", () => showAdminTab("notes"));
+$("adminTabLog").addEventListener("click", () => showAdminTab("log"));
+$("adminMemberFilter").addEventListener("change", renderAdminMembers);
+$("adminMemberSort").addEventListener("change", renderAdminMembers);
+$("adminUnpick").addEventListener("click", () => {
+  (adminTab === "members" ? adminPickedMembers : adminPickedNotes).clear();
+  renderAdminMembers();
+  renderAdminNotes();
+});
+$("adminLogClear").addEventListener("click", () => {
+  if (!confirm("操作ログをすべて消しますか？元に戻せません。")) return;
+  if (adminSave("log", [])) renderAdminLog();
+});
 $("adminMembersAll").addEventListener("change", (e) => toggleAdminAll(e.currentTarget, adminMemberIds(), adminPickedMembers, renderAdminMembers));
 $("adminNotesAll").addEventListener("change", (e) => toggleAdminAll(e.currentTarget, adminNoteIds(), adminPickedNotes, renderAdminNotes));
 $("adminNotesReload").addEventListener("click", () => loadAdminNotes(false));
@@ -1978,6 +2128,7 @@ $("clearLogBtn").addEventListener("click", () => {
 
 // ---------- ログアウト ----------
 logoutBtn.addEventListener("click", async () => {
+  await pollAdminJob(); // 操作ログに未記録の分を残す
   await api("/api/logout", {}).catch(() => {});
   sendCard.classList.add("hidden");
   logoutBtn.classList.add("hidden");

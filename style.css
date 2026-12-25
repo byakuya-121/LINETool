@@ -1945,13 +1945,22 @@ html.auth-pending .mobile-nav{display:none!important;}
 .admin-cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
 .admin-cols > .card { min-width: 0; padding: 18px 20px; border-radius: 18px; }
 .admin-ops { position: sticky; top: 90px; }
-.admin-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 14px; }
+.admin-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px; }
 .admin-tab { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
 .admin-tab.on { color: var(--neon); border-color: var(--neon); background: rgba(57, 255, 136, 0.1); }
 .admin-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
 .admin-all { display: flex; align-items: center; gap: 10px; margin: 0; padding-left: 10px; font-size: 13px; cursor: pointer; }
 .admin-all input { width: 18px; height: 18px; accent-color: var(--danger); }
 .admin-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; align-content: start; max-height: max(320px, calc(100vh - 330px)); overflow: auto; }
+.admin-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.admin-filters label { margin-top: 10px; }
+.admin-filters select { width: 100%; margin-top: 4px; padding: 8px 10px; border: 1px solid rgba(57, 255, 136, 0.3); border-radius: 10px; background: #05070a; color: var(--ink); font: inherit; font-size: 13px; }
+.admin-row-extra { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; flex: 0 0 auto; }
+.admin-shield { min-height: 0; padding: 4px 10px; border: 1px solid rgba(0, 229, 255, 0.45); border-radius: 999px; background: transparent; color: var(--neon-2); font: inherit; font-size: 11px; cursor: pointer; }
+.admin-shield.on { background: var(--neon-2); color: #021015; }
+.locked-log { cursor: default; }
+.locked-log.failed { border-color: var(--danger); }
+.admin-picked-row { margin-top: 0; }
 .admin-picked { margin: 0; font-size: 18px; font-weight: 700; }
 .admin-job { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
 .admin-job p { margin: 0; }
