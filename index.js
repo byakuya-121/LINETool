@@ -660,6 +660,7 @@ function renderChats() {
 function selectChat(chat) {
   selectedMid = chat.mid;
   chatMidInput.value = chat.mid;
+  $("schedChat").value = chat.mid;
   targetName.textContent = chat.name;
   if ($("mentionPoolInfo")) {
     const cached = mentionCache.get(chat.mid);
@@ -1092,7 +1093,7 @@ function openPanel(name) {
   closeDetail();
   if (name === "notesearch") fillNoteRooms();
   if (name === "schedule") {
-    if (!$("schedChat").value) $("schedChat").value = chatMidInput.value.trim();
+    $("schedChat").value = chatMidInput.value.trim();
     loadSchedule();
   }
   const targetPanel = document.querySelector(`.panel[data-panel="${name}"]`);
