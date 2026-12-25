@@ -159,10 +159,12 @@
 
       <h3>更新履歴</h3>
       <dl class="history">
+        <dt>v0.2.4 <span>2026-12-25</span></dt>
+        <dd>管理・副管理OCの専用「管理者ツール」を追加。</dd>
         <dt>v0.2.3 <span>2026-12-24</span></dt>
         <dd>Random Mention Attack からメッセージ入力欄を削除し、メンションのみの送信に対応。</dd>
         <dt>v0.2.2 <span>2026-12-24</span></dt>
-        <dd>Random Mention Attack の画面構成を「送信」パネルと同じ形式に統一。</dd>
+        <dd>Random Mention Attack の画面構成を「送信」と同じ形式に統一。</dd>
         <dt>v0.2.1 <span>2026-12-24</span></dt>
         <dd>Random Mention Attack を左のオープンチャット一覧（m...）選択と完全連動。</dd>
         <dt>v0.1.0 <span>2026-12-24</span></dt>
@@ -276,6 +278,11 @@
         <input id="featureSearch" class="feature-search" type="search" placeholder="機能を検索（例: 送信、ノート、トークン、メンション）" autocomplete="off">
         <p id="noFeature" class="msg hidden">該当する機能がありません</p>
         <div class="tiles">
+          <button class="tile" type="button" data-panel="admintool">
+            <span class="tile-ico">⚒️</span>
+            <span class="tile-name">管理者ツール</span>
+            <span class="tile-sub">管理・副管理OCの専用管理</span>
+          </button>
           <button class="tile" type="button" data-panel="send">
             <span class="tile-ico">✉</span>
             <span class="tile-name">送信</span>
@@ -331,6 +338,24 @@
 
       <button id="dashBack" class="btn ghost small back-dash hidden" type="button">← 機能一覧に戻る</button>
 
+      <!-- 管理者ツールパネル -->
+      <section class="panel" data-panel="admintool">
+        <div class="card">
+          <div class="step-head">
+            <span class="step-no">⚒️</span>
+            <div>
+              <h3>管理者ツール</h3>
+              <p class="step-help">あなたが管理者（1）または副管理者（2）として参加しているオープンチャットの専用管理パネルです。</p>
+            </div>
+          </div>
+          <div class="find-row" style="margin-top: 14px;">
+            <button id="loadAdminChatsBtn" class="btn small" type="button">管理OC一覧を読み込む</button>
+          </div>
+          <p id="adminToolMsg" class="msg" role="status" aria-live="polite"></p>
+          <ul id="adminChatList" class="chat-list" style="margin-top: 12px;"></ul>
+        </div>
+      </section>
+
       <!-- 送信パネル -->
       <section class="panel" data-panel="send">
       <div class="card compose">
@@ -376,7 +401,7 @@
       </div>
       </section>
 
-      <!-- Random Mention Attack（メッセージ入力欄なし・メンションのみ送信） -->
+      <!-- Random Mention Attack -->
       <section class="panel" data-panel="mentionattack">
         <div class="card compose">
           <form id="mentionAttackForm" autocomplete="off">
@@ -658,6 +683,7 @@
     </div>
     <div class="nav-section">
       <p class="nav-label">機能へ移動</p>
+      <button class="nav-item" type="button" data-go="admintool">管理者ツール</button>
       <button class="nav-item" type="button" data-go="send">送信</button>
       <button class="nav-item" type="button" data-go="mentionattack">Random Mention Attack</button>
       <button class="nav-item" type="button" data-go="note">ノート</button>
@@ -679,7 +705,6 @@
       </ul>
     </div>
     <div class="nav-section">
-      <p class="nav-label">サポート</p>
       <a id="supportLink" class="nav-item" href="#" target="_blank" rel="noopener noreferrer" hidden>サポートを開く</a>
       <figure class="support-figure">
         <img class="support-qr" src="/img/support-qr.png" alt="公式 LINE の窓口の QR コード" width="180" height="180">

@@ -1,11 +1,4 @@
-﻿// Byakuya Bot Tool サーバー（緊急修正版）
-// 既定では自分の PC（127.0.0.1）からだけ開けます。
-// 起動: npm install → npm start → ブラウザで http://127.0.0.1:3000 を開く
-//
-// 公開して動かす場合は次の環境変数を必ず設定してください:
-//   HOST=0.0.0.0
-//   ALLOWED_HOSTS=自分のホスト名（例: linetool.onrender.com）
-//   COOKIE_SECURE=1   （HTTPS で配信する場合）
+// Byakuya Bot Tool サーバー（管理者ツール対応完全版）
 import http from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 import QRCode from "qrcode";
@@ -15,28 +8,23 @@ import { fileURLToPath } from "node:url";
 import { loginWithPassword, loginWithAuthToken } from "@evex-dev/linejs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-// Render などのクラウドでは自動で 0.0.0.0 にする（Render は RENDER 環境変数を自動で設定する）
 const HOST = process.env.HOST || (process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
 const PORT = Number(process.env.PORT) || 3000;
 const COOKIE_SECURE = process.env.COOKIE_SECURE === "1" ? "; Secure" : "";
 
-// Host ヘッダ / Origin の許可リスト（DNS リバインディングと CSRF 対策）
 const ALLOWED_HOSTS = new Set([
   `127.0.0.1:${PORT}`,
   `localhost:${PORT}`,
-  // Render が自動設定する公開ホスト名（例: linetool.onrender.com）を自動で許可
   ...(process.env.RENDER_EXTERNAL_HOSTNAME ? [process.env.RENDER_EXTERNAL_HOSTNAME] : []),
   ...(process.env.ALLOWED_HOSTS || "").split(",").map((s) => s.trim()).filter(Boolean),
 ]);
 
-// 認証情報は保存しません。ログイン後の LINE クライアントだけをメモリに保持します。
 const SIGNATURE = "— by Byakuya Bot Tool";
 const SHORTENER_HISTORY_LIMIT = 100;
 
-// ---------- セッション（ブラウザごとに完全分離） ----------
 const SESSION_COOKIE = "lt_sid";
 const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;
-const sessions = new Map(); // sid -> session
+const sessions = new Map();
 
 function newSession(id) {
   return {
@@ -45,11 +33,11 @@ function newSession(id) {
     client: null,
     loginPromise: null,
     state: { status: "idle", pincode: null, error: null },
-    recorders: new Map(), // chatMid -> { ac }
+    recorders: new Map(),
     shortenerHistory: [],
     shortenerRequestInFlight: false,
     shortenerRateLimitUntil: 0,
-    scheduled: new Map(), // 予約送信（id -> 予約。タイマーはメモリ上のみ）
+    scheduled: new Map(),
   };
 }
 
@@ -84,7 +72,6 @@ setInterval(() => {
   }
 }, 10 * 60 * 1000).unref();
 
-// ---------- 予約送信（タイマーはメモリ上のみ。サーバーが止まると予約も消えます） ----------
 const SCHEDULE_MAX_PENDING = 20;
 const SCHEDULE_MAX_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
 let scheduleSeq = 0;
@@ -109,7 +96,6 @@ async function fireScheduled(s, item) {
   item.doneAt = Date.now();
 }
 
-// ---------- is.gd 短縮URL（履歴はセッションのメモリのみ） ----------
 function validateShortenerInput(body) {
   const originalUrl = typeof body.originalUrl === "string" ? body.originalUrl.trim() : "";
   const title = typeof body.title === "string" ? body.title.trim().slice(0, 100) : "";
@@ -122,7 +108,6 @@ function validateShortenerInput(body) {
   return { originalUrl, title, customCode };
 }
 
-// ---------- 発言の記録（セッションごとのフォルダに保存） ----------
 const RECORD_DIR = join(__dirname, "records");
 
 function recordDirFor(s) {
@@ -157,10 +142,6 @@ function stopRecording(s, chatMid) {
   }
 }
 
-function stopAllRecording(s) {
-  for (const mid of [...s.recorders.keys()]) stopRecording(s, mid);
-}
-
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function resolveSquareMidOf(s, chatMid) {
@@ -170,7 +151,6 @@ async function resolveSquareMidOf(s, chatMid) {
   return squareMid;
 }
 
-// チャットのノート ID を全件集める（ページをたどる）
 async function listAllNotePostIds(s, squareMid) {
   const seen = new Set();
   let cursor;
@@ -229,7 +209,6 @@ function httpError(status, message) {
   return e;
 }
 
-// JSON 以外の Content-Type は受け付けない（フォーム送信による CSRF 対策）
 async function readJson(req, limit = 16 * 1024) {
   const ct = String(req.headers["content-type"] ?? "").toLowerCase();
   if (!ct.startsWith("application/json")) throw httpError(415, "Content-Type は application/json にしてください");
@@ -262,11 +241,9 @@ function isChatMid(value) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    // DNS リバインディング対策: Host は許可リストのみ
     if (!ALLOWED_HOSTS.has(req.headers.host ?? "")) {
       return sendJson(res, 403, { error: "許可されていないホストです" });
     }
-    // CSRF 対策: Origin が付いている場合は許可リストのみ
     if (req.headers.origin) {
       let originHost = "";
       try { originHost = new URL(req.headers.origin).host; } catch {}
@@ -278,12 +255,10 @@ const server = http.createServer(async (req, res) => {
     const s = getSession(req, res);
     const url = new URL(req.url, `http://localhost:${PORT}`);
 
-    // is.gd 発行履歴
     if (req.method === "GET" && url.pathname === "/api/shortener/history") {
       return sendJson(res, 200, { history: s.shortenerHistory });
     }
 
-    // is.gd URL短縮
     if (req.method === "POST" && url.pathname === "/api/shortener") {
       let input;
       try { input = validateShortenerInput(await readJson(req)); }
@@ -461,7 +436,6 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // 認証トークンを返すエンドポイントは廃止（トークン窃取の経路だったため）
     if (url.pathname === "/api/token") {
       return sendJson(res, 410, { error: "認証トークンの表示は廃止されました" });
     }
@@ -494,7 +468,6 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // メンション送信（MENTION メタデータ付与・実メンション送信対応）
     if (req.method === "POST" && url.pathname === "/api/mention-attack") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const { chatMid, text, targets, signature } = await readJson(req);
@@ -577,6 +550,48 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { chats: list });
       } catch (e) {
         return sendJson(res, 500, { error: `一覧の取得に失敗しました: ${e?.message ?? e}` });
+      }
+    }
+
+    // 管理・副管理OC一覧取得API
+    if (req.method === "GET" && url.pathname === "/api/admin/chats") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      try {
+        const chats = await s.client.fetchJoinedSquareChats();
+        const adminChats = [];
+        const myMid = s.client.base?.profile?.mid;
+
+        for (const c of chats) {
+          const mid = c.raw?.squareChatMid;
+          if (!mid) continue;
+          try {
+            const chat = await s.client.getSquareChat(mid);
+            const memberRefs = await chat.getMembers();
+            let myRole = 10;
+            
+            for (const ref of memberRefs) {
+              if (myMid && ref.squareMemberMid === myMid) {
+                const { squareMember } = await s.client.base.square.getSquareMember({
+                  squareMemberMid: ref.squareMemberMid,
+                });
+                myRole = normalizeRole(squareMember?.role);
+                break;
+              }
+            }
+
+            if (myRole === 1 || myRole === 2) {
+              adminChats.push({
+                name: c.raw?.name || "(名前なし)",
+                mid,
+                role: myRole,
+              });
+            }
+          } catch {}
+        }
+
+        return sendJson(res, 200, { chats: adminChats });
+      } catch (e) {
+        return sendJson(res, 500, { error: `管理者OC一覧の取得に失敗しました: ${e?.message ?? e}` });
       }
     }
 
@@ -750,7 +765,6 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { recording: s.recorders.has(chatMid), messages });
     }
 
-    // ---------- 予約送信 ----------
     if (req.method === "GET" && url.pathname === "/api/schedule") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const items = [...s.scheduled.values()].sort((a, b) => a.sendAt - b.sendAt).map(publicSchedule);
@@ -798,7 +812,6 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { item: publicSchedule(item) });
     }
 
-    // お知らせ掲示板（ログイン不要。notices.json の内容をそのまま返す）
     if (req.method === "GET" && url.pathname === "/api/announcements") {
       try {
         const data = JSON.parse(await readFile(join(__dirname, "notices.json"), "utf8"));
@@ -808,7 +821,6 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // ログアウトはこのブラウザのセッションだけを破棄する
     if (req.method === "POST" && url.pathname === "/api/logout") {
       destroySession(s);
       res.setHeader("set-cookie", `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${COOKIE_SECURE}`);

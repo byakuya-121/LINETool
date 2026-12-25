@@ -417,7 +417,6 @@ const tokenToggleBtn = $("tokenToggleBtn");
 let tokenCache = "";
 let tokenRevealed = false;
 
-// セキュリティ上の理由で認証トークンの表示は廃止（サーバー側の /api/token も 410 を返す）
 async function fetchToken() {
   throw new Error("認証トークンの表示は廃止されました");
 }
@@ -1084,6 +1083,48 @@ $("copyShortUrlBtn").addEventListener("click", async () => {
 $("reloadShortUrlsBtn").addEventListener("click", loadShortUrlHistory);
 loadShortUrlHistory();
 
+// ---------- 管理者ツール ----------
+const loadAdminChatsBtn = $("loadAdminChatsBtn");
+const adminChatList = $("adminChatList");
+const adminToolMsg = $("adminToolMsg");
+
+if (loadAdminChatsBtn) {
+  loadAdminChatsBtn.addEventListener("click", async () => {
+    adminChatList.replaceChildren();
+    setMsg(adminToolMsg, "管理権限のあるオープンチャットをスキャン中…");
+    loadAdminChatsBtn.disabled = true;
+    try {
+      const data = await api("/api/admin/chats");
+      const chats = Array.isArray(data.chats) ? data.chats : [];
+      setMsg(adminToolMsg, chats.length ? `管理OC: ${chats.length} 件が見つかりました` : "管理者・副管理者のOCはありませんでした", chats.length ? "ok" : "");
+      
+      chats.forEach((chat) => {
+        const li = document.createElement("li");
+        const roleLabel = chat.role === 1 ? "管理者" : "副管理者";
+        
+        const name = document.createElement("span");
+        name.className = "chat-name";
+        name.textContent = `${chat.name} [${roleLabel}]`;
+        
+        const mid = document.createElement("code");
+        mid.className = "chat-mid";
+        mid.textContent = chat.mid;
+        
+        li.append(name, mid);
+        li.addEventListener("click", () => {
+          selectChat(chat);
+          openDetail(chat);
+        });
+        adminChatList.appendChild(li);
+      });
+    } catch (err) {
+      setMsg(adminToolMsg, err.message, "err");
+    } finally {
+      loadAdminChatsBtn.disabled = false;
+    }
+  });
+}
+
 // ---------- ダッシュボード ----------
 const dash = $("dash");
 const dashBack = $("dashBack");
@@ -1612,8 +1653,11 @@ deleteNotesBtn.addEventListener("click", async () => {
       return;
     }
     const typed = prompt(
-      `「${chatName}」の全員のノート ${count} 件を削除します。\n` +
-      `他の人のノートも消え、取り消しはできません。\n\n` +
+      `「${chatName}」の全員のノート ${count} 件を削除します。
+` +
+      `他の人のノートも消え、取り消しはできません。
+
+` +
       `実行するには「削除」と入力してください。`
     );
     if (typed !== "削除") {
