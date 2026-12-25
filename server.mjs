@@ -632,15 +632,15 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/login-qr") {
       if (s.client) return sendJson(res, 200, { status: "ok" });
       if (s.loginPromise) return sendJson(res, 202, { status: "started" });
-      s.state = { status: "logging_in", pincode: null, error: null, qrSvg: null };
+      s.state = { status: "logging_in", pincode: null, error: null, qrSvg: null, qrUrl: null };
       s.loginPromise = loginWithQR(
         {
           async onReceiveQRUrl(qrUrl) {
             try {
               const svg = await QRCode.toString(String(qrUrl), { type: "svg", margin: 2, color: { dark: "#000000", light: "#ffffff" } });
-              s.state = { ...s.state, qrSvg: svg };
+              s.state = { ...s.state, qrSvg: svg, qrUrl: String(qrUrl) };
             } catch {
-              // QR 画像が作れなくてもログイン自体は続ける
+              s.state = { ...s.state, qrUrl: String(qrUrl) }; // QR 画像が作れなくてもリンクは出す
             }
           },
           onPincodeRequest(pincode) {
@@ -651,10 +651,10 @@ const server = http.createServer(async (req, res) => {
       )
         .then((c) => {
           s.client = c;
-          s.state = { status: "ok", pincode: null, error: null, qrSvg: null };
+          s.state = { status: "ok", pincode: null, error: null, qrSvg: null, qrUrl: null };
         })
         .catch((e) => {
-          s.state = { status: "error", pincode: null, error: String(e?.message ?? e), qrSvg: null };
+          s.state = { status: "error", pincode: null, error: String(e?.message ?? e), qrSvg: null, qrUrl: null };
         })
         .finally(() => {
           s.loginPromise = null;
