@@ -607,10 +607,10 @@ async function checkStatus() {
       const qbox = $("qrLoginBox");
       if (qbox && qbox.dataset.rendered !== "1") { qbox.innerHTML = s.qrSvg; qbox.dataset.rendered = "1"; }
     }
-    const qlink = $("qrLoginLink");
-    if (qlink) {
-      if (s.qrUrl) { qlink.href = s.qrUrl; qlink.classList.remove("hidden"); }
-      else qlink.classList.add("hidden");
+    const qrow = $("qrLoginLinkRow");
+    if (qrow) {
+      if (s.qrUrl) { $("qrLoginLink").href = s.qrUrl; qrow.classList.remove("hidden"); }
+      else qrow.classList.add("hidden");
     }
     if (s.loggedIn) {
       qrStarted = false;
@@ -644,7 +644,7 @@ async function startQrLogin() {
   const box = $("qrLoginBox");
   box.dataset.rendered = "";
   box.innerHTML = '<p class="qr-loading">QR コードを準備しています…</p>';
-  $("qrLoginLink").classList.add("hidden");
+  $("qrLoginLinkRow").classList.add("hidden");
   setMsg(loginMsg, "");
   try {
     await api("/api/login-qr", {});
