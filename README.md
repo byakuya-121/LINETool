@@ -1,49 +1,65 @@
 <div align="center">
 
-<img width="2000" height="257" alt="image" src="https://github.com/user-attachments/assets/093774b2-71d1-488b-9161-0b0bdc327015" />
+<img width="100%" alt="LINE Openchat Sender" src="https://github.com/user-attachments/assets/093774b2-71d1-488b-9161-0b0bdc327015" />
 
-# ✦ LINE Openchat Sender ✦
+# LINE Openchat Sender
+
+自分の LINE アカウントからオープンチャットへメッセージを送信・管理するための<br>
+**外部アプリケーション操作ツール**
+
+<br>
+
 <p>
-  <img src="https://img.shields.io/badge/Node.js-LTS-1F2937?style=flat-square&logo=nodedotjs&logoColor=6EE7B7&labelColor=111827" height="40" alt="Node.js">
-  <img src="https://img.shields.io/badge/LINE-OpenChat-1F2937?style=flat-square&logo=line&logoColor=06C755&labelColor=111827" height="28" alt="LINE">
-  <img src="https://img.shields.io/badge/Mode-Local%20Only-1F2937?style=flat-square&logoColor=FCD34D&labelColor=111827" height="28" alt="Local Only">
-  <img src="https://img.shields.io/badge/Status-Unofficial-1F2937?style=flat-square&labelColor=111827" height="28" alt="Unofficial">
-  <img src="https://img.shields.io/badge/JavaScript-ES%20Modules-1F2937?style=flat-square&logo=javascript&logoColor=F7DF1E&labelColor=111827" height="28" alt="JavaScript">
-  <img src="https://img.shields.io/badge/Server-Node%20HTTP-1F2937?style=flat-square&logo=express&logoColor=FFFFFF&labelColor=111827" height="28" alt="Express">
-  <img src="https://img.shields.io/badge/Feature-QR%20Code-1F2937?style=flat-square&logo=qrcode&logoColor=FFFFFF&labelColor=111827" height="28" alt="QR Code">
-  <img src="https://img.shields.io/badge/Shortener-is.gd-1F2937?style=flat-square&logoColor=60A5FA&labelColor=111827" height="28" alt="is.gd">
+  <img src="https://img.shields.io/badge/Node.js-LTS-0D1117?style=flat-square&logo=nodedotjs&logoColor=6EE7B7&labelColor=161B22" alt="Node.js">
+  <img src="https://img.shields.io/badge/JavaScript-ES%20Modules-0D1117?style=flat-square&logo=javascript&logoColor=F7DF1E&labelColor=161B22" alt="JavaScript">
+  <img src="https://img.shields.io/badge/Server-Node%20HTTP-0D1117?style=flat-square&logo=nodedotjs&logoColor=FFFFFF&labelColor=161B22" alt="Node HTTP">
+  <img src="https://img.shields.io/badge/LINE-OpenChat-0D1117?style=flat-square&logo=line&logoColor=06C755&labelColor=161B22" alt="LINE OpenChat">
+  <img src="https://img.shields.io/badge/Shortener-is.gd-0D1117?style=flat-square&logo=nodedotjs&logoColor=60A5FA&labelColor=161B22" alt="is.gd">
+  <img src="https://img.shields.io/badge/Status-Unofficial-0D1117?style=flat-square&labelColor=161B22" alt="Unofficial">
 </p>
 
-****
-自分の LINE アカウントから、オープンチャットへメッセージを送るための **外部アプリケーション操作ツール** です。
+<br>
 
+<img width="128" alt="Byakuya" src="https://github.com/user-attachments/assets/95f157e1-1508-4133-a066-1378291c697a" />
 
-<img width="300" height="306" alt="image" src="https://github.com/user-attachments/assets/95f157e1-1508-4133-a066-1378291c697a" />
+<sub><strong>DEVELOPER</strong></sub><br>
+**Byakuya**
 
-**開発者 : Byakuya**
-
-
----
-# ✨ 本ツール🧰のリンク🔗👇
-https://linetool.onrender.com
-> [!CAUTION]
-> このツールは **自分の 端末とアカウントだけで使う前提** です。LINE のトークンなど認証情報を扱うため、外部にリンクやTokenを公開しないでください。
 </div>
-## ✨ 主な機能
 
-| | 機能 | できること |
-| :-: | --- | --- |
-| 🔐 | **ログイン** | メールアドレス + パスワード、または認証トークン。パスワードの場合は画面に出る PIN を LINE アプリで入力 |
-| 👤 | **アカウント編集** | 表示名・ステータスメッセージ・プロフィール画像の確認と変更 |
-| 🔗 | **招待リンク / QR** | 自分の LINE ID から招待リンクを作成し、QR コードで表示 |
-| 💬 | **オープンチャット一覧** | 参加中のオープンチャットを表示し、送信先を選択 |
-| 📨 | **メッセージ送信** | 1〜500 文字。オプションで署名を付与 |
-| 🔗 | **短縮 URL** | is.gd で URL を短縮。履歴保存・カスタムコード対応 |
-| 📝 | **発言の記録** | 起動中に届いた発言を `records/` に保存 |
+<br>
+
+> [!CAUTION]
+> このツールは **自分の端末とアカウントだけで使う前提** です。<br>
+> LINE のトークンなど認証情報を扱うため、外部にリンクやトークンを公開しないでください。
+
+<div align="center">
+
+**Tool Link**
+
+<a href="https://linetool.onrender.com">
+  <img src="https://img.shields.io/badge/LINE_OpenChat_Sender-Open_App-111827?style=flat-square&logo=line&logoColor=06C755&labelColor=06C755&color=111827" alt="Open App">
+</a>
+
+</div>
 
 ---
 
-## 🧰 必要な環境
+## Features
+
+| 機能 | 概要 |
+| :--- | :--- |
+| **Login** | メールアドレス + パスワード（PIN 認証）、または認証トークンでのログイン |
+| **Account** | 表示名・ステータスメッセージ・プロフィール画像の確認と変更 |
+| **Invite / QR** | 自分の LINE ID から招待リンクを生成し、QR コードで表示 |
+| **OpenChat List** | 参加中のオープンチャット一覧を表示し、送信先を選択 |
+| **Message Sender** | 1〜500 文字のメッセージ送信（オプションで署名を付与） |
+| **URL Shortener** | `is.gd` を利用した URL 短縮（履歴保存・カスタムコード対応） |
+| **Message Records** | 起動中に受信した発言を `records/` に自動保存 |
+
+---
+
+## Requirements
 
 - **Node.js**（LTS 推奨）
 - **npm**
@@ -51,27 +67,24 @@ https://linetool.onrender.com
 
 ---
 
-## 🚀 クイックスタート
-
-**1. 依存関係をインストール**
+## Quick Start
 
 ```powershell
+# 1. 依存関係をインストール
 npm install
-```
 
-**2. 起動**
-
-```powershell
+# 2. サーバーを起動
 npm start
 ```
 
-**3. ブラウザで開く**
+起動後、ブラウザで以下を開きます。
 
-```
-http://127.0.0.1:3000
+```text
+[http://127.0.0.1:3000](http://127.0.0.1:3000)
 ```
 
-> 💡 ローカルだけで使うなら、ホストを `127.0.0.1` に固定してください。
+> [!TIP]
+> ローカルだけで使う場合は、ホストを `127.0.0.1` に固定してください。
 >
 > ```powershell
 > $env:HOST="127.0.0.1"; npm start
@@ -79,43 +92,42 @@ http://127.0.0.1:3000
 
 ---
 
-## 🗂️ ファイル構成
+## Project Structure
 
-| ファイル | 役割 |
-| --- | --- |
-| `server.mjs` | ローカルサーバー（API と静的ファイルの配信） |
-| `index.html` | 画面の HTML |
-| `index.js` | 画面の動作（フロントエンド） |
-| `style.css` | スタイル（スマートフォン表示を含む） |
-| `img/` | 画像素材 |
-| `records/` | 発言の記録（自動作成・Git 管理外） |
-| `shortener-history.json` | 短縮 URL の履歴（自動作成・Git 管理外） |
-
----
-
-## 🔒 保存されるデータ
-
-| データ | 扱い |
-| --- | --- |
-| 🔑 認証情報 | **ファイルには保存しません**。ログイン後の LINE クライアントはサーバーのメモリ上にだけ保持 |
-| 🔗 短縮 URL の履歴 | `shortener-history.json` に保存（最大 100 件） |
-| 📝 発言の記録 | `records/` に保存 |
-
-`records/` と `shortener-history.json` は `.gitignore` で Git の管理対象から外しています。
+```text
+LINETool/
+├── img/                    # 画像素材
+├── records/                # 発言の記録（自動作成・Git 管理外）
+├── index.html              # 画面の HTML
+├── index.js                # フロントエンドの動作
+├── server.mjs              # ローカルサーバー（API / 静的ファイル配信）
+├── style.css               # スタイル（スマートフォン表示対応）
+└── shortener-history.json  # 短縮 URL の履歴（自動作成・Git 管理外）
+```
 
 ---
 
-## ⚠️ 注意事項
+## Data Handling
 
-- LINE の利用規約と、オープンチャットのルールを守って使ってください。
+| データ | 保存・管理方法 |
+| :--- | :--- |
+| **認証情報** | **ファイルには保存しません**。ログイン後の LINE クライアントはサーバーのメモリ上のみに保持 |
+| **短縮 URL 履歴** | `shortener-history.json` に保存（最大 100 件 / `.gitignore` 対象） |
+| **発言の記録** | `records/` に保存（`.gitignore` 対象） |
+
+---
+
+## Notice
+
+- LINE の利用規約と、各オープンチャットのルールを守って使用してください。
 - 連続送信や大量の通知を発生させる使い方は避けてください。
 - 認証トークンは他人に見せないでください。
-- 本ツールは非公式です。LINE 社とは関係ありません。
+- 本ツールは非公式であり、LINE 社とは関係ありません。
 
----
+<br>
 
 <div align="center">
 
-Made with 🖤 by **Byakuya**
+<sub>Made with 🖤 by <strong>Byakuya</strong></sub>
 
 </div>
