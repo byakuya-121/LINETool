@@ -607,10 +607,10 @@ async function checkStatus() {
       const qbox = $("qrLoginBox");
       if (qbox && qbox.dataset.rendered !== "1") { qbox.innerHTML = s.qrSvg; qbox.dataset.rendered = "1"; }
     }
-    const qrow = $("qrLoginLinkRow");
-    if (qrow) {
-      if (s.qrUrl) { $("qrLoginLink").href = s.qrUrl; qrow.classList.remove("hidden"); }
-      else qrow.classList.add("hidden");
+    const qsrow = $("qrSaveRow");
+    if (qsrow) {
+      if (s.qrSvg) qsrow.classList.remove("hidden");
+      else qsrow.classList.add("hidden");
     }
     if (s.loggedIn) {
       qrStarted = false;
@@ -644,7 +644,7 @@ async function startQrLogin() {
   const box = $("qrLoginBox");
   box.dataset.rendered = "";
   box.innerHTML = '<p class="qr-loading">QR コードを準備しています…</p>';
-  $("qrLoginLinkRow").classList.add("hidden");
+  $("qrSaveRow").classList.add("hidden");
   setMsg(loginMsg, "");
   try {
     await api("/api/login-qr", {});
@@ -659,6 +659,46 @@ $("qrRefreshBtn").addEventListener("click", () => {
   const box = $("qrLoginBox");
   box.dataset.rendered = "";
   startQrLogin();
+});
+async function qrToPngBlob() {
+  const svg = $("qrLoginBox").querySelector("svg");
+  if (!svg) return null;
+  const clone = svg.cloneNode(true);
+  clone.setAttribute("width", "480");
+  clone.setAttribute("height", "480");
+  const xml = new XMLSerializer().serializeToString(clone);
+  const url = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml" }));
+  try {
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+    const c = document.createElement("canvas");
+    c.width = 480; c.height = 480;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, 480, 480);
+    ctx.drawImage(img, 0, 0, 480, 480);
+    return await new Promise((r) => c.toBlob(r, "image/png"));
+  } finally { URL.revokeObjectURL(url); }
+}
+$("qrSaveBtn").addEventListener("click", async () => {
+  try {
+    const blob = await qrToPngBlob();
+    if (!blob) return showToast("QR がまだありません", true);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "line-login-qr.png";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    showToast("QR 画像を保存しました");
+  } catch { showToast("保存に失敗しました", true); }
+});
+$("qrCopyImgBtn").addEventListener("click", async () => {
+  try {
+    const blob = await qrToPngBlob();
+    if (!blob) return showToast("QR がまだありません", true);
+    if (!navigator.clipboard || !window.ClipboardItem) return showToast("この環境では画像コピー非対応です", true);
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+    showToast("QR 画像をコピーしました");
+  } catch { showToast("コピーできませんでした", true); }
 });
 
 // ---------- チャット一覧 ----------

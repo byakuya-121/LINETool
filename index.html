@@ -240,9 +240,12 @@
     <div id="qrForm" class="hidden qr-login">
       <p class="qr-help">スマホの LINE アプリで、この QR コードを読み取ってログインします。読み取ったあと番号を求められたら、下に出る番号を LINE に入力してください。</p>
       <div id="qrLoginBox" class="qr-login-box"><p class="qr-loading">QR コードを準備しています…</p></div>
-      <div id="qrLoginLinkRow" class="qr-link-row hidden">
-        <span class="qr-link-label">リンク🔗からアクセス<small>（自動生成した QR をリンク化したもの）</small></span>
-        <a id="qrLoginLink" class="btn ghost small qr-link-btn" target="_blank" rel="noopener noreferrer">リンクからアクセス</a>
+      <div id="qrSaveRow" class="qr-link-row hidden">
+        <span class="qr-link-label">QR 画像を保存して、別の端末の LINE で読み取れます</span>
+        <span class="qr-save-btns">
+          <button type="button" id="qrSaveBtn" class="btn ghost small qr-link-btn">画像を保存</button>
+          <button type="button" id="qrCopyImgBtn" class="btn ghost small qr-link-btn">コピー</button>
+        </span>
       </div>
       <button class="btn ghost small" type="button" id="qrRefreshBtn">QR を取り直す</button>
     </div>

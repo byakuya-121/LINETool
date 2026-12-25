@@ -1988,7 +1988,8 @@ html.auth-pending .mobile-nav{display:none!important;}
 .qr-login-box { display: flex; align-items: center; justify-content: center; min-height: 220px; padding: 16px; border-radius: 12px; background: #fff; }
 .qr-login-box svg { width: 220px; height: 220px; display: block; }
 .qr-login-box .qr-loading { color: #333; font-size: 13px; }
-.qr-link-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 2px 2px; }
+.qr-link-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 2px 2px; }
+.qr-save-btns { display: flex; gap: 8px; flex: none; }
 .qr-link-row.hidden { display: none; }
 .qr-link-label { font-size: 12px; color: var(--muted); line-height: 1.35; }
 .qr-link-label small { display: block; font-size: 11px; opacity: 0.8; }
