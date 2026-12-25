@@ -159,6 +159,8 @@
 
       <h3>更新履歴</h3>
       <dl class="history">
+        <dt>v0.2.5 <span>2026-12-25</span></dt>
+        <dd>管理者ツールに、メンバー一覧・強制退会・ノート削除と、実行前の確認画面を追加。</dd>
         <dt>v0.2.4 <span>2026-12-25</span></dt>
         <dd>管理・副管理OCの専用「管理者ツール」を追加。</dd>
         <dt>v0.2.3 <span>2026-12-24</span></dt>
@@ -341,18 +343,60 @@
       <!-- 管理者ツールパネル -->
       <section class="panel" data-panel="admintool">
         <div class="card">
-          <div class="step-head">
-            <span class="step-no">⚒️</span>
-            <div>
-              <h3>管理者ツール</h3>
-              <p class="step-help">あなたが管理者（1）または副管理者（2）として参加しているオープンチャットの専用管理パネルです。</p>
+          <div class="side-head">
+            <h2>管理しているオープンチャット</h2>
+            <button id="loadAdminChatsBtn" class="btn ghost small" type="button">更新</button>
+          </div>
+          <p class="step-help">あなたが管理者・副管理者のオープンチャットです。押すと、下のターゲットに入ります。</p>
+          <ul id="adminChatList" class="chat-list"></ul>
+          <p id="adminToolMsg" class="msg" role="status" aria-live="polite"></p>
+          <label>ターゲット
+            <input id="adminTarget" type="text" placeholder="m... （上の一覧から選択）" readonly>
+          </label>
+        </div>
+
+        <div id="adminJob" class="card hidden" role="status" aria-live="polite">
+          <div class="side-head">
+            <b id="adminJobText"></b>
+            <button id="adminJobStop" class="btn ghost small" type="button">停止</button>
+          </div>
+          <progress id="adminJobBar" class="admin-progress" max="1" value="0"></progress>
+        </div>
+
+        <div id="adminWork" class="admin-cols hidden">
+          <div class="card">
+            <div class="side-head">
+              <h2>メンバー <span id="adminMemberCount"></span></h2>
+              <button id="adminMembersReload" class="btn ghost small" type="button">更新</button>
+            </div>
+            <input id="adminMemberSearch" type="search" placeholder="名前や PID で検索" autocomplete="off">
+            <ul id="adminMemberList" class="admin-list"></ul>
+            <p id="adminMemberMsg" class="msg" role="status" aria-live="polite"></p>
+          </div>
+
+          <div class="admin-side">
+            <div class="card danger-card">
+              <h2>強制退会</h2>
+              <p class="step-help">左で選んだ人、または一般メンバー全員を退会させます。自分と管理者は対象外です。</p>
+              <div class="admin-actions">
+                <button id="adminKickBtn" class="btn danger" type="button" disabled>選択した人を強制退会</button>
+                <button id="adminKickAllBtn" class="btn danger" type="button">All 強制退会</button>
+              </div>
+            </div>
+            <div class="card danger-card">
+              <div class="side-head">
+                <h2>ノート削除</h2>
+                <button id="adminNotesReload" class="btn ghost small" type="button">更新</button>
+              </div>
+              <ul id="adminNoteList" class="admin-list"></ul>
+              <button id="adminNotesMore" class="btn ghost small hidden" type="button">もっと読む</button>
+              <p id="adminNoteMsg" class="msg" role="status" aria-live="polite"></p>
+              <div class="admin-actions">
+                <button id="adminNotesDelBtn" class="btn danger" type="button" disabled>選択したノートを削除</button>
+                <button id="adminNotesAllBtn" class="btn danger" type="button">ノートをオール削除</button>
+              </div>
             </div>
           </div>
-          <div class="find-row" style="margin-top: 14px;">
-            <button id="loadAdminChatsBtn" class="btn small" type="button">管理OC一覧を読み込む</button>
-          </div>
-          <p id="adminToolMsg" class="msg" role="status" aria-live="polite"></p>
-          <ul id="adminChatList" class="chat-list" style="margin-top: 12px;"></ul>
         </div>
       </section>
 
@@ -674,6 +718,26 @@
     <div id="noticeList" class="notice-list"></div>
   </div>
 </div>
+<!-- 管理者ツール：実行前の確認 -->
+<dialog id="adminConfirm" class="admin-dialog" aria-labelledby="acTitle">
+  <form id="acForm" autocomplete="off">
+    <h2 id="acTitle"></h2>
+    <dl class="ac-list">
+      <dt>オープンチャット</dt><dd><b id="acChat"></b><code id="acMid" class="chat-mid"></code></dd>
+      <dt>対象</dt><dd id="acCount"></dd>
+    </dl>
+    <ul id="acNames" class="ac-names"></ul>
+    <p class="ac-warn">この操作は取り消せません。</p>
+    <label>確認のため「<b id="acWord"></b>」と入力してください
+      <input id="acInput" type="text">
+    </label>
+    <p id="acMsg" class="msg" role="status" aria-live="polite"></p>
+    <div class="ac-foot">
+      <button id="acCancel" class="btn ghost small" type="button">キャンセル</button>
+      <button id="acRun" class="btn danger" type="submit" disabled>実行する</button>
+    </div>
+  </form>
+</dialog>
 <script src="index.js" defer></script>
   <div id="navBackdrop" class="nav-backdrop" aria-hidden="true"></div>
   <aside id="navDrawer" class="nav-drawer" aria-hidden="true" aria-label="メニュー">

@@ -38,6 +38,8 @@ function newSession(id) {
     shortenerRequestInFlight: false,
     shortenerRateLimitUntil: 0,
     scheduled: new Map(),
+    job: null, // 管理者ツールのバックグラウンド処理（強制退会・ノート削除）
+    adminConfirm: null, // 実行前の確認（1 回限り・期限つき）
   };
 }
 
@@ -71,6 +73,108 @@ setInterval(() => {
     if (now - s.lastSeen > SESSION_IDLE_MS) destroySession(s);
   }
 }, 10 * 60 * 1000).unref();
+
+// ---------- 管理者ツール（管理・副管理OCのみ） ----------
+// 流れ: prepare（対象を確定し、確認トークンを発行）→ 画面で確認 → execute（トークンと確認の文字で実行）
+const ADMIN_CONFIRM_MS = 2 * 60 * 1000;
+const ADMIN_JOB_INTERVAL_MS = 1500;
+const ADMIN_MAX_CONSECUTIVE_FAILS = 5;
+const ADMIN_ACTIONS = {
+  kick: { word: "強制退会", job: "kick" },
+  "kick-all": { word: "全員退会", job: "kick" },
+  notes: { word: "ノート削除", job: "notes" },
+  "notes-all": { word: "ノート全削除", job: "notes" },
+};
+
+function toMember(m) {
+  return { pid: String(m.squareMemberMid), name: m.displayName || "(名前なし)", role: normalizeRole(m.role) };
+}
+
+async function fetchMembers(s, chat) {
+  const refs = await chat.getMembers();
+  const out = [];
+  for (let i = 0; i < refs.length; i += 10) {
+    out.push(...await Promise.all(refs.slice(i, i + 10).map(async (ref) => {
+      if (ref.displayName && ref.role != null) return toMember(ref);
+      try {
+        const { squareMember } = await s.client.base.square.getSquareMember({ squareMemberMid: ref.squareMemberMid });
+        return toMember(squareMember);
+      } catch {
+        return { pid: ref.squareMemberMid, name: "(取得できませんでした)", role: null };
+      }
+    })));
+  }
+  return out;
+}
+
+// 自分が管理者(1)か副管理者(2)でなければ 403。
+// profile.mid（u...）とオープンチャットのメンバー ID（p...）は別物なので、myMembership で判定する。
+async function requireAdmin(s, chatMid) {
+  const chat = await s.client.getSquareChat(chatMid);
+  const squareMid = String(chat.raw?.squareMid ?? "");
+  if (!squareMid.startsWith("s")) throw httpError(400, "このオープンチャットの情報を取得できませんでした");
+  const { myMembership } = await s.client.base.square.getSquare({ squareMid });
+  const myRole = normalizeRole(myMembership?.role);
+  if (!myMembership?.squareMemberMid || (myRole !== 1 && myRole !== 2)) {
+    throw httpError(403, "この操作は管理者・副管理者のみ実行できます");
+  }
+  return { chat, squareMid, myPid: String(myMembership.squareMemberMid), myRole };
+}
+
+// 管理者は副管理者とメンバーを、副管理者はメンバーだけを退会させられる
+function canKick(ctx, m) {
+  if (m.pid === ctx.myPid) return false;
+  return m.role === 10 || (m.role === 2 && ctx.myRole === 1);
+}
+
+function assertNoRunningJob(s) {
+  if (s.job?.status === "running") throw httpError(409, "別の処理が実行中です。終わるまでお待ちください");
+}
+
+// 1件ずつ裏で実行する。同時に1つだけ。
+function startJob(s, type, items, worker) {
+  assertNoRunningJob(s);
+  const job = { type, status: "running", total: items.length, done: 0, ok: 0, failed: 0, error: "" };
+  s.job = job;
+  (async () => {
+    let streak = 0;
+    for (const item of items) {
+      if (job.status !== "running") return;
+      if (!s.client) {
+        job.status = "error";
+        job.error = "ログアウトされたため中断しました";
+        return;
+      }
+      try {
+        await worker(item);
+        job.ok++;
+        streak = 0;
+      } catch (e) {
+        job.failed++;
+        job.error = String(e?.message ?? e);
+        streak++;
+      }
+      job.done++;
+      if (streak >= ADMIN_MAX_CONSECUTIVE_FAILS) {
+        job.status = "error";
+        job.error = `失敗が続いたため中断しました: ${job.error}`;
+        return;
+      }
+      if (job.done < job.total) await sleepMs(ADMIN_JOB_INTERVAL_MS);
+    }
+    if (job.status === "running") job.status = "done";
+  })();
+  return job;
+}
+
+async function deleteNote(s, squareMid, postId) {
+  const r = await s.client.base.timeline.deletePost({ homeId: squareMid, postId });
+  if (Number(r?.code ?? -1) !== 0) throw new Error(`code ${r?.code}`);
+}
+
+function isIdList(ids, max, test) {
+  return Array.isArray(ids) && ids.length > 0 && ids.length <= max && ids.every((v) => typeof v === "string" && test(v));
+}
 
 const SCHEDULE_MAX_PENDING = 20;
 const SCHEDULE_MAX_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
@@ -558,38 +662,26 @@ const server = http.createServer(async (req, res) => {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       try {
         const chats = await s.client.fetchJoinedSquareChats();
+        const roles = new Map();
         const adminChats = [];
-        const myMid = s.client.base?.profile?.mid;
-
+        let failed = 0;
         for (const c of chats) {
           const mid = c.raw?.squareChatMid;
-          if (!mid) continue;
-          try {
-            const chat = await s.client.getSquareChat(mid);
-            const memberRefs = await chat.getMembers();
-            let myRole = 10;
-            
-            for (const ref of memberRefs) {
-              if (myMid && ref.squareMemberMid === myMid) {
-                const { squareMember } = await s.client.base.square.getSquareMember({
-                  squareMemberMid: ref.squareMemberMid,
-                });
-                myRole = normalizeRole(squareMember?.role);
-                break;
-              }
+          const squareMid = c.raw?.squareMid;
+          if (!mid || !squareMid) continue;
+          if (!roles.has(squareMid)) {
+            try {
+              const { myMembership } = await s.client.base.square.getSquare({ squareMid });
+              roles.set(squareMid, normalizeRole(myMembership?.role));
+            } catch {
+              roles.set(squareMid, null);
+              failed++;
             }
-
-            if (myRole === 1 || myRole === 2) {
-              adminChats.push({
-                name: c.raw?.name || "(名前なし)",
-                mid,
-                role: myRole,
-              });
-            }
-          } catch {}
+          }
+          const role = roles.get(squareMid);
+          if (role === 1 || role === 2) adminChats.push({ name: c.raw?.name || "(名前なし)", mid, role });
         }
-
-        return sendJson(res, 200, { chats: adminChats });
+        return sendJson(res, 200, { chats: adminChats, failed });
       } catch (e) {
         return sendJson(res, 500, { error: `管理者OC一覧の取得に失敗しました: ${e?.message ?? e}` });
       }
@@ -810,6 +902,106 @@ const server = http.createServer(async (req, res) => {
       item.status = "cancelled";
       item.doneAt = Date.now();
       return sendJson(res, 200, { item: publicSchedule(item) });
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/admin/members") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const chatMid = url.searchParams.get("chatMid") ?? "";
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      const ctx = await requireAdmin(s, chatMid);
+      const members = (await fetchMembers(s, ctx.chat))
+        .map((m) => ({ ...m, me: m.pid === ctx.myPid, kickable: canKick(ctx, m) }))
+        .sort((a, b) => (a.role ?? 99) - (b.role ?? 99));
+      return sendJson(res, 200, { chatMid, members });
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/admin/job") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      return sendJson(res, 200, { job: s.job });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/admin/job/stop") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      if (s.job?.status === "running") s.job.status = "stopped";
+      return sendJson(res, 200, { job: s.job });
+    }
+
+    // 実行前の確認。ここでは何も変更しない。対象はここで確定し、execute では変えられない。
+    if (req.method === "POST" && url.pathname === "/api/admin/prepare") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const { action, chatMid, ids } = await readJson(req);
+      if (typeof action !== "string" || !Object.hasOwn(ADMIN_ACTIONS, action)) return sendJson(res, 400, { error: "操作の種類が正しくありません" });
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      if (action === "kick" && !isIdList(ids, 100, (v) => /^p[0-9A-Za-z]{10,64}$/.test(v))) {
+        return sendJson(res, 400, { error: "強制退会させる人を 1〜100 人選んでください" });
+      }
+      if (action === "notes" && !isIdList(ids, 200, (v) => /^[0-9A-Za-z_-]{1,64}$/.test(v))) {
+        return sendJson(res, 400, { error: "削除するノートを 1〜200 件選んでください" });
+      }
+      s.adminConfirm = null;
+      assertNoRunningJob(s);
+      const ctx = await requireAdmin(s, chatMid);
+
+      let targets = [];
+      let names = [];
+      let skipped = 0;
+      if (action === "kick") {
+        const picked = [...new Set(ids)];
+        for (let i = 0; i < picked.length; i += 10) {
+          const found = await Promise.all(picked.slice(i, i + 10).map(async (pid) => {
+            try {
+              const { squareMember } = await s.client.base.square.getSquareMember({ squareMemberMid: pid });
+              return squareMember?.squareMid === ctx.squareMid ? toMember(squareMember) : null;
+            } catch {
+              return null;
+            }
+          }));
+          for (const m of found) {
+            if (!m || !canKick(ctx, m)) { skipped++; continue; }
+            targets.push(m.pid);
+            names.push(m.name);
+          }
+        }
+      } else if (action === "kick-all") {
+        // 全員退会では、管理者・副管理者は常に対象外
+        const members = (await fetchMembers(s, ctx.chat)).filter((m) => m.pid !== ctx.myPid);
+        const hit = members.filter((m) => m.role === 10);
+        skipped = members.length - hit.length;
+        targets = hit.map((m) => m.pid);
+        names = hit.map((m) => m.name);
+      } else {
+        targets = action === "notes" ? [...new Set(ids)] : await listAllNotePostIds(s, ctx.squareMid);
+      }
+      if (targets.length === 0) {
+        return sendJson(res, 400, { error: action.startsWith("kick") ? "強制退会できる対象がいません" : "削除するノートがありません" });
+      }
+
+      const token = randomUUID();
+      const { word } = ADMIN_ACTIONS[action];
+      s.adminConfirm = { token, action, squareMid: ctx.squareMid, targets, expiresAt: Date.now() + ADMIN_CONFIRM_MS };
+      return sendJson(res, 200, {
+        token, action, word, skipped, names,
+        count: targets.length,
+        chatName: ctx.chat.raw?.name || "(名前なし)",
+        chatMid,
+        expiresInSec: ADMIN_CONFIRM_MS / 1000,
+      });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/admin/execute") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const { token, confirm } = await readJson(req);
+      const c = s.adminConfirm;
+      if (!c || typeof token !== "string" || c.token !== token || Date.now() > c.expiresAt) {
+        return sendJson(res, 409, { error: "確認の期限が切れました。もう一度やり直してください" });
+      }
+      const { word, job: type } = ADMIN_ACTIONS[c.action];
+      if (confirm !== word) return sendJson(res, 400, { error: "確認の文字が一致しません" });
+      s.adminConfirm = null;
+      const worker = type === "kick"
+        ? (pid) => s.client.base.square.deleteOtherFromSquare(pid)
+        : (postId) => deleteNote(s, c.squareMid, postId);
+      return sendJson(res, 200, { job: startJob(s, type, c.targets, worker) });
     }
 
     if (req.method === "GET" && url.pathname === "/api/announcements") {

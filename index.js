@@ -1084,46 +1084,294 @@ $("reloadShortUrlsBtn").addEventListener("click", loadShortUrlHistory);
 loadShortUrlHistory();
 
 // ---------- 管理者ツール ----------
-const loadAdminChatsBtn = $("loadAdminChatsBtn");
 const adminChatList = $("adminChatList");
 const adminToolMsg = $("adminToolMsg");
+const adminDialog = $("adminConfirm");
+const ADMIN_TITLE = {
+  kick: "選択した人を強制退会させますか？",
+  "kick-all": "一般メンバー全員を強制退会させますか？",
+  notes: "選択したノートを削除しますか？",
+  "notes-all": "すべてのノートを削除しますか？",
+};
+const ADMIN_JOB_LABEL = { kick: "強制退会", notes: "ノート削除" };
+let adminChats = [];
+let adminChat = null;
+let adminMembers = [];
+let adminNotes = [];
+let adminNoteCursor = "";
+let adminPending = null;
+let adminJobTimer = null;
+let adminJobRunning = false;
+const adminPickedMembers = new Set();
+const adminPickedNotes = new Set();
 
-if (loadAdminChatsBtn) {
-  loadAdminChatsBtn.addEventListener("click", async () => {
-    adminChatList.replaceChildren();
-    setMsg(adminToolMsg, "管理権限のあるオープンチャットをスキャン中…");
-    loadAdminChatsBtn.disabled = true;
-    try {
-      const data = await api("/api/admin/chats");
-      const chats = Array.isArray(data.chats) ? data.chats : [];
-      setMsg(adminToolMsg, chats.length ? `管理OC: ${chats.length} 件が見つかりました` : "管理者・副管理者のOCはありませんでした", chats.length ? "ok" : "");
-      
-      chats.forEach((chat) => {
-        const li = document.createElement("li");
-        const roleLabel = chat.role === 1 ? "管理者" : "副管理者";
-        
-        const name = document.createElement("span");
-        name.className = "chat-name";
-        name.textContent = `${chat.name} [${roleLabel}]`;
-        
-        const mid = document.createElement("code");
-        mid.className = "chat-mid";
-        mid.textContent = chat.mid;
-        
-        li.append(name, mid);
-        li.addEventListener("click", () => {
-          selectChat(chat);
-          openDetail(chat);
-        });
-        adminChatList.appendChild(li);
-      });
-    } catch (err) {
-      setMsg(adminToolMsg, err.message, "err");
-    } finally {
-      loadAdminChatsBtn.disabled = false;
-    }
-  });
+// ログアウト時に、前のアカウントの内容を残さない
+function resetAdminTool() {
+  clearTimeout(adminJobTimer);
+  adminJobRunning = false;
+  adminChats = [];
+  adminChat = null;
+  adminMembers = [];
+  adminNotes = [];
+  adminPickedMembers.clear();
+  adminPickedNotes.clear();
+  adminDialog.close();
+  adminChatList.replaceChildren();
+  $("adminTarget").value = "";
+  $("adminWork").classList.add("hidden");
+  $("adminJob").classList.add("hidden");
 }
+
+function openAdminTool() {
+  if (!adminChats.length) loadAdminChats();
+  pollAdminJob();
+}
+
+async function loadAdminChats() {
+  const btn = $("loadAdminChatsBtn");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  setMsg(adminToolMsg, "管理しているオープンチャットを確認中…");
+  try {
+    const data = await api("/api/admin/chats");
+    adminChats = data.chats;
+    renderAdminChats();
+    const note = data.failed ? `（${data.failed} 件は権限を確認できませんでした）` : "";
+    setMsg(adminToolMsg, (adminChats.length ? "" : "管理者・副管理者のオープンチャットはありません") + note);
+  } catch (err) {
+    setMsg(adminToolMsg, err.message, "err");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function roleBadge(role) {
+  const [label, cls] = ROLE_LABEL[role] || ["不明", "member"];
+  const badge = document.createElement("span");
+  badge.className = `role role-${cls}`;
+  badge.textContent = label;
+  return badge;
+}
+
+function renderAdminChats() {
+  adminChatList.replaceChildren(...adminChats.map((chat) => {
+    const li = document.createElement("li");
+    li.classList.toggle("selected", adminChat?.mid === chat.mid);
+    const top = document.createElement("div");
+    top.className = "member-top";
+    const name = document.createElement("span");
+    name.className = "chat-name";
+    name.textContent = chat.name;
+    top.append(name, roleBadge(chat.role));
+    const mid = document.createElement("code");
+    mid.className = "chat-mid";
+    mid.textContent = chat.mid;
+    li.append(top, mid);
+    li.addEventListener("click", () => {
+      adminChat = chat;
+      $("adminTarget").value = chat.mid;
+      selectChat(chat);
+      renderAdminChats();
+      $("adminWork").classList.remove("hidden");
+      loadAdminMembers();
+      loadAdminNotes(false);
+    });
+    return li;
+  }));
+}
+
+function adminRow(set, id, title, sub, enabled, extra) {
+  const li = document.createElement("li");
+  const row = document.createElement("label");
+  row.className = enabled ? "admin-row" : "admin-row locked";
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.disabled = !enabled;
+  box.checked = set.has(id);
+  box.addEventListener("change", () => {
+    if (box.checked) set.add(id);
+    else set.delete(id);
+    updateAdminButtons();
+  });
+  const text = document.createElement("span");
+  text.className = "admin-row-text";
+  text.textContent = title;
+  const small = document.createElement("small");
+  small.textContent = sub;
+  text.append(small);
+  row.append(box, text);
+  if (extra) row.append(extra);
+  li.append(row);
+  return li;
+}
+
+function updateAdminButtons() {
+  const m = adminPickedMembers.size;
+  const n = adminPickedNotes.size;
+  $("adminKickBtn").disabled = m === 0;
+  $("adminKickBtn").textContent = m ? `選択した ${m} 人を強制退会` : "選択した人を強制退会";
+  $("adminNotesDelBtn").disabled = n === 0;
+  $("adminNotesDelBtn").textContent = n ? `選択した ${n} 件のノートを削除` : "選択したノートを削除";
+}
+
+function renderAdminMembers() {
+  const q = $("adminMemberSearch").value.trim().toLowerCase();
+  const shown = adminMembers.filter((m) => !q || m.name.toLowerCase().includes(q) || m.pid.toLowerCase().includes(q));
+  $("adminMemberList").replaceChildren(...shown.map((m) =>
+    adminRow(adminPickedMembers, m.pid, m.me ? `${m.name}（自分）` : m.name, m.pid, m.kickable, roleBadge(m.role))));
+  updateAdminButtons();
+}
+
+async function loadAdminMembers() {
+  const chat = adminChat;
+  if (!chat) return;
+  adminMembers = [];
+  adminPickedMembers.clear();
+  $("adminMemberCount").textContent = "";
+  renderAdminMembers();
+  setMsg($("adminMemberMsg"), "メンバーを読み込み中…");
+  try {
+    const data = await api(`/api/admin/members?chatMid=${encodeURIComponent(chat.mid)}`);
+    if (adminChat !== chat) return;
+    adminMembers = data.members;
+    $("adminMemberCount").textContent = `(${adminMembers.length})`;
+    setMsg($("adminMemberMsg"), adminMembers.length ? "" : "メンバーが見つかりませんでした");
+    renderAdminMembers();
+  } catch (err) {
+    if (adminChat === chat) setMsg($("adminMemberMsg"), err.message, "err");
+  }
+}
+
+function renderAdminNotes() {
+  $("adminNoteList").replaceChildren(...adminNotes.map((n) => {
+    const time = Number(n.createdTime) ? fmtTime(Number(n.createdTime)) : n.postId;
+    return adminRow(adminPickedNotes, n.postId, n.text.slice(0, 80) || "（本文なし）", time, true);
+  }));
+  $("adminNotesMore").classList.toggle("hidden", !adminNoteCursor);
+  updateAdminButtons();
+}
+
+async function loadAdminNotes(more) {
+  const chat = adminChat;
+  if (!chat) return;
+  if (!more) {
+    adminNotes = [];
+    adminNoteCursor = "";
+    adminPickedNotes.clear();
+    renderAdminNotes();
+  }
+  setMsg($("adminNoteMsg"), "ノートを読み込み中…");
+  $("adminNotesMore").disabled = true;
+  try {
+    const cursor = adminNoteCursor;
+    const data = await api(`/api/notes-list?chatMid=${encodeURIComponent(chat.mid)}&cursor=${encodeURIComponent(cursor)}`);
+    if (adminChat !== chat) return;
+    const known = new Set(adminNotes.map((n) => n.postId));
+    adminNotes.push(...data.notes.filter((n) => !known.has(n.postId)));
+    adminNoteCursor = data.next === cursor ? "" : data.next;
+    setMsg($("adminNoteMsg"), adminNotes.length ? "" : "ノートはありません");
+    renderAdminNotes();
+  } catch (err) {
+    if (adminChat === chat) setMsg($("adminNoteMsg"), err.message, "err");
+  } finally {
+    $("adminNotesMore").disabled = false;
+  }
+}
+
+// 実行前の確認。対象はサーバーが確定し、その内容をここに表示する。
+async function askAdminConfirm(action, ids, btn, msgEl) {
+  if (!adminChat) return;
+  btn.disabled = true;
+  setMsg(msgEl, "対象を確認中…");
+  try {
+    const p = await api("/api/admin/prepare", { action, chatMid: adminChat.mid, ids });
+    adminPending = p;
+    const isKick = action.startsWith("kick");
+    $("acTitle").textContent = ADMIN_TITLE[action];
+    $("acChat").textContent = p.chatName;
+    $("acMid").textContent = p.chatMid;
+    $("acCount").textContent = `${p.count} ${isKick ? "人" : "件"}${p.skipped ? `（対象外 ${p.skipped} 人を除く）` : ""}`;
+    $("acNames").replaceChildren(...p.names.map((name) => {
+      const li = document.createElement("li");
+      li.textContent = name;
+      return li;
+    }));
+    $("acWord").textContent = p.word;
+    $("acInput").value = "";
+    $("acRun").disabled = true;
+    setMsg($("acMsg"), "");
+    setMsg(msgEl, "");
+    adminDialog.showModal();
+    $("acInput").focus();
+  } catch (err) {
+    setMsg(msgEl, err.message, "err");
+  } finally {
+    btn.disabled = false;
+    updateAdminButtons();
+  }
+}
+
+$("acInput").addEventListener("input", () => {
+  $("acRun").disabled = !adminPending || $("acInput").value.trim() !== adminPending.word;
+});
+$("acCancel").addEventListener("click", () => adminDialog.close());
+adminDialog.addEventListener("close", () => { adminPending = null; });
+$("acForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!adminPending || $("acRun").disabled) return;
+  $("acRun").disabled = true;
+  try {
+    await api("/api/admin/execute", { token: adminPending.token, confirm: $("acInput").value.trim() });
+    adminDialog.close();
+    pollAdminJob();
+  } catch (err) {
+    setMsg($("acMsg"), err.message, "err");
+  }
+});
+
+async function pollAdminJob() {
+  clearTimeout(adminJobTimer);
+  let job;
+  try {
+    ({ job } = await api("/api/admin/job"));
+  } catch {
+    return;
+  }
+  $("adminJob").classList.toggle("hidden", !job);
+  if (!job) return;
+  const running = job.status === "running";
+  const state = { running: "実行中", done: "完了", stopped: "停止しました", error: "中断" }[job.status];
+  const reason = job.error ? ` ・ ${job.error}` : "";
+  $("adminJobText").textContent = `${ADMIN_JOB_LABEL[job.type]} ${state}: ${job.done} / ${job.total}（成功 ${job.ok}・失敗 ${job.failed}）${reason}`;
+  $("adminJobBar").max = job.total;
+  $("adminJobBar").value = job.done;
+  $("adminJobStop").classList.toggle("hidden", !running);
+  if (running) {
+    adminJobTimer = setTimeout(pollAdminJob, 1500);
+  } else if (adminJobRunning) {
+    if (job.type === "kick") loadAdminMembers();
+    else loadAdminNotes(false);
+  }
+  adminJobRunning = running;
+}
+
+$("adminJobStop").addEventListener("click", async () => {
+  try {
+    await api("/api/admin/job/stop", {});
+    pollAdminJob();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
+$("loadAdminChatsBtn").addEventListener("click", loadAdminChats);
+$("adminMembersReload").addEventListener("click", loadAdminMembers);
+$("adminMemberSearch").addEventListener("input", renderAdminMembers);
+$("adminNotesReload").addEventListener("click", () => loadAdminNotes(false));
+$("adminNotesMore").addEventListener("click", () => loadAdminNotes(true));
+$("adminKickBtn").addEventListener("click", (e) => askAdminConfirm("kick", [...adminPickedMembers], e.currentTarget, $("adminMemberMsg")));
+$("adminKickAllBtn").addEventListener("click", (e) => askAdminConfirm("kick-all", undefined, e.currentTarget, $("adminMemberMsg")));
+$("adminNotesDelBtn").addEventListener("click", (e) => askAdminConfirm("notes", [...adminPickedNotes], e.currentTarget, $("adminNoteMsg")));
+$("adminNotesAllBtn").addEventListener("click", (e) => askAdminConfirm("notes-all", undefined, e.currentTarget, $("adminNoteMsg")));
 
 // ---------- ダッシュボード ----------
 const dash = $("dash");
@@ -1133,6 +1381,7 @@ const isChatMid = (v) => typeof v === "string" && /^m[0-9A-Za-z]{10,}$/.test(v);
 function openPanel(name) {
   closeDetail();
   if (name === "notesearch") fillNoteRooms();
+  if (name === "admintool") openAdminTool();
   if (name === "schedule") {
     $("schedChat").value = chatMidInput.value.trim();
     loadSchedule();
@@ -1697,6 +1946,7 @@ logoutBtn.addEventListener("click", async () => {
   chats = [];
   selectedMid = "";
   mentionCache.clear();
+  resetAdminTool();
   setMsg(loginMsg, "");
   loginBtn.disabled = false;
   setStatus("idle", "未ログイン");
