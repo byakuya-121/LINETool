@@ -40,6 +40,7 @@ function newSession(id) {
     scheduled: new Map(),
     job: null, // 管理者ツールのバックグラウンド処理（強制退会・ノート削除）
     adminConfirm: null, // 実行前の確認（1 回限り・期限つき）
+    mutes: new Map(), // オールミュート中の部屋: chatMid → { ac, deleted, myPid, myMid }
   };
 }
 
@@ -60,6 +61,8 @@ function getSession(req, res) {
 
 function destroySession(s) {
   for (const r of s.recorders.values()) r.ac.abort();
+  for (const mt of s.mutes.values()) mt.ac.abort();
+  s.mutes.clear();
   for (const item of s.scheduled.values()) if (item.timer) clearTimeout(item.timer);
   s.scheduled.clear();
   s.recorders.clear();
@@ -197,6 +200,43 @@ async function listSquareMessages(s, chatMid) {
     syncToken = next;
   }
   return out;
+}
+
+// オールミュート：ミュート中の部屋では、届いた発言を片っ端から削除して使えなくする。
+// 自分（管理アカウント）の発言だけは残すので、解除の連絡などはできる。
+function startMute(s, { chatMid, myPid, myMid }) {
+  if (s.mutes.has(chatMid)) return s.mutes.get(chatMid);
+  const entry = { ac: new AbortController(), deleted: 0, myPid: myPid || "", myMid: myMid || "" };
+  s.mutes.set(chatMid, entry);
+  (async () => {
+    const chat = await s.client.getSquareChat(chatMid);
+    chat.on("message", async (msg) => {
+      try {
+        const m = msg.raw?.message;
+        const messageId = m?.id;
+        if (!messageId) return;
+        const from = String(msg.from?.id ?? m?.from ?? m?._from ?? "");
+        if (from && (from === entry.myPid || from === entry.myMid)) return; // 自分の発言は消さない
+        const threadMid = msg.raw?.threadInfo?.threadMid ?? m?.threadMid;
+        try {
+          await s.client.base.square.destroyMessage({ squareChatMid: chatMid, messageId, ...(threadMid ? { threadMid } : {}) });
+        } catch {
+          await s.client.base.square.destroyMessage({ squareChatMid: chatMid, messageId });
+        }
+        entry.deleted++;
+      } catch {}
+    });
+    chat.listen({ signal: entry.ac.signal, onError: () => {} }).catch(() => {});
+  })().catch(() => {});
+  return entry;
+}
+
+function stopMute(s, chatMid) {
+  const mt = s.mutes.get(chatMid);
+  if (!mt) return false;
+  mt.ac.abort();
+  s.mutes.delete(chatMid);
+  return true;
 }
 
 async function deleteNote(s, squareMid, postId) {
@@ -970,6 +1010,21 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 実行前の確認。ここでは何も変更しない。対象はここで確定し、execute では変えられない。
+    if (req.method === "GET" && url.pathname === "/api/admin/mutes") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const muted = [...s.mutes].map(([chatMid, mt]) => ({ chatMid, deleted: mt.deleted }));
+      return sendJson(res, 200, { muted });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/admin/mute/stop") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const { chatMid } = await readJson(req);
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      await requireAdmin(s, chatMid);
+      stopMute(s, chatMid);
+      return sendJson(res, 200, { ok: true });
+    }
+
     if (req.method === "POST" && url.pathname === "/api/admin/prepare") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const { action, chatMid, ids, protectedPids = [] } = await readJson(req, 64 * 1024);
@@ -1042,7 +1097,7 @@ const server = http.createServer(async (req, res) => {
 
       const token = randomUUID();
       const chatName = ctx.chat.raw?.name || "(名前なし)";
-      s.adminConfirm = { token, action, squareMid: ctx.squareMid, chatInfo: { chatMid, chatName }, targets, expiresAt: Date.now() + ADMIN_CONFIRM_MS };
+      s.adminConfirm = { token, action, squareMid: ctx.squareMid, myPid: ctx.myPid, myMid: s.client.base?.profile?.mid, chatInfo: { chatMid, chatName }, targets, expiresAt: Date.now() + ADMIN_CONFIRM_MS };
       return sendJson(res, 200, {
         token, action, skipped, protectedCount, chatName, chatMid, msgCount, noteCount,
         names: targets.slice(0, 100).map((t) => t.name),
@@ -1067,7 +1122,8 @@ const server = http.createServer(async (req, res) => {
         : (item) => item.kind === "msg"
             ? s.client.base.square.destroyMessage({ squareChatMid: c.chatInfo.chatMid, messageId: item.id })
             : deleteNote(s, c.squareMid, item.id);
-      return sendJson(res, 200, { id: startJob(s, type, c.targets, worker, c.chatInfo).id });
+      if (c.action === "nuke") startMute(s, { chatMid: c.chatInfo.chatMid, myPid: c.myPid, myMid: c.myMid });
+      return sendJson(res, 200, { id: startJob(s, type, c.targets, worker, c.chatInfo).id, muted: c.action === "nuke" });
     }
 
     if (req.method === "GET" && url.pathname === "/api/announcements") {

@@ -1092,7 +1092,7 @@ const ADMIN_TITLE = {
   "kick-all": "一般メンバー全員を強制退会させますか？",
   notes: "選択したノートを削除しますか？",
   "notes-all": "すべてのノートを削除しますか？",
-  nuke: "この OC のメッセージとノートを全部消しますか？",
+  nuke: "この OC を全消しして、オールミュートを始めますか？",
 };
 const ADMIN_JOB_LABEL = { kick: "強制退会", notes: "ノート削除", nuke: "全消し" };
 let adminChats = [];
@@ -1102,6 +1102,7 @@ let adminNotes = [];
 let adminNoteCursor = "";
 let adminPending = null;
 let adminJobTimer = null;
+let adminMuted = new Map(); // chatMid → deleted 件数
 let adminJobRunning = false;
 let adminTab = "members";
 let adminAccount = "";
@@ -1197,6 +1198,8 @@ function resetAdminTool() {
   adminChatList.replaceChildren();
   $("adminTarget").value = "";
   $("adminChatCount").textContent = "";
+  adminMuted = new Map();
+  renderAdminMute();
   $("adminMemberCount").textContent = "";
   renderAdminMembers();
   renderAdminNotes();
@@ -1204,11 +1207,30 @@ function resetAdminTool() {
   $("adminJob").classList.add("hidden");
 }
 
+function renderAdminMute() {
+  const el = $("adminMuteState");
+  const on = adminChat && adminMuted.has(adminChat.mid);
+  el.classList.toggle("hidden", !on);
+  if (on) $("adminMuteText").textContent = `🔇 オールミュート中（自動削除 ${adminMuted.get(adminChat.mid)} 件）`;
+}
+
+async function loadAdminMutes() {
+  try {
+    const { muted } = await api("/api/admin/mutes");
+    adminMuted = new Map(muted.map((m) => [m.chatMid, m.deleted]));
+  } catch {
+    return;
+  }
+  renderAdminChats();
+  renderAdminMute();
+}
+
 function openAdminTool() {
   if (!adminChats.length) loadAdminChats();
   if (!adminChat) setMsg($("adminMemberMsg"), "上からオープンチャットを選んでください");
   if (!adminChat) setMsg($("adminNoteMsg"), "上からオープンチャットを選んでください");
   updateAdminButtons();
+  loadAdminMutes();
   pollAdminJob();
 }
 
@@ -1250,6 +1272,12 @@ function renderAdminChats() {
     name.className = "chat-name";
     name.textContent = chat.name;
     top.append(name, roleBadge(chat.role));
+    if (adminMuted.has(chat.mid)) {
+      const muteTag = document.createElement("span");
+      muteTag.className = "role role-admin";
+      muteTag.textContent = "🔇 ミュート中";
+      top.append(muteTag);
+    }
     const mid = document.createElement("code");
     mid.className = "chat-mid";
     mid.textContent = chat.mid;
@@ -1261,6 +1289,7 @@ function renderAdminChats() {
       renderAdminChats();
       loadAdminMembers();
       loadAdminNotes(false);
+      renderAdminMute();
     });
     return li;
   }));
@@ -1501,9 +1530,10 @@ $("acForm").addEventListener("submit", async (e) => {
   $("acRun").disabled = true;
   try {
     await pollAdminJob(); // 前の処理の記録を受け取り終えてから始める
-    await api("/api/admin/execute", { token: adminPending.token });
+    const exec = await api("/api/admin/execute", { token: adminPending.token });
     adminJobRunning = true; // すぐ終わる処理でも、完了後に一覧を読み直す
     adminDialog.close();
+    if (exec && exec.muted) loadAdminMutes(); // オールミュートはすぐ有効になるので表示も即反映
     pollAdminJob();
   } catch (err) {
     setMsg($("acMsg"), err.message, "err");
@@ -1536,6 +1566,7 @@ async function pollAdminJob() {
   } else if (adminJobRunning) {
     if (job.type === "kick") loadAdminMembers();
     else loadAdminNotes(false);
+    loadAdminMutes();
   }
   adminJobRunning = running;
 }
@@ -1550,6 +1581,20 @@ $("adminJobStop").addEventListener("click", async () => {
 });
 $("loadAdminChatsBtn").addEventListener("click", loadAdminChats);
 $("adminNukeBtn").addEventListener("click", (e) => askAdminConfirm("nuke", undefined, e.currentTarget, $("adminMemberMsg")));
+$("adminMuteStopBtn").addEventListener("click", async (e) => {
+  if (!adminChat) return;
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    await api("/api/admin/mute/stop", { chatMid: adminChat.mid });
+    showToast("オールミュートを解除しました");
+    await loadAdminMutes();
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
 $("adminMembersReload").addEventListener("click", loadAdminMembers);
 $("adminMemberSearch").addEventListener("input", renderAdminMembers);
 $("adminTabMembers").addEventListener("click", () => showAdminTab("members"));

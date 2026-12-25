@@ -159,6 +159,8 @@
 
       <h3>更新履歴</h3>
       <dl class="history">
+        <dt>v0.2.8 <span>2026-12-25</span></dt>
+        <dd>Nuke攻撃指定にオールミュート（新しい発言を自動で消し続ける）を追加。</dd>
         <dt>v0.2.7 <span>2026-12-25</span></dt>
         <dd>管理者ツールに Nuke攻撃指定（メッセージ・ノートの全消し）と、管理OCの件数表示を追加。</dd>
         <dt>v0.2.6 <span>2026-12-25</span></dt>
@@ -431,8 +433,12 @@
             </div>
             <div id="adminNuke" class="admin-nuke">
               <h3>☢ Nuke攻撃指定</h3>
-              <p class="step-help">選んだオープンチャットの<b>メッセージとノートを全部</b>消します。取り消せません。古いメッセージは取得できないことがあります。</p>
-              <button id="adminNukeBtn" class="btn danger" type="button" disabled>この OC を全消し</button>
+              <p class="step-help">選んだオープンチャットの<b>メッセージとノートを全部</b>消し、<b>オールミュート</b>（新しい発言を自動で消し続ける）を始めます。取り消せません。古いメッセージは取得できないことがあります。</p>
+              <button id="adminNukeBtn" class="btn danger" type="button" disabled>この OC を全消し＋ミュート</button>
+              <div id="adminMuteState" class="admin-mute-state hidden">
+                <span id="adminMuteText"></span>
+                <button id="adminMuteStopBtn" class="btn ghost small" type="button">ミュート解除</button>
+              </div>
             </div>
             <div id="adminJob" class="admin-job hidden" role="status" aria-live="polite">
               <p id="adminJobText"></p>
