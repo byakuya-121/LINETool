@@ -301,6 +301,11 @@
             <span class="tile-name">トークン</span>
             <span class="tile-sub">認証トークンの表示</span>
           </button>
+          <button class="tile" type="button" data-panel="schedule">
+            <span class="tile-ico">⏰</span>
+            <span class="tile-name">予約送信</span>
+            <span class="tile-sub">指定した時刻にメッセージを送る</span>
+          </button>
           <button class="tile" type="button" data-panel="count">
             <span class="tile-ico">#</span>
             <span class="tile-name">文字数カウンター</span>
@@ -477,6 +482,21 @@
       </div>
       </section>
 
+<section class="panel" data-panel="schedule">
+  <div class="card">
+    <div class="step-head"><span class="step-no">⏰</span><div><h3>予約送信</h3><p class="step-help">指定した時刻に、チャットへメッセージを送ります（1 分後〜7 日先まで、最大 20 件）。<b>サーバーが再起動すると予約は消えます。</b>送信は必ず実行されるとは限りません。</p></div></div>
+    <label>チャットの ID<input id="schedChat" type="text" autocomplete="off" placeholder="m で始まる ID"></label>
+    <label>メッセージ<textarea id="schedText" rows="4" maxlength="500" placeholder="送る内容（500 文字まで）"></textarea></label>
+    <label>送る日時（この PC の時刻）<input id="schedAt" type="datetime-local"></label>
+    <label class="check"><input id="schedSig" type="checkbox"> 署名を付ける</label>
+    <button id="schedAddBtn" class="btn" type="button">予約する</button>
+    <p id="schedMsg" class="msg" role="status" aria-live="polite"></p>
+    <h3>予約一覧</h3>
+    <ul id="schedList" class="send-log"></ul>
+    <p id="schedEmpty" class="msg">予約はまだありません</p>
+  </div>
+</section>
+
 <section class="panel" data-panel="count">
   <div class="card">
     <div class="step-head"><span class="step-no">#</span><div><h3>文字数カウンター</h3><p class="step-help">文字を入れると、文字数と行数を数えます。LINE に送る前の確認用です。送信はしません。</p></div></div>
@@ -642,6 +662,7 @@
       <button class="nav-item" type="button" data-go="mentionattack">Random Mention Attack</button>
       <button class="nav-item" type="button" data-go="note">ノート</button>
       <button class="nav-item" type="button" data-go="log">送信ログ</button>
+      <button class="nav-item" type="button" data-go="schedule">予約送信</button>
       <button class="nav-item" type="button" data-go="token">トークン</button>
       <button class="nav-item" type="button" data-go="count">文字数カウンター</button>
       <button class="nav-item" type="button" data-go="unicode">ユニコード解析</button>

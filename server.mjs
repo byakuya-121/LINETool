@@ -49,6 +49,7 @@ function newSession(id) {
     shortenerHistory: [],
     shortenerRequestInFlight: false,
     shortenerRateLimitUntil: 0,
+    scheduled: new Map(), // 予約送信（id -> 予約。タイマーはメモリ上のみ）
   };
 }
 
@@ -69,6 +70,8 @@ function getSession(req, res) {
 
 function destroySession(s) {
   for (const r of s.recorders.values()) r.ac.abort();
+  for (const item of s.scheduled.values()) if (item.timer) clearTimeout(item.timer);
+  s.scheduled.clear();
   s.recorders.clear();
   s.client = null;
   sessions.delete(s.id);
@@ -80,6 +83,31 @@ setInterval(() => {
     if (now - s.lastSeen > SESSION_IDLE_MS) destroySession(s);
   }
 }, 10 * 60 * 1000).unref();
+
+// ---------- 予約送信（タイマーはメモリ上のみ。サーバーが止まると予約も消えます） ----------
+const SCHEDULE_MAX_PENDING = 20;
+const SCHEDULE_MAX_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
+let scheduleSeq = 0;
+
+function publicSchedule(item) {
+  const { timer, ...rest } = item;
+  return rest;
+}
+
+async function fireScheduled(s, item) {
+  item.timer = null;
+  if (item.status !== "pending") return;
+  try {
+    if (!s.client) throw new Error("ログアウトされたため送信できませんでした");
+    const chat = await s.client.getSquareChat(item.chatMid);
+    await chat.sendMessage(item.text);
+    item.status = "sent";
+  } catch (e) {
+    item.status = "failed";
+    item.error = String(e?.message ?? e);
+  }
+  item.doneAt = Date.now();
+}
 
 // ---------- is.gd 短縮URL（履歴はセッションのメモリのみ） ----------
 function validateShortenerInput(body) {
@@ -720,6 +748,54 @@ const server = http.createServer(async (req, res) => {
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "チャットの ID が正しくありません" });
       const messages = await readRecords(s, chatMid, pid);
       return sendJson(res, 200, { recording: s.recorders.has(chatMid), messages });
+    }
+
+    // ---------- 予約送信 ----------
+    if (req.method === "GET" && url.pathname === "/api/schedule") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const items = [...s.scheduled.values()].sort((a, b) => a.sendAt - b.sendAt).map(publicSchedule);
+      return sendJson(res, 200, { items });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/schedule") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const { chatMid, text, signature, sendAt } = await readJson(req);
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      let message = typeof text === "string" ? text.trim() : "";
+      if (message.length === 0 || message.length > 500) {
+        return sendJson(res, 400, { error: "メッセージは 1〜500 文字で入力してください" });
+      }
+      if (signature) {
+        message = `${message}\n\n${SIGNATURE}`;
+        if (message.length > 500) return sendJson(res, 400, { error: "署名を付けると 500 文字を超えます" });
+      }
+      const now = Date.now();
+      const at = typeof sendAt === "number" ? sendAt : Date.parse(String(sendAt));
+      if (!Number.isFinite(at) || at < now + 60_000) {
+        return sendJson(res, 400, { error: "送信時刻は 1 分以上先にしてください" });
+      }
+      if (at > now + SCHEDULE_MAX_AHEAD_MS) return sendJson(res, 400, { error: "予約は 7 日先までです" });
+      const pending = [...s.scheduled.values()].filter((i) => i.status === "pending").length;
+      if (pending >= SCHEDULE_MAX_PENDING) {
+        return sendJson(res, 400, { error: `予約は ${SCHEDULE_MAX_PENDING} 件までです` });
+      }
+      const item = { id: String(++scheduleSeq), chatMid, text: message, sendAt: at, status: "pending", error: "", doneAt: 0, timer: null };
+      item.timer = setTimeout(() => fireScheduled(s, item), at - now);
+      s.scheduled.set(item.id, item);
+      return sendJson(res, 200, { item: publicSchedule(item) });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/schedule/cancel") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const { id } = await readJson(req);
+      const item = s.scheduled.get(String(id ?? ""));
+      if (!item) return sendJson(res, 404, { error: "予約が見つかりません" });
+      if (item.status !== "pending") return sendJson(res, 400, { error: "送信済みか、すでに取り消されています" });
+      clearTimeout(item.timer);
+      item.timer = null;
+      item.status = "cancelled";
+      item.doneAt = Date.now();
+      return sendJson(res, 200, { item: publicSchedule(item) });
     }
 
     // お知らせ掲示板（ログイン不要。notices.json の内容をそのまま返す）

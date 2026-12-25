@@ -1091,6 +1091,10 @@ const isChatMid = (v) => typeof v === "string" && /^m[0-9A-Za-z]{10,}$/.test(v);
 function openPanel(name) {
   closeDetail();
   if (name === "notesearch") fillNoteRooms();
+  if (name === "schedule") {
+    if (!$("schedChat").value) $("schedChat").value = chatMidInput.value.trim();
+    loadSchedule();
+  }
   const targetPanel = document.querySelector(`.panel[data-panel="${name}"]`);
   if (!targetPanel) return;
   dash.classList.add("hidden");
