@@ -360,12 +360,9 @@ const tokenToggleBtn = $("tokenToggleBtn");
 let tokenCache = "";
 let tokenRevealed = false;
 
+// セキュリティ上の理由で認証トークンの表示は廃止（サーバー側の /api/token も 410 を返す）
 async function fetchToken() {
-  if (!tokenCache) {
-    const data = await api("/api/token");
-    tokenCache = data.token;
-  }
-  return tokenCache;
+  throw new Error("認証トークンの表示は廃止されました");
 }
 
 tokenToggleBtn.addEventListener("click", async () => {

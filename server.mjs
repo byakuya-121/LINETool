@@ -1,6 +1,13 @@
-﻿// ローカル専用サーバー。自分の PC（127.0.0.1）からだけ開けます。
+﻿// Byakuya Bot Tool サーバー（緊急修正版）
+// 既定では自分の PC（127.0.0.1）からだけ開けます。
 // 起動: npm install → npm start → ブラウザで http://127.0.0.1:3000 を開く
+//
+// 公開して動かす場合は次の環境変数を必ず設定してください:
+//   HOST=0.0.0.0
+//   ALLOWED_HOSTS=自分のホスト名（例: linetool.onrender.com）
+//   COOKIE_SECURE=1   （HTTPS で配信する場合）
 import http from "node:http";
+import { createHash, randomUUID } from "node:crypto";
 import QRCode from "qrcode";
 import { readFile, appendFile, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -8,34 +15,70 @@ import { fileURLToPath } from "node:url";
 import { loginWithPassword, loginWithAuthToken } from "@evex-dev/linejs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const HOST = process.env.HOST || "0.0.0.0";
+const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number(process.env.PORT) || 3000;
+const COOKIE_SECURE = process.env.COOKIE_SECURE === "1" ? "; Secure" : "";
 
+// Host ヘッダ / Origin の許可リスト（DNS リバインディングと CSRF 対策）
+const ALLOWED_HOSTS = new Set([
+  `127.0.0.1:${PORT}`,
+  `localhost:${PORT}`,
+  ...(process.env.ALLOWED_HOSTS || "").split(",").map((s) => s.trim()).filter(Boolean),
+]);
 
 // 認証情報は保存しません。ログイン後の LINE クライアントだけをメモリに保持します。
 const SIGNATURE = "— by Byakuya Bot Tool";
-
-// ---------- is.gd 短縮URL（履歴はローカルJSONに保存） ----------
-const SHORTENER_HISTORY_FILE = join(__dirname, "shortener-history.json");
 const SHORTENER_HISTORY_LIMIT = 100;
-let shortenerRateLimitUntil = 0;
 
+// ---------- セッション（ブラウザごとに完全分離） ----------
+const SESSION_COOKIE = "lt_sid";
+const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;
+const sessions = new Map(); // sid -> session
 
-async function loadShortenerHistory() {
-  try {
-    const raw = await readFile(SHORTENER_HISTORY_FILE, "utf8");
-    const data = JSON.parse(raw);
-    return Array.isArray(data) ? data : [];
-  } catch (e) {
-    if (e?.code === "ENOENT") return [];
-    throw e;
+function newSession(id) {
+  return {
+    id,
+    lastSeen: Date.now(),
+    client: null,
+    loginPromise: null,
+    state: { status: "idle", pincode: null, error: null },
+    recorders: new Map(), // chatMid -> { ac }
+    shortenerHistory: [],
+    shortenerRequestInFlight: false,
+    shortenerRateLimitUntil: 0,
+  };
+}
+
+function getSession(req, res) {
+  const m = /(?:^|;\s*)lt_sid=([0-9a-f-]{36})/.exec(req.headers.cookie || "");
+  let s = m ? sessions.get(m[1]) : undefined;
+  if (!s) {
+    s = newSession(randomUUID());
+    sessions.set(s.id, s);
+    res.setHeader(
+      "set-cookie",
+      `${SESSION_COOKIE}=${s.id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_IDLE_MS / 1000}${COOKIE_SECURE}`,
+    );
   }
+  s.lastSeen = Date.now();
+  return s;
 }
 
-async function saveShortenerHistory(history) {
-  await writeFile(SHORTENER_HISTORY_FILE, JSON.stringify(history.slice(0, SHORTENER_HISTORY_LIMIT), null, 2), "utf8");
+function destroySession(s) {
+  for (const r of s.recorders.values()) r.ac.abort();
+  s.recorders.clear();
+  s.client = null;
+  sessions.delete(s.id);
 }
 
+setInterval(() => {
+  const now = Date.now();
+  for (const s of [...sessions.values()]) {
+    if (now - s.lastSeen > SESSION_IDLE_MS) destroySession(s);
+  }
+}, 10 * 60 * 1000).unref();
+
+// ---------- is.gd 短縮URL（履歴はセッションのメモリのみ） ----------
 function validateShortenerInput(body) {
   const originalUrl = typeof body.originalUrl === "string" ? body.originalUrl.trim() : "";
   const title = typeof body.title === "string" ? body.title.trim().slice(0, 100) : "";
@@ -48,14 +91,18 @@ function validateShortenerInput(body) {
   return { originalUrl, title, customCode };
 }
 
-// ---------- 発言の記録（ツール起動中に届いた発言だけを records/ に保存） ----------
+// ---------- 発言の記録（セッションごとのフォルダに保存） ----------
 const RECORD_DIR = join(__dirname, "records");
-const recorders = new Map(); // chatMid -> { ac }
 
-async function startRecording(chatMid) {
-  if (recorders.has(chatMid)) return;
-  await mkdir(RECORD_DIR, { recursive: true });
-  const chat = await client.getSquareChat(chatMid);
+function recordDirFor(s) {
+  return join(RECORD_DIR, createHash("sha256").update(s.id).digest("hex").slice(0, 32));
+}
+
+async function startRecording(s, chatMid) {
+  if (s.recorders.has(chatMid)) return;
+  const dir = recordDirFor(s);
+  await mkdir(dir, { recursive: true });
+  const chat = await s.client.getSquareChat(chatMid);
   const ac = new AbortController();
   chat.on("message", (msg) => {
     const m = msg.raw?.message;
@@ -65,39 +112,39 @@ async function startRecording(chatMid) {
       fromMid: msg.from?.id || m._from || m.from || "",
       text: m.text,
     };
-    appendFile(join(RECORD_DIR, `${chatMid}.jsonl`), JSON.stringify(rec) + "\n", "utf8").catch(() => {});
+    appendFile(join(dir, `${chatMid}.jsonl`), JSON.stringify(rec) + "\n", "utf8").catch(() => {});
   });
   chat.listen({ signal: ac.signal, onError: () => {} }).catch(() => {});
-  recorders.set(chatMid, { ac });
+  s.recorders.set(chatMid, { ac });
 }
 
-function stopRecording(chatMid) {
-  const r = recorders.get(chatMid);
+function stopRecording(s, chatMid) {
+  const r = s.recorders.get(chatMid);
   if (r) {
     r.ac.abort();
-    recorders.delete(chatMid);
+    s.recorders.delete(chatMid);
   }
 }
 
-function stopAllRecording() {
-  for (const mid of [...recorders.keys()]) stopRecording(mid);
+function stopAllRecording(s) {
+  for (const mid of [...s.recorders.keys()]) stopRecording(s, mid);
 }
 
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function resolveSquareMidOf(chatMid) {
-  const chat = await client.getSquareChat(chatMid);
+async function resolveSquareMidOf(s, chatMid) {
+  const chat = await s.client.getSquareChat(chatMid);
   const squareMid = String(chat.raw?.squareMid ?? "");
   if (!squareMid.startsWith("s")) throw new Error("このチャットのノート情報を取得できませんでした");
   return squareMid;
 }
 
 // チャットのノート ID を全件集める（ページをたどる）
-async function listAllNotePostIds(squareMid) {
+async function listAllNotePostIds(s, squareMid) {
   const seen = new Set();
   let cursor;
   for (let page = 0; page < 200 && seen.size < 1000; page++) {
-    const res = await client.base.timeline.listPost({
+    const res = await s.client.base.timeline.listPost({
       homeId: squareMid,
       sourceType: "TIMELINE",
       ...(cursor ? { postId: cursor } : {}),
@@ -116,20 +163,16 @@ async function listAllNotePostIds(squareMid) {
   return [...seen];
 }
 
-async function readRecords(chatMid, pid) {
+async function readRecords(s, chatMid, pid) {
   let raw = "";
   try {
-    raw = await readFile(join(RECORD_DIR, `${chatMid}.jsonl`), "utf8");
+    raw = await readFile(join(recordDirFor(s), `${chatMid}.jsonl`), "utf8");
   } catch {
     return [];
   }
   const all = raw.split("\n").filter(Boolean).map((line) => JSON.parse(line));
   return all.filter((r) => r.fromMid === pid).slice(-200).reverse();
 }
-
-let client = null;
-let loginPromise = null;
-let state = { status: "idle", pincode: null, error: null };
 
 const STATIC_FILES = {
   "/": ["index.html", "text/html; charset=utf-8"],
@@ -149,13 +192,27 @@ function sendJson(res, code, body) {
   res.end(JSON.stringify(body));
 }
 
+function httpError(status, message) {
+  const e = new Error(message);
+  e.status = status;
+  return e;
+}
+
+// JSON 以外の Content-Type は受け付けない（フォーム送信による CSRF 対策）
 async function readJson(req, limit = 16 * 1024) {
+  const ct = String(req.headers["content-type"] ?? "").toLowerCase();
+  if (!ct.startsWith("application/json")) throw httpError(415, "Content-Type は application/json にしてください");
   let raw = "";
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > limit) throw new Error("リクエストが大きすぎます");
+    if (raw.length > limit) throw httpError(413, "リクエストが大きすぎます");
   }
-  return raw ? JSON.parse(raw) : {};
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw httpError(400, "JSON の形式が正しくありません");
+  }
 }
 
 const ROLE_BY_NAME = { ADMIN: 1, CO_ADMIN: 2, MEMBER: 10 };
@@ -174,34 +231,43 @@ function isChatMid(value) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    const url = new URL(req.url, `http://${HOST}:${PORT}`);
+    // DNS リバインディング対策: Host は許可リストのみ
+    if (!ALLOWED_HOSTS.has(req.headers.host ?? "")) {
+      return sendJson(res, 403, { error: "許可されていないホストです" });
+    }
+    // CSRF 対策: Origin が付いている場合は許可リストのみ
+    if (req.headers.origin) {
+      let originHost = "";
+      try { originHost = new URL(req.headers.origin).host; } catch {}
+      if (!ALLOWED_HOSTS.has(originHost)) {
+        return sendJson(res, 403, { error: "許可されていないオリジンです" });
+      }
+    }
+
+    const s = getSession(req, res);
+    const url = new URL(req.url, `http://localhost:${PORT}`);
 
     // is.gd 発行履歴
     if (req.method === "GET" && url.pathname === "/api/shortener/history") {
-      try {
-        const history = session.shortenerHistory;
-        return sendJson(res, 200, { history: session.shortenerHistory });
-      } catch (e) {
-        return sendJson(res, 500, { error: `履歴を読み込めませんでした: ${e?.message ?? e}` });
-      }
+      return sendJson(res, 200, { history: s.shortenerHistory });
     }
 
     // is.gd URL短縮
     if (req.method === "POST" && url.pathname === "/api/shortener") {
       let input;
       try { input = validateShortenerInput(await readJson(req)); }
-      catch (e) { return sendJson(res, 400, { error: e.message }); }
-      if (session.shortenerRequestInFlight) return sendJson(res, 429, { error: "短縮処理中です。完了してから再度お試しください" });
-      if (Date.now() < session.shortenerRateLimitUntil) {
-        const seconds = Math.ceil((session.shortenerRateLimitUntil - Date.now()) / 1000);
+      catch (e) { return sendJson(res, e.status ?? 400, { error: e.message }); }
+      if (s.shortenerRequestInFlight) return sendJson(res, 429, { error: "短縮処理中です。完了してから再度お試しください" });
+      if (Date.now() < s.shortenerRateLimitUntil) {
+        const seconds = Math.ceil((s.shortenerRateLimitUntil - Date.now()) / 1000);
         return sendJson(res, 429, { error: `is.gdの利用制限に達しました。約${seconds}秒待ってから再試行してください` });
       }
       try {
-        const history = session.shortenerHistory;
+        const history = s.shortenerHistory;
         const cached = history.find((item) => item.originalUrl === input.originalUrl && item.customCode === input.customCode);
         if (cached) return sendJson(res, 200, { shortUrl: cached.shortUrl, cached: true, history });
 
-        session.shortenerRequestInFlight = true;
+        s.shortenerRequestInFlight = true;
         const endpoint = new URL("https://is.gd/create.php");
         endpoint.searchParams.set("format", "json");
         endpoint.searchParams.set("url", input.originalUrl);
@@ -214,7 +280,7 @@ const server = http.createServer(async (req, res) => {
         } finally { clearTimeout(timeout); }
         const result = await response.json().catch(() => ({}));
         if (result.errorcode) {
-          if (Number(result.errorcode) === 3) session.shortenerRateLimitUntil = Date.now() + 60_000;
+          if (Number(result.errorcode) === 3) s.shortenerRateLimitUntil = Date.now() + 60_000;
           const message = String(result.errormessage || "is.gdでエラーが発生しました");
           return sendJson(res, Number(result.errorcode) === 3 ? 429 : 400, { error: message, errorCode: Number(result.errorcode) });
         }
@@ -224,76 +290,76 @@ const server = http.createServer(async (req, res) => {
         }
         const entry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, title: input.title, originalUrl: input.originalUrl, shortUrl, customCode: input.customCode, createdAt: new Date().toISOString() };
         const nextHistory = [entry, ...history].slice(0, SHORTENER_HISTORY_LIMIT);
-        session.shortenerHistory = nextHistory;
+        s.shortenerHistory = nextHistory;
         return sendJson(res, 200, { shortUrl, cached: false, history: nextHistory });
       } catch (e) {
         const message = e?.name === "AbortError" ? "is.gdへの接続がタイムアウトしました" : `短縮URLを発行できませんでした: ${e?.message ?? e}`;
         return sendJson(res, 502, { error: message });
       } finally {
-        session.shortenerRequestInFlight = false;
+        s.shortenerRequestInFlight = false;
       }
     }
 
     if (req.method === "GET" && url.pathname === "/api/status") {
-      return sendJson(res, 200, { ...state, loggedIn: client !== null });
+      return sendJson(res, 200, { ...s.state, loggedIn: s.client !== null });
     }
 
     if (req.method === "POST" && url.pathname === "/api/login") {
-      if (client) return sendJson(res, 200, { status: "ok" });
-      if (loginPromise) return sendJson(res, 202, { status: "pending" });
+      if (s.client) return sendJson(res, 200, { status: "ok" });
+      if (s.loginPromise) return sendJson(res, 202, { status: "pending" });
 
       const { email, password } = await readJson(req);
-      if (!email || !password) {
+      if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
         return sendJson(res, 400, { error: "メールアドレスとパスワードを入力してください" });
       }
 
-      state = { status: "logging_in", pincode: null, error: null };
-      loginPromise = loginWithPassword(
+      s.state = { status: "logging_in", pincode: null, error: null };
+      s.loginPromise = loginWithPassword(
         {
           email,
           password,
           onPincodeRequest(pincode) {
-            state = { ...state, pincode: String(pincode) };
+            s.state = { ...s.state, pincode: String(pincode) };
           },
         },
         { device: "IOSIPAD" },
       )
         .then((c) => {
-          client = c;
-          state = { status: "ok", pincode: null, error: null };
+          s.client = c;
+          s.state = { status: "ok", pincode: null, error: null };
         })
         .catch((e) => {
-          state = { status: "error", pincode: null, error: String(e?.message ?? e) };
+          s.state = { status: "error", pincode: null, error: String(e?.message ?? e) };
         })
         .finally(() => {
-          loginPromise = null;
+          s.loginPromise = null;
         });
 
       return sendJson(res, 202, { status: "started" });
     }
 
     if (req.method === "POST" && url.pathname === "/api/login-token") {
-      if (client) return sendJson(res, 200, { status: "ok" });
+      if (s.client) return sendJson(res, 200, { status: "ok" });
       const { authToken } = await readJson(req);
       const token = typeof authToken === "string" ? authToken.trim() : "";
       if (!token || token.length > 4096) {
         return sendJson(res, 400, { error: "認証トークンを入力してください" });
       }
-      state = { status: "logging_in", pincode: null, error: null };
+      s.state = { status: "logging_in", pincode: null, error: null };
       try {
-        client = await loginWithAuthToken(token, { device: "IOSIPAD" });
-        state = { status: "ok", pincode: null, error: null };
+        s.client = await loginWithAuthToken(token, { device: "IOSIPAD" });
+        s.state = { status: "ok", pincode: null, error: null };
         return sendJson(res, 200, { status: "ok" });
       } catch (e) {
-        state = { status: "error", pincode: null, error: String(e?.message ?? e) };
-        return sendJson(res, 401, { error: `トークンでのログインに失敗しました: ${state.error}` });
+        s.state = { status: "error", pincode: null, error: String(e?.message ?? e) };
+        return sendJson(res, 401, { error: `トークンでのログインに失敗しました: ${s.state.error}` });
       }
     }
 
     if (req.method === "GET" && url.pathname === "/api/share-qr") {
-      if (!client) return sendJson(res, 401, { error: "ログインしていません" });
+      if (!s.client) return sendJson(res, 401, { error: "ログインしていません" });
       try {
-        const base = client.base ?? client;
+        const base = s.client.base ?? s.client;
         const userId = String(base.profile?.userid ?? "");
         if (!userId) return sendJson(res, 400, { error: "LINE ID が未設定のため、QR コードは作れません" });
         const link = `https://line.me/ti/p/~${userId}`;
@@ -305,7 +371,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/api/profile") {
-      if (!client) return sendJson(res, 401, { error: "ログインしていません" });
+      if (!s.client) return sendJson(res, 401, { error: "ログインしていません" });
       const body = await readJson(req);
       const profileAttributes = {};
       if (typeof body.name === "string") {
@@ -320,7 +386,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (Object.keys(profileAttributes).length === 0) return sendJson(res, 400, { error: "変更する項目がありません" });
       try {
-        const base = client.base ?? client;
+        const base = s.client.base ?? s.client;
         await base.talk.updateProfileAttributes({ request: { profileAttributes } });
         if (base.profile) {
           if (profileAttributes[2]) base.profile.displayName = profileAttributes[2].value;
@@ -333,10 +399,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/api/me") {
-      if (!client) return sendJson(res, 401, { error: "ログインしていません" });
+      if (!s.client) return sendJson(res, 401, { error: "ログインしていません" });
       try {
-        const base = client.base ?? client;
-        const talk = base.talk ?? client.talk;
+        const base = s.client.base ?? s.client;
+        const talk = base.talk ?? s.client.talk;
         if (!talk || typeof talk.getProfile !== "function") {
           throw new Error("LINEJS の talk サービスが見つかりません（client.base.talk）");
         }
@@ -355,25 +421,22 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/api/token-check") {
-      if (!client) return sendJson(res, 200, { valid: false, reason: "ログインしていません" });
+      if (!s.client) return sendJson(res, 200, { valid: false, reason: "ログインしていません" });
       try {
-        await client.base.square.getJoinedSquares({ limit: 1 });
+        await s.client.base.square.getJoinedSquares({ limit: 1 });
         return sendJson(res, 200, { valid: true, checkedAt: Date.now() });
       } catch (e) {
         return sendJson(res, 200, { valid: false, reason: String(e?.message ?? e), checkedAt: Date.now() });
       }
     }
 
-    if (req.method === "GET" && url.pathname === "/api/token") {
-      if (!client) return sendJson(res, 401, { error: "先にログインしてください" });
-      const token = client.base?.authToken ?? "";
-      if (!token) return sendJson(res, 404, { error: "トークンが見つかりませんでした" });
-      res.setHeader("cache-control", "no-store, no-cache, must-revalidate");
-      return sendJson(res, 200, { token });
+    // 認証トークンを返すエンドポイントは廃止（トークン窃取の経路だったため）
+    if (url.pathname === "/api/token") {
+      return sendJson(res, 410, { error: "認証トークンの表示は廃止されました" });
     }
 
     if (req.method === "POST" && url.pathname === "/api/send") {
-      if (!client) return sendJson(res, 401, { error: "先にログインしてください" });
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
 
       const { chatMid, text, signature } = await readJson(req);
       if (!isChatMid(chatMid)) {
@@ -392,7 +455,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       try {
-        const chat = await client.getSquareChat(chatMid);
+        const chat = await s.client.getSquareChat(chatMid);
         await chat.sendMessage(message);
         return sendJson(res, 200, { ok: true });
       } catch (e) {
@@ -400,9 +463,9 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // Random Mention Attack（MENTION メタデータ付与・実メンション送信対応）
+    // メンション送信（MENTION メタデータ付与・実メンション送信対応）
     if (req.method === "POST" && url.pathname === "/api/mention-attack") {
-      if (!client) return sendJson(res, 401, { error: "先にログインしてください" });
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const { chatMid, text, targets, signature } = await readJson(req);
       if (!isChatMid(chatMid)) {
         return sendJson(res, 400, { error: "オープンチャットの ID（m で始まる文字列）が正しくありません" });
@@ -449,12 +512,12 @@ const server = http.createServer(async (req, res) => {
       };
 
       try {
-        const chat = await client.getSquareChat(chatMid);
+        const chat = await s.client.getSquareChat(chatMid);
         if (typeof chat.sendMessageWithMention === "function") {
           await chat.sendMessageWithMention(body, list.map((t) => t.pid));
           return sendJson(res, 200, { ok: true, fallbackPlainText: false });
         }
-        const base = client.base ?? client;
+        const base = s.client.base ?? s.client;
         if (base?.square?.sendMessage && mentionees.length > 0) {
           try {
             await base.square.sendMessage({
@@ -473,9 +536,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/api/chats") {
-      if (!client) return sendJson(res, 401, { error: "先にログインしてください" });
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       try {
-        const chats = await client.fetchJoinedSquareChats();
+        const chats = await s.client.fetchJoinedSquareChats();
         const list = chats.map((c) => ({
           name: c.raw?.name || "(名前なし)",
           mid: c.raw?.squareChatMid || "",
@@ -487,12 +550,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/api/chat-detail") {
-      if (!client) return sendJson(res, 401, { error: "先にログインしてください" });
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const mid = url.searchParams.get("mid") ?? "";
       if (!isChatMid(mid)) return sendJson(res, 400, { error: "チャットの ID が正しくありません" });
 
       try {
-        const chat = await client.getSquareChat(mid);
+        const chat = await s.client.getSquareChat(mid);
         const memberRefs = (await chat.getMembers()).slice(0, 300);
 
         const members = [];
@@ -500,7 +563,7 @@ const server = http.createServer(async (req, res) => {
           const batch = memberRefs.slice(i, i + 10);
           const details = await Promise.all(batch.map(async (ref) => {
             try {
-              const { squareMember } = await client.base.square.getSquareMember({
+              const { squareMember } = await s.client.base.square.getSquareMember({
                 squareMemberMid: ref.squareMemberMid,
               });
               return {
@@ -529,12 +592,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/api/notes/count") {
-      if (!client) return sendJson(res, 401, { error: "先にログインしてください" });
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const chatMid = url.searchParams.get("mid") ?? "";
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "チャットの ID が正しくありません" });
       try {
-        const squareMid = await resolveSquareMidOf(chatMid);
-        const ids = await listAllNotePostIds(squareMid);
+        const squareMid = await resolveSquareMidOf(s, chatMid);
+        const ids = await listAllNotePostIds(s, squareMid);
         return sendJson(res, 200, { count: ids.length });
       } catch (e) {
         return sendJson(res, 500, { error: `件数の取得に失敗しました: ${e?.message ?? e}` });
@@ -542,12 +605,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/api/notes/delete-all") {
-      if (!client) return sendJson(res, 401, { error: "先にログインしてください" });
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const { chatMid, expectedCount } = await readJson(req);
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "チャットの ID が正しくありません" });
       try {
-        const squareMid = await resolveSquareMidOf(chatMid);
-        const ids = await listAllNotePostIds(squareMid);
+        const squareMid = await resolveSquareMidOf(s, chatMid);
+        const ids = await listAllNotePostIds(s, squareMid);
         if (ids.length !== Number(expectedCount)) {
           return sendJson(res, 409, { error: `件数が変わりました（${ids.length} 件）。もう一度確認してください` });
         }
@@ -556,7 +619,7 @@ const server = http.createServer(async (req, res) => {
         let rateLimited = false;
         for (const postId of ids) {
           try {
-            const r = await client.base.timeline.deletePost({ homeId: squareMid, postId });
+            const r = await s.client.base.timeline.deletePost({ homeId: squareMid, postId });
             const code = Number(r?.code ?? -1);
             if (code === 0) deleted++;
             else if (code === 701) { rateLimited = true; break; }
@@ -574,13 +637,13 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/api/notes-list") {
-      if (!client) return sendJson(res, 401, { error: "ログインしていません" });
+      if (!s.client) return sendJson(res, 401, { error: "ログインしていません" });
       const chatMid = url.searchParams.get("chatMid") ?? "";
       const cursor = url.searchParams.get("cursor") ?? "";
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "チャットの ID が正しくありません" });
       try {
-        const squareMid = await resolveSquareMidOf(chatMid);
-        const res2 = await client.base.timeline.listPost({
+        const squareMid = await resolveSquareMidOf(s, chatMid);
+        const res2 = await s.client.base.timeline.listPost({
           homeId: squareMid,
           sourceType: "TIMELINE",
           ...(cursor ? { postId: cursor } : {}),
@@ -605,7 +668,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/api/note") {
-      if (!client) return sendJson(res, 401, { error: "先にログインしてください" });
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const { chatMid, text, signature } = await readJson(req);
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "チャットの ID が正しくありません" });
       let body = typeof text === "string" ? text.trim() : "";
@@ -617,12 +680,12 @@ const server = http.createServer(async (req, res) => {
         if (body.length > 500) return sendJson(res, 400, { error: "署名を付けると 500 文字を超えます" });
       }
       try {
-        const chat = await client.getSquareChat(chatMid);
+        const chat = await s.client.getSquareChat(chatMid);
         const squareMid = String(chat.raw?.squareMid ?? "");
         if (!squareMid.startsWith("s")) {
           return sendJson(res, 400, { error: "このチャットはノートに対応していない可能性があります" });
         }
-        const result = await client.base.timeline.createPost({ homeId: squareMid, text: body });
+        const result = await s.client.base.timeline.createPost({ homeId: squareMid, text: body });
         return sendJson(res, 200, { ok: true, postId: String(result?.postId ?? result?.post?.postId ?? "") });
       } catch (e) {
         const msg = String(e?.message ?? e);
@@ -635,31 +698,31 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/api/record") {
-      if (!client) return sendJson(res, 401, { error: "先にログインしてください" });
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const { chatMid, on } = await readJson(req);
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "チャットの ID が正しくありません" });
       try {
-        if (on) await startRecording(chatMid);
-        else stopRecording(chatMid);
-        return sendJson(res, 200, { recording: recorders.has(chatMid) });
+        if (on) await startRecording(s, chatMid);
+        else stopRecording(s, chatMid);
+        return sendJson(res, 200, { recording: s.recorders.has(chatMid) });
       } catch (e) {
         return sendJson(res, 500, { error: `記録の切り替えに失敗しました: ${e?.message ?? e}` });
       }
     }
 
     if (req.method === "GET" && url.pathname === "/api/records") {
-      if (!client) return sendJson(res, 401, { error: "先にログインしてください" });
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const chatMid = url.searchParams.get("mid") ?? "";
       const pid = url.searchParams.get("pid") ?? "";
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "チャットの ID が正しくありません" });
-      const messages = await readRecords(chatMid, pid);
-      return sendJson(res, 200, { recording: recorders.has(chatMid), messages });
+      const messages = await readRecords(s, chatMid, pid);
+      return sendJson(res, 200, { recording: s.recorders.has(chatMid), messages });
     }
 
+    // ログアウトはこのブラウザのセッションだけを破棄する
     if (req.method === "POST" && url.pathname === "/api/logout") {
-      stopAllRecording();
-      client = null;
-      state = { status: "idle", pincode: null, error: null };
+      destroySession(s);
+      res.setHeader("set-cookie", `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${COOKIE_SECURE}`);
       return sendJson(res, 200, { status: "idle" });
     }
 
@@ -673,12 +736,10 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
     res.end("Not Found");
   } catch (e) {
-    sendJson(res, 500, { error: String(e?.message ?? e) });
+    sendJson(res, e?.status ?? 500, { error: String(e?.message ?? e) });
   }
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`起動しました: http://${HOST}:${PORT}  （この PC からだけ開けます）`);
+  console.log(`起動しました: http://${HOST}:${PORT}  （ALLOWED_HOSTS: ${[...ALLOWED_HOSTS].join(", ")}）`);
 });
-
-
