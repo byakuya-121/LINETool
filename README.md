@@ -57,7 +57,10 @@
 
 1. **LINEアカウント設定**
 > 環境構築や詳しい前提設定・トラブルシューティングは、以下の Qiita 記事にまとめています。
-> [ByakuyaTool-Bot の前提設定と使い方（Qiita）](https://qiita.com/あなたの記事URL)
+> > [!NOTE]
+> 詳しい前提設定や画像付きの操作手順は、Qiita の記事にまとめています。
+> [ByakuyaTool-Botの基本的な操作案内（Qiita）](https://qiita.com/byakuya-121/items/202dfe7c8c8a610b6d68)
+
 
 
  **その他ツール・記録の確認**
