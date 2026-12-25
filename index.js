@@ -1671,6 +1671,7 @@ dashBack.addEventListener("click", showDashboard);
 
 // ---------- OC既読チェック ----------
 let rcTimer = null;
+let rcLast = null;
 function refreshReadCheckTarget() {
   const el = $("rcTarget");
   if (!el) return;
@@ -1686,13 +1687,14 @@ function openReadCheck() {
 }
 function renderReadCheck(st) {
   const step = $("rcResultStep");
-  if (!st.running) { step.hidden = true; return; }
+  const mstep = $("rcMentionStep");
+  if (!st.running) { step.hidden = true; if (mstep) mstep.hidden = true; return; }
   step.hidden = false;
   $("rcCount").textContent = `(${st.count})`;
-  const sec = Math.ceil((st.durationMs - st.elapsed) / 1000);
+  const sec = Math.floor(st.elapsed / 1000);
   if (st.error) $("rcProgress").textContent = `エラー: ${st.error}`;
-  else if (!st.done) $("rcProgress").textContent = st.hasProbe ? `計測中… 残り ${Math.max(0, sec)} 秒` : "目印を送信中…";
-  else $("rcProgress").textContent = `完了。約60秒で ${st.count} 人が既読しました。`;
+  else if (!st.done) $("rcProgress").textContent = st.hasProbe ? `計測中… 経過 ${sec} 秒（「終了する」を押すまで集めます）` : "目印を送信中…";
+  else $("rcProgress").textContent = `終了。${st.count} 人が既読しました。${st.markerDeleted ? "（目印を削除）" : ""}`;
   const ul = $("rcReaders");
   ul.innerHTML = "";
   if (!st.readers.length) {
@@ -1701,18 +1703,29 @@ function renderReadCheck(st) {
     li.textContent = st.done ? "既読した人はいませんでした（通知を切っている部屋では取得できません）。" : "まだ既読した人はいません。";
     ul.appendChild(li);
   } else {
-    st.readers.forEach((r) => {
+    st.readers.forEach((r, i) => {
       const li = document.createElement("li");
+      const who = document.createElement("div");
+      who.className = "rc-who";
+      const num = document.createElement("span");
+      num.className = "rc-num";
+      num.textContent = i + 1;
+      who.append(num, roleBadge(r.role));
       const name = document.createElement("span");
       name.className = "rc-name";
       name.textContent = r.name;
+      const pid = document.createElement("code");
+      pid.className = "rc-pid";
+      pid.textContent = r.pid;
+      who.append(name, pid);
       const time = document.createElement("span");
       time.className = "rc-time";
       time.textContent = fmtClock(r.at);
-      li.append(name, time);
+      li.append(who, time);
       ul.appendChild(li);
     });
   }
+  if (mstep) mstep.hidden = !(st.done && st.readers.length);
 }
 function setReadCheckRunning(running) {
   $("rcStopBtn").classList.toggle("hidden", !running);
@@ -1722,6 +1735,7 @@ async function pollReadCheck() {
   clearTimeout(rcTimer);
   let st;
   try { st = await api("/api/readcheck/status"); } catch { return; }
+  rcLast = st;
   renderReadCheck(st);
   const running = st.running && !st.done;
   setReadCheckRunning(running);
@@ -1739,7 +1753,7 @@ $("rcRunBtn").addEventListener("click", async () => {
   $("rcRunBtn").disabled = true;
   setMsg($("rcMsg"), "");
   try {
-    await api("/api/readcheck/start", { chatMid: selectedMid });
+    await api("/api/readcheck/start", { chatMid: selectedMid, deleteMarker: $("rcDelMarker").checked });
     setReadCheckRunning(true);
     pollReadCheck();
   } catch (err) {
@@ -1750,6 +1764,42 @@ $("rcRunBtn").addEventListener("click", async () => {
 $("rcStopBtn").addEventListener("click", async () => {
   try { await api("/api/readcheck/stop", {}); } catch {}
   pollReadCheck();
+});
+$("rcCopyBtn").addEventListener("click", async () => {
+  const readers = (rcLast && rcLast.readers) || [];
+  if (!readers.length) { showToast("コピーする既読者がいません", true); return; }
+  const label = (role) => (ROLE_LABEL[role] || ["不明"])[0];
+  const text = readers.map((r, i) => `${i + 1}. [${label(r.role)}] ${r.name} / ${r.pid} / ${fmtClock(r.at)}`).join("\n");
+  try { await navigator.clipboard.writeText(text); showToast(`${readers.length} 人分をコピーしました`); }
+  catch { showToast("コピーできませんでした", true); }
+});
+$("rcMentionBtn").addEventListener("click", async () => {
+  const readers = (rcLast && rcLast.readers) || [];
+  const chatMid = rcLast && rcLast.chatMid;
+  if (!readers.length || !isChatMid(chatMid)) { setMsg($("rcMentionMsg"), "既読者がいません", "err"); return; }
+  if (!confirm(`既読した ${readers.length} 人にこの部屋でメンションを送ります。全員に通知が飛びます。よろしいですか？`)) return;
+  const btn = $("rcMentionBtn");
+  btn.disabled = true;
+  const text = $("rcMentionText").value.trim();
+  const batches = [];
+  for (let i = 0; i < readers.length; i += 20) batches.push(readers.slice(i, i + 20));
+  try {
+    for (let i = 0; i < batches.length; i++) {
+      setMsg($("rcMentionMsg"), `送信中… ${i + 1} / ${batches.length} 組`);
+      await api("/api/mention-attack", {
+        chatMid,
+        text,
+        targets: batches[i].map((r) => ({ pid: r.pid, name: r.name })),
+        signature: false,
+      });
+      if (i < batches.length - 1) await new Promise((r) => setTimeout(r, 4000));
+    }
+    setMsg($("rcMentionMsg"), `${readers.length} 人にメンションを送りました`, "ok");
+  } catch (err) {
+    setMsg($("rcMentionMsg"), err.message, "err");
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 // ---------- 予約送信 ----------

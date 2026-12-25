@@ -159,6 +159,8 @@
 
       <h3>更新履歴</h3>
       <dl class="history">
+        <dt>v0.3.0 <span>2026-12-25</span></dt>
+        <dd>OC既読チェックを強化：停止するまで計測し続け、役職・PID つきで一覧表示、結果のコピーと目印メッセージの自動削除に対応。</dd>
         <dt>v0.2.9 <span>2026-12-25</span></dt>
         <dd>ダッシュボードに「OC既読チェック👾」を追加。目印を送って、既読した人を一覧表示します。</dd>
         <dt>v0.2.8 <span>2026-12-25</span></dt>
@@ -465,15 +467,28 @@
         </div>
         <div class="step">
           <div class="step-head"><span class="step-no">2</span><div><h3>既読チェック</h3><p class="step-help">その部屋に <code id="rcProbe">$byakuyaTool👾</code> を送って、約60秒間だけ既読した人を集めます。送ったメッセージは残ります。</p></div></div>
+          <label class="check rc-del-check">
+            <input type="checkbox" id="rcDelMarker" checked>
+            <span>終了したら目印メッセージ（$byakuyaTool👾）を消す</span>
+          </label>
           <div class="rc-foot">
             <button id="rcRunBtn" class="btn send" type="button" disabled>既読チェック実行</button>
-            <button id="rcStopBtn" class="btn ghost small hidden" type="button">終了</button>
+            <button id="rcStopBtn" class="btn ghost small hidden" type="button">終了する</button>
           </div>
           <p id="rcMsg" class="msg" role="status" aria-live="polite"></p>
         </div>
         <div class="step" id="rcResultStep" hidden>
           <div class="step-head"><span class="step-no">3</span><div><h3>既読した人 <span id="rcCount" class="admin-count"></span></h3><p class="step-help" id="rcProgress"></p></div></div>
-          <ul id="rcReaders" class="rc-readers"></ul>
+          <div class="rc-result-tools"><button id="rcCopyBtn" class="btn ghost small" type="button">コピー</button></div>
+          <ul id="rcReaders" class="rc-readers rc-list"></ul>
+        </div>
+        <div class="step" id="rcMentionStep" hidden>
+          <div class="step-head"><span class="step-no">4</span><div><h3>既読者にメンション</h3><p class="step-help">上の既読者だけに、この部屋でメンションを送ります（20人ずつ送信）。送信すると全員に通知が飛びます。</p></div></div>
+          <textarea id="rcMentionText" rows="2" maxlength="400" placeholder="メッセージ（空でもメンションだけ送れます）"></textarea>
+          <div class="rc-foot">
+            <button id="rcMentionBtn" class="btn send" type="button">既読者にメンション送信</button>
+          </div>
+          <p id="rcMentionMsg" class="msg" role="status" aria-live="polite"></p>
         </div>
       </div>
       </section>

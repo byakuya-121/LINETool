@@ -248,12 +248,13 @@ function msgIdGte(a, b) {
 
 // OC既読チェック：指定 OC に目印メッセージを送り、一定時間だけ
 // NOTIFIED_MARK_AS_READ イベントを拾って、その目印を既読した人を集める。
-const READCHECK_MS = 60000;
-async function runReadCheck(s, chatMid, probeText) {
+const READCHECK_MS = 30 * 60 * 1000; // 停止ボタンまで計測。暴走防止の上限だけ設ける。
+async function runReadCheck(s, chatMid, probeText, deleteMarker) {
   const rc = {
     id: randomUUID(), chatMid, probeText, probeId: null, myPid: "",
     startedAt: Date.now(), durationMs: READCHECK_MS,
     total: 0, names: new Map(), readers: new Map(),
+    deleteMarker: deleteMarker !== false, markerDeleted: false,
     done: false, error: "", ac: new AbortController(),
   };
   s.readcheck = rc;
@@ -263,7 +264,7 @@ async function runReadCheck(s, chatMid, probeText) {
       try {
         const members = await fetchMembers(s, chat);
         rc.total = members.length;
-        for (const m of members) rc.names.set(m.pid, m.name);
+        for (const m of members) rc.names.set(m.pid, { name: m.name, role: m.role });
       } catch {}
       // いまの位置（syncToken）まで読み飛ばす。ここで拾った過去の既読は数えない。
       let syncToken;
@@ -291,7 +292,8 @@ async function runReadCheck(s, chatMid, probeText) {
           const mar = ev?.payload?.notifiedMarkAsRead;
           if (mar?.sMemberMid && rc.probeId && String(mar.sMemberMid) !== rc.myPid) {
             if (msgIdGte(String(mar.messageId ?? "0"), rc.probeId) && !rc.readers.has(mar.sMemberMid)) {
-              rc.readers.set(mar.sMemberMid, { name: rc.names.get(mar.sMemberMid) || String(mar.sMemberMid), at: Date.now() });
+              const info = rc.names.get(mar.sMemberMid);
+              rc.readers.set(mar.sMemberMid, { name: info?.name || String(mar.sMemberMid), role: info?.role ?? 10, at: Date.now() });
             }
           }
         }
@@ -302,6 +304,9 @@ async function runReadCheck(s, chatMid, probeText) {
     } catch (e) {
       rc.error = e?.message ?? String(e);
     } finally {
+      if (rc.deleteMarker && rc.probeId) {
+        try { await s.client.base.square.destroyMessage({ squareChatMid: rc.chatMid, messageId: rc.probeId }); rc.markerDeleted = true; } catch {}
+      }
       rc.done = true;
     }
   })().catch((e) => { rc.error = e?.message ?? String(e); rc.done = true; });
@@ -311,11 +316,11 @@ async function runReadCheck(s, chatMid, probeText) {
 function readCheckStatus(rc) {
   if (!rc) return { running: false };
   return {
-    running: true, id: rc.id, done: rc.done, error: rc.error, probeText: rc.probeText,
-    total: rc.total, hasProbe: !!rc.probeId,
-    elapsed: Math.min(rc.durationMs, Date.now() - rc.startedAt), durationMs: rc.durationMs,
+    running: true, id: rc.id, chatMid: rc.chatMid, done: rc.done, error: rc.error, probeText: rc.probeText,
+    total: rc.total, hasProbe: !!rc.probeId, markerDeleted: rc.markerDeleted,
+    elapsed: Date.now() - rc.startedAt,
     count: rc.readers.size,
-    readers: [...rc.readers].map(([pid, v]) => ({ pid, name: v.name, at: v.at })).sort((a, b) => a.at - b.at),
+    readers: [...rc.readers].map(([pid, v]) => ({ pid, name: v.name, role: v.role ?? 10, at: v.at })).sort((a, b) => a.at - b.at),
   };
 }
 
@@ -1097,8 +1102,8 @@ const server = http.createServer(async (req, res) => {
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
       if (s.readcheck && !s.readcheck.done) return sendJson(res, 409, { error: "既読チェックの実行中です" });
       const probeText = typeof body?.text === "string" && body.text.trim() ? body.text.slice(0, 100) : "$byakuyaTool👾";
-      const rc = await runReadCheck(s, chatMid, probeText);
-      return sendJson(res, 200, { id: rc.id, durationMs: rc.durationMs, probeText });
+      const rc = await runReadCheck(s, chatMid, probeText, body?.deleteMarker !== false);
+      return sendJson(res, 200, { id: rc.id, probeText });
     }
 
     if (req.method === "GET" && url.pathname === "/api/readcheck/status") {

@@ -1975,6 +1975,12 @@ html.auth-pending .mobile-nav{display:none!important;}
 .rc-readers .rc-name { font-weight: 700; }
 .rc-readers .rc-time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .rc-readers .rc-empty { justify-content: flex-start; color: var(--muted); }
+.rc-who { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.rc-who .rc-num { flex: 0 0 auto; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: rgba(255,255,255,0.06); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.rc-who .rc-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-who .rc-pid { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.rc-result-tools { display: flex; justify-content: flex-end; margin-top: 8px; }
+.rc-del-check { margin-top: 10px; }
 .admin-picked { margin: 0; font-size: 18px; font-weight: 700; }
 .admin-job { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
 .admin-job p { margin: 0; }
