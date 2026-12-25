@@ -159,6 +159,8 @@
 
       <h3>更新履歴</h3>
       <dl class="history">
+        <dt>v0.2.7 <span>2026-12-25</span></dt>
+        <dd>管理者ツールに Nuke攻撃指定（メッセージ・ノートの全消し）と、管理OCの件数表示を追加。</dd>
         <dt>v0.2.6 <span>2026-12-25</span></dt>
         <dd>管理者ツールに、操作ログ・保護リスト・メンバーの絞り込みを追加。</dd>
         <dt>v0.2.5 <span>2026-12-25</span></dt>
@@ -346,7 +348,7 @@
       <section class="panel" data-panel="admintool">
         <div class="card admin-pick">
           <div class="side-head">
-            <h2>管理しているオープンチャット</h2>
+            <h2>管理しているオープンチャット <span id="adminChatCount" class="admin-count"></span></h2>
             <button id="loadAdminChatsBtn" class="btn ghost small" type="button">更新</button>
           </div>
           <ul id="adminChatList" class="chat-list admin-chats"></ul>
@@ -426,6 +428,11 @@
             </div>
             <div id="adminOpsLog" class="admin-actions hidden">
               <button id="adminLogClear" class="btn ghost small" type="button">ログを消す</button>
+            </div>
+            <div id="adminNuke" class="admin-nuke">
+              <h3>☢ Nuke攻撃指定</h3>
+              <p class="step-help">選んだオープンチャットの<b>メッセージとノートを全部</b>消します。取り消せません。古いメッセージは取得できないことがあります。</p>
+              <button id="adminNukeBtn" class="btn danger" type="button" disabled>この OC を全消し</button>
             </div>
             <div id="adminJob" class="admin-job hidden" role="status" aria-live="polite">
               <p id="adminJobText"></p>

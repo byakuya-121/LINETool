@@ -77,9 +77,9 @@ setInterval(() => {
 // ---------- 管理者ツール（管理・副管理OCのみ） ----------
 // 流れ: prepare（対象を確定し、確認トークンを発行）→ 画面で確認ボタン → execute（トークンで実行）
 const ADMIN_CONFIRM_MS = 2 * 60 * 1000;
-const ADMIN_JOB_INTERVAL_MS = { kick: 1000, notes: 1500 };
+const ADMIN_JOB_INTERVAL_MS = { kick: 1000, notes: 1500, msg: 900, note: 1500 };
 const ADMIN_MAX_CONSECUTIVE_FAILS = 5;
-const ADMIN_ACTIONS = { kick: "kick", "kick-all": "kick", notes: "notes", "notes-all": "notes" };
+const ADMIN_ACTIONS = { kick: "kick", "kick-all": "kick", notes: "notes", "notes-all": "notes", nuke: "nuke" };
 
 function toMember(m) {
   return {
@@ -152,7 +152,7 @@ function startJob(s, type, items, worker, chatInfo) {
       }
       let error = "";
       try {
-        await worker(item.id);
+        await worker(item);
         job.ok++;
         streak = 0;
       } catch (e) {
@@ -168,11 +168,35 @@ function startJob(s, type, items, worker, chatInfo) {
         job.error = `失敗が続いたため中断しました: ${job.error}`;
         return;
       }
-      if (job.done < job.total) await sleepMs(ADMIN_JOB_INTERVAL_MS[type]);
+      if (job.done < job.total) await sleepMs(ADMIN_JOB_INTERVAL_MS[item.kind ?? type]);
     }
     if (job.status === "running") job.status = "done";
   })();
   return job;
+}
+
+// サーバーが返す範囲のメッセージ履歴を集める（古いものは取得できないことがある）
+async function listSquareMessages(s, chatMid) {
+  const out = new Map();
+  let syncToken;
+  for (let page = 0; page < 150 && out.size < 2000; page++) {
+    let r;
+    try {
+      r = await s.client.base.square.fetchSquareChatEvents({ squareChatMid: chatMid, syncToken });
+    } catch (e) {
+      throw new Error(`メッセージ一覧の取得に失敗しました: ${e?.message ?? e}`);
+    }
+    const events = Array.isArray(r?.events) ? r.events : [];
+    for (const ev of events) {
+      const sm = ev?.payload?.sendMessage?.squareMessage ?? ev?.payload?.receiveMessage?.squareMessage;
+      const id = sm?.message?.id;
+      if (id) out.set(String(id), String(sm.message.text ?? "").replace(/\s+/g, " ").slice(0, 40) || "（メッセージ）");
+    }
+    const next = r?.syncToken;
+    if (!events.length || !next || next === syncToken) break;
+    syncToken = next;
+  }
+  return out;
 }
 
 async function deleteNote(s, squareMid, postId) {
@@ -968,6 +992,8 @@ const server = http.createServer(async (req, res) => {
       let targets = [];
       let skipped = 0;
       let protectedCount = 0;
+      let msgCount = 0;
+      let noteCount = 0;
       if (action === "kick") {
         const all = [...new Set(ids)];
         const picked = all.filter((pid) => !shielded.has(pid));
@@ -994,21 +1020,33 @@ const server = http.createServer(async (req, res) => {
         skipped = members.length - normal.length;
         protectedCount = normal.length - hit.length;
         targets = hit.map((m) => ({ id: m.pid, name: m.name }));
+      } else if (action === "nuke") {
+        const [msgs, notes] = await Promise.all([
+          listSquareMessages(s, chatMid),
+          listAllNotes(s, ctx.squareMid),
+        ]);
+        msgCount = msgs.size;
+        noteCount = notes.size;
+        targets = [
+          ...[...msgs].map(([id, name]) => ({ kind: "msg", id, name: `💬 ${name}` })),
+          ...[...notes].map(([id, name]) => ({ kind: "note", id, name: `📝 ${(name || "（本文なし）").slice(0, 40)}` })),
+        ];
       } else {
         const picked = action === "notes" ? [...new Set(ids)] : undefined;
         const notes = await listAllNotes(s, ctx.squareMid, picked);
         targets = (picked ?? [...notes.keys()]).map((id) => ({ id, name: (notes.get(id) || "（本文なし）").slice(0, 80) }));
       }
       if (targets.length === 0) {
-        return sendJson(res, 400, { error: action.startsWith("kick") ? "強制退会できる対象がいません" : "削除するノートがありません" });
+        return sendJson(res, 400, { error: action.startsWith("kick") ? "強制退会できる対象がいません" : action === "nuke" ? "消すメッセージ・ノートがありません" : "削除するノートがありません" });
       }
 
       const token = randomUUID();
       const chatName = ctx.chat.raw?.name || "(名前なし)";
       s.adminConfirm = { token, action, squareMid: ctx.squareMid, chatInfo: { chatMid, chatName }, targets, expiresAt: Date.now() + ADMIN_CONFIRM_MS };
       return sendJson(res, 200, {
-        token, action, skipped, protectedCount, chatName, chatMid,
-        names: targets.map((t) => t.name),
+        token, action, skipped, protectedCount, chatName, chatMid, msgCount, noteCount,
+        names: targets.slice(0, 100).map((t) => t.name),
+        namesMore: Math.max(0, targets.length - 100),
         count: targets.length,
         expiresInSec: ADMIN_CONFIRM_MS / 1000,
       });
@@ -1023,9 +1061,12 @@ const server = http.createServer(async (req, res) => {
       }
       const type = ADMIN_ACTIONS[c.action];
       s.adminConfirm = null;
-      const worker = type === "kick"
-        ? (pid) => s.client.base.square.deleteOtherFromSquare(pid)
-        : (postId) => deleteNote(s, c.squareMid, postId);
+      const worker =
+        type === "kick" ? (item) => s.client.base.square.deleteOtherFromSquare(item.id)
+        : type === "notes" ? (item) => deleteNote(s, c.squareMid, item.id)
+        : (item) => item.kind === "msg"
+            ? s.client.base.square.destroyMessage({ squareChatMid: c.chatInfo.chatMid, messageId: item.id })
+            : deleteNote(s, c.squareMid, item.id);
       return sendJson(res, 200, { id: startJob(s, type, c.targets, worker, c.chatInfo).id });
     }
 

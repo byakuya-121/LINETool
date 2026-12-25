@@ -1092,8 +1092,9 @@ const ADMIN_TITLE = {
   "kick-all": "一般メンバー全員を強制退会させますか？",
   notes: "選択したノートを削除しますか？",
   "notes-all": "すべてのノートを削除しますか？",
+  nuke: "この OC のメッセージとノートを全部消しますか？",
 };
-const ADMIN_JOB_LABEL = { kick: "強制退会", notes: "ノート削除" };
+const ADMIN_JOB_LABEL = { kick: "強制退会", notes: "ノート削除", nuke: "全消し" };
 let adminChats = [];
 let adminChat = null;
 let adminMembers = [];
@@ -1195,6 +1196,7 @@ function resetAdminTool() {
   adminDialog.close();
   adminChatList.replaceChildren();
   $("adminTarget").value = "";
+  $("adminChatCount").textContent = "";
   $("adminMemberCount").textContent = "";
   renderAdminMembers();
   renderAdminNotes();
@@ -1238,6 +1240,7 @@ function roleBadge(role) {
 }
 
 function renderAdminChats() {
+  $("adminChatCount").textContent = adminChats.length ? `(${adminChats.length})` : "";
   adminChatList.replaceChildren(...adminChats.map((chat) => {
     const li = document.createElement("li");
     li.classList.toggle("selected", adminChat?.mid === chat.mid);
@@ -1359,6 +1362,7 @@ function updateAdminButtons() {
   $("adminUnpick").classList.toggle("hidden", !{ members: m, notes: n }[adminTab]);
   $("adminKickAllBtn").disabled = !adminChat;
   $("adminNotesAllBtn").disabled = !adminChat;
+  $("adminNukeBtn").disabled = !adminChat;
   syncAdminAll($("adminMembersAll"), ids, adminPickedMembers);
   syncAdminAll($("adminNotesAll"), adminNoteIds(), adminPickedNotes);
   $("adminKickBtn").disabled = m === 0;
@@ -1462,13 +1466,21 @@ async function askAdminConfirm(action, ids, btn, msgEl) {
     $("acTitle").textContent = ADMIN_TITLE[action];
     $("acChat").textContent = p.chatName;
     $("acMid").textContent = p.chatMid;
-    $("acCount").textContent = `${p.count} ${isKick ? "人" : "件"}${p.skipped ? `（対象外 ${p.skipped} 人を除く）` : ""}${p.protectedCount ? `（保護中 ${p.protectedCount} 人を除く）` : ""}`;
+    const unit = isKick ? "人" : "件";
+    $("acCount").textContent = action === "nuke"
+      ? `${p.count} 件（メッセージ ${p.msgCount} ・ ノート ${p.noteCount}）`
+      : `${p.count} ${unit}${p.skipped ? `（対象外 ${p.skipped} 人を除く）` : ""}${p.protectedCount ? `（保護中 ${p.protectedCount} 人を除く）` : ""}`;
     $("acNames").replaceChildren(...p.names.map((name) => {
       const li = document.createElement("li");
       li.textContent = name;
       return li;
     }));
-    $("acRun").textContent = isKick ? `${p.count} 人を強制退会する` : `${p.count} 件を削除する`;
+    if (p.namesMore) {
+      const li = document.createElement("li");
+      li.textContent = `…ほか ${p.namesMore} 件`;
+      $("acNames").append(li);
+    }
+    $("acRun").textContent = isKick ? `${p.count} 人を強制退会する` : action === "nuke" ? `${p.count} 件を全部消す` : `${p.count} 件を削除する`;
     $("acRun").disabled = false;
     setMsg($("acMsg"), "");
     setMsg(msgEl, "");
@@ -1537,6 +1549,7 @@ $("adminJobStop").addEventListener("click", async () => {
   }
 });
 $("loadAdminChatsBtn").addEventListener("click", loadAdminChats);
+$("adminNukeBtn").addEventListener("click", (e) => askAdminConfirm("nuke", undefined, e.currentTarget, $("adminMemberMsg")));
 $("adminMembersReload").addEventListener("click", loadAdminMembers);
 $("adminMemberSearch").addEventListener("input", renderAdminMembers);
 $("adminTabMembers").addEventListener("click", () => showAdminTab("members"));

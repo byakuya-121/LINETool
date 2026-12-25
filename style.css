@@ -1961,6 +1961,10 @@ html.auth-pending .mobile-nav{display:none!important;}
 .locked-log { cursor: default; }
 .locked-log.failed { border-color: var(--danger); }
 .admin-picked-row { margin-top: 0; }
+.admin-count { font-size: 13px; color: var(--muted); font-weight: 400; }
+.admin-nuke { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255, 77, 109, 0.3); }
+.admin-nuke h3 { margin: 0 0 6px; font-size: 15px; color: var(--danger); text-shadow: 0 0 10px rgba(255, 77, 109, 0.4); }
+.admin-nuke .btn { width: 100%; margin-top: 12px; }
 .admin-picked { margin: 0; font-size: 18px; font-weight: 700; }
 .admin-job { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
 .admin-job p { margin: 0; }
