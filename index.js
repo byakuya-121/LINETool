@@ -1127,6 +1127,75 @@ document.querySelectorAll(".tile").forEach((tile) => {
 });
 dashBack.addEventListener("click", showDashboard);
 
+// ---------- 予約送信 ----------
+const STATUS_LABEL = { pending: "予約中", sent: "送信済み", failed: "失敗", cancelled: "取り消し" };
+
+function schedTime(ms) {
+  return new Date(ms).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+async function loadSchedule() {
+  try {
+    const data = await api("/api/schedule");
+    const list = $("schedList");
+    list.textContent = "";
+    $("schedEmpty").classList.toggle("hidden", data.items.length > 0);
+    for (const item of data.items) {
+      const li = document.createElement("li");
+      const head = document.createElement("div");
+      head.textContent = `${schedTime(item.sendAt)} ・ ${STATUS_LABEL[item.status] || item.status}`;
+      const body = document.createElement("div");
+      body.textContent = item.text;
+      li.append(head, body);
+      if (item.status === "failed" && item.error) {
+        const err = document.createElement("div");
+        err.textContent = item.error;
+        li.append(err);
+      }
+      if (item.status === "pending") {
+        const cancel = document.createElement("button");
+        cancel.className = "btn ghost small";
+        cancel.type = "button";
+        cancel.textContent = "取り消す";
+        cancel.addEventListener("click", async () => {
+          try {
+            await api("/api/schedule/cancel", { id: item.id });
+            loadSchedule();
+          } catch (err) {
+            setMsg($("schedMsg"), err.message, "err");
+          }
+        });
+        li.append(cancel);
+      }
+      list.append(li);
+    }
+  } catch (err) {
+    setMsg($("schedMsg"), err.message, "err");
+  }
+}
+
+$("schedAddBtn").addEventListener("click", async () => {
+  const msgEl = $("schedMsg");
+  const chatMid = $("schedChat").value.trim();
+  const text = $("schedText").value.trim();
+  const at = $("schedAt").value ? new Date($("schedAt").value).getTime() : NaN;
+  if (!isChatMid(chatMid)) return setMsg(msgEl, "チャットの ID（m で始まる）を入力してください", "err");
+  if (!text) return setMsg(msgEl, "メッセージを入力してください", "err");
+  if (!Number.isFinite(at)) return setMsg(msgEl, "送る日時を選んでください", "err");
+  const btn = $("schedAddBtn");
+  btn.disabled = true;
+  try {
+    await api("/api/schedule", { chatMid, text, signature: $("schedSig").checked, sendAt: at });
+    $("schedText").value = "";
+    setMsg(msgEl, "予約しました", "ok");
+    loadSchedule();
+  } catch (err) {
+    setMsg(msgEl, err.message, "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 // ---------- 文字数カウンター ----------
 $("countInput").addEventListener("input", (e) => {
   const s = e.target.value;
