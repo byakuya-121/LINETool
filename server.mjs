@@ -15,7 +15,8 @@ import { fileURLToPath } from "node:url";
 import { loginWithPassword, loginWithAuthToken } from "@evex-dev/linejs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const HOST = process.env.HOST || "127.0.0.1";
+// Render などのクラウドでは自動で 0.0.0.0 にする（Render は RENDER 環境変数を自動で設定する）
+const HOST = process.env.HOST || (process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
 const PORT = Number(process.env.PORT) || 3000;
 const COOKIE_SECURE = process.env.COOKIE_SECURE === "1" ? "; Secure" : "";
 
