@@ -39,11 +39,16 @@
 
 ブラウザからすぐ開く場合は、下のボタンからアクセスしてください。
 
-<a href="https://linetool.onrender.com">
-  <img src="https://img.shields.io/badge/ByakuyaTool--Bot-Open_App-111827?style=flat-square&logo=line&logoColor=06C755&labelColor=06C755&color=111827" alt="Open ByakuyaTool-Bot">
-</a>
+<p>
+  <img src="./img/link-arrow.gif" width="28" alt="arrow" align="middle" />
+  <a href="https://linetool.onrender.com">
+    <img src="https://img.shields.io/badge/ByakuyaTool--Bot-Open_App-111827?style=flat-square&logo=line&logoColor=06C755&labelColor=06C755&color=111827" alt="Open ByakuyaTool-Bot" align="middle" />
+  </a>
+</p>
 
 <sub>※ 自分用の環境・アカウント以外ではログインしないでください。</sub>
+
+</div>
 
 </div>
 
