@@ -1591,12 +1591,3 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   visualViewport?.addEventListener("resize", syncDevice, { passive: true });
 })();
 // --- byakuyaMobileResetV2:end ---
-
-// byakuyaAuthGateInstalled
-(()=>{
-const C="auth-pending";
-const lock=()=>{document.documentElement.classList.add(C);const l=document.querySelector("#login-view, #loginSection");const a=document.querySelector("#app-view, #appSection, #mainApp");if(a)a.hidden=true;if(l)l.hidden=false;};
-const sync=async()=>{try{const r=await fetch("/api/status",{cache:"no-store",credentials:"same-origin"});const d=r.ok?await r.json():null;const ok=Boolean(d&&d.loggedIn===true&&d.status==="ok");const l=document.querySelector("#login-view, #loginSection");const a=document.querySelector("#app-view, #appSection, #mainApp");if(!ok)lock();else{if(l)l.hidden=true;if(a)a.hidden=false;}}catch{lock();}finally{document.documentElement.classList.remove(C);}};
-addEventListener("pageshow",()=>{lock();sync();});addEventListener("DOMContentLoaded",()=>{lock();sync();});
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){lock();sync();}});
-})();
