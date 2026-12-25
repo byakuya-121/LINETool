@@ -10,7 +10,7 @@
 ![Local Only](https://img.shields.io/badge/Mode-Local%20Only-111111)
 ![Status](https://img.shields.io/badge/Status-Unofficial-orange)
 
-<img width="300" height="336" alt="image" src="https://github.com/user-attachments/assets/95f157e1-1508-4133-a066-1378291c697a" />
+<img width="300" height="306" alt="image" src="https://github.com/user-attachments/assets/95f157e1-1508-4133-a066-1378291c697a" />
 
 **開発者 : Byakuya**
 
