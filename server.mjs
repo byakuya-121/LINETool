@@ -920,10 +920,20 @@ const server = http.createServer(async (req, res) => {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       try {
         const chats = await s.client.fetchJoinedSquareChats();
-        const list = chats.map((c) => ({
+        const base = chats.map((c) => ({
           name: c.raw?.name || "(名前なし)",
           mid: c.raw?.squareChatMid || "",
         })).filter((c) => c.mid);
+        // 各OCの現在のメンバー数を並列取得（取れなければ null）
+        const list = await Promise.all(base.map(async (c) => {
+          try {
+            const st = await s.client.base.square.getSquareChatStatus({ squareChatMid: c.mid });
+            const count = st?.chatStatus?.otherStatus?.memberCount;
+            return { ...c, count: Number.isFinite(count) ? count : null };
+          } catch {
+            return { ...c, count: null };
+          }
+        }));
         return sendJson(res, 200, { chats: list });
       } catch (e) {
         return sendJson(res, 500, { error: `一覧の取得に失敗しました: ${e?.message ?? e}` });

@@ -738,13 +738,23 @@ function renderChats() {
     const li = document.createElement("li");
     li.style.animationDelay = `${Math.min(i, 12) * 40}ms`;
     if (chat.mid === selectedMid) li.classList.add("selected");
+    const head = document.createElement("div");
+    head.className = "chat-row";
     const name = document.createElement("span");
     name.className = "chat-name";
     name.textContent = chat.name;
+    head.appendChild(name);
+    if (Number.isFinite(chat.count)) {
+      const cnt = document.createElement("span");
+      cnt.className = "chat-count";
+      cnt.textContent = `👥 ${chat.count}`;
+      cnt.title = "メンバー数";
+      head.appendChild(cnt);
+    }
     const mid = document.createElement("code");
     mid.className = "chat-mid";
     mid.textContent = chat.mid;
-    li.append(name, mid);
+    li.append(head, mid);
     li.addEventListener("click", () => {
       selectChat(chat);
       if (document.querySelector('.panel[data-panel="mentionattack"]')?.classList.contains("on")) {
