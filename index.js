@@ -64,6 +64,7 @@ function closeNotice() {
   }, 200);
 }
 
+$("shopOpen")?.addEventListener("click", () => showToast("Shop は準備中です"));
 noticeOpen.addEventListener("click", openNotice);
 $("noticeClose").addEventListener("click", closeNotice);
 noticeOverlay.addEventListener("click", (e) => {
