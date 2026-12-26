@@ -21,10 +21,10 @@
 <link rel="stylesheet" href="style.css">
 <style>
   /* お知らせ掲示板のアニメーション */
-  #noticeOverlay { animation: noticeFade .2s ease-out; }
-  #noticeOverlay.is-closing { animation: noticeFadeOut .2s ease-in forwards; }
-  #noticeOverlay > div { animation: noticePop .28s cubic-bezier(.2,.8,.2,1); }
-  #noticeOverlay.is-closing > div { animation: noticeOut .2s ease-in forwards; }
+  #noticeOverlay, #shopOverlay { animation: noticeFade .2s ease-out; }
+  #noticeOverlay.is-closing, #shopOverlay.is-closing { animation: noticeFadeOut .2s ease-in forwards; }
+  #noticeOverlay > div, #shopOverlay > div { animation: noticePop .28s cubic-bezier(.2,.8,.2,1); }
+  #noticeOverlay.is-closing > div, #shopOverlay.is-closing > div { animation: noticeOut .2s ease-in forwards; }
   @keyframes noticeFade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes noticeFadeOut { to { opacity: 0; } }
   @keyframes noticePop { from { opacity: 0; transform: translateY(18px) scale(.96); } to { opacity: 1; transform: none; } }
@@ -918,6 +918,47 @@
       <button id="noticeClose" class="notice-x" type="button" aria-label="閉じる">×</button>
     </div>
     <div id="noticeList" class="notice-list"></div>
+  </div>
+</div>
+<!-- Shop（準備中） -->
+<div id="shopOverlay" style="display:none;position:fixed;inset:0;background:rgba(5,8,12,.72);backdrop-filter:blur(4px);align-items:center;justify-content:center;z-index:900;">
+  <div role="dialog" aria-modal="true" aria-labelledby="shopTitle" class="card shop-dialog">
+    <div class="notice-head">
+      <div>
+        <h2 id="shopTitle">🛒 Shop</h2>
+        <p class="notice-version">準備中 — 近日公開予定</p>
+      </div>
+      <button id="shopClose" class="notice-x" type="button" aria-label="閉じる">×</button>
+    </div>
+    <div class="shop-body">
+      <div class="shop-banner">🚧 Shop はただいま準備中です。もうしばらくお待ちください。</div>
+      <div class="shop-grid">
+        <div class="shop-item">
+          <div class="shop-thumb">✨</div>
+          <h3 class="shop-item-name">準備中アイテム</h3>
+          <p class="shop-item-desc">近日公開予定のアイテムです。</p>
+          <div class="shop-item-foot"><span class="shop-price">— pt</span><button class="btn ghost small" type="button" disabled>近日公開</button></div>
+        </div>
+        <div class="shop-item">
+          <div class="shop-thumb">🎁</div>
+          <h3 class="shop-item-name">準備中アイテム</h3>
+          <p class="shop-item-desc">近日公開予定のアイテムです。</p>
+          <div class="shop-item-foot"><span class="shop-price">— pt</span><button class="btn ghost small" type="button" disabled>近日公開</button></div>
+        </div>
+        <div class="shop-item">
+          <div class="shop-thumb">⚡</div>
+          <h3 class="shop-item-name">準備中アイテム</h3>
+          <p class="shop-item-desc">近日公開予定のアイテムです。</p>
+          <div class="shop-item-foot"><span class="shop-price">— pt</span><button class="btn ghost small" type="button" disabled>近日公開</button></div>
+        </div>
+        <div class="shop-item">
+          <div class="shop-thumb">👑</div>
+          <h3 class="shop-item-name">準備中アイテム</h3>
+          <p class="shop-item-desc">近日公開予定のアイテムです。</p>
+          <div class="shop-item-foot"><span class="shop-price">— pt</span><button class="btn ghost small" type="button" disabled>近日公開</button></div>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 <!-- 管理者ツール：実行前の確認 -->

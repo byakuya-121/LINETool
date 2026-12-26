@@ -1994,6 +1994,17 @@ html.auth-pending .mobile-nav{display:none!important;}
 .access-link-wrap { display: grid; gap: 8px; margin-top: 10px; }
 .access-link-wrap .token-value { width: 100%; box-sizing: border-box; }
 .access-sep { border: none; border-top: 1px solid var(--line); margin: 16px 0; }
+#shopOverlay .shop-dialog { max-width: 640px; width: 92%; max-height: 82vh; overflow: auto; }
+.shop-body { margin-top: 14px; }
+.shop-banner { border: 1px solid rgba(255, 207, 107, 0.35); background: rgba(255, 207, 107, 0.08); color: #ffcf6b; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; text-align: center; font-weight: 600; }
+.shop-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.shop-item { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: rgba(255,255,255,0.02); display: flex; flex-direction: column; gap: 6px; opacity: 0.85; }
+.shop-thumb { font-size: 2rem; line-height: 1; }
+.shop-item-name { margin: 2px 0 0; font-size: 1rem; }
+.shop-item-desc { margin: 0; font-size: 12px; opacity: 0.8; flex: 1; }
+.shop-item-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+.shop-price { font-weight: 700; opacity: 0.7; }
+@media (max-width: 560px) { .shop-grid { grid-template-columns: 1fr; } }
 .report-q { font-size: 1.15rem; font-weight: 700; margin: 14px 0 6px; }
 .report-reasons { display: grid; gap: 2px; margin-bottom: 12px; }
 .report-reason { display: flex; align-items: center; gap: 12px; padding: 12px 4px; cursor: pointer; border-bottom: 1px solid var(--line); }

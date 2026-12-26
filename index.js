@@ -64,14 +64,36 @@ function closeNotice() {
   }, 200);
 }
 
-$("shopOpen")?.addEventListener("click", () => showToast("Shop は準備中です"));
+// ---------- Shop（準備中） ----------
+const shopOverlay = $("shopOverlay");
+function openShop() {
+  if (!shopOverlay) return;
+  shopOverlay.classList.remove("is-closing");
+  shopOverlay.style.display = "flex";
+  $("shopClose").focus();
+}
+function closeShop() {
+  if (!shopOverlay || shopOverlay.style.display === "none") return;
+  shopOverlay.classList.add("is-closing");
+  setTimeout(() => {
+    shopOverlay.style.display = "none";
+    shopOverlay.classList.remove("is-closing");
+    $("shopOpen")?.focus();
+  }, 200);
+}
+
+$("shopOpen")?.addEventListener("click", openShop);
+$("shopClose")?.addEventListener("click", closeShop);
+shopOverlay?.addEventListener("click", (e) => {
+  if (e.target === shopOverlay) closeShop();
+});
 noticeOpen.addEventListener("click", openNotice);
 $("noticeClose").addEventListener("click", closeNotice);
 noticeOverlay.addEventListener("click", (e) => {
   if (e.target === noticeOverlay) closeNotice();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeNotice();
+  if (e.key === "Escape") { closeNotice(); closeShop(); }
 });
 const toast = $("toast");
 const statusDot = $("statusDot");
