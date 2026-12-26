@@ -1981,6 +1981,15 @@ html.auth-pending .mobile-nav{display:none!important;}
 .rc-who .rc-num { flex: 0 0 auto; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: rgba(255,255,255,0.06); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .rc-who .rc-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-who .rc-pid { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.rc-readers li.rc-sent { border-color: rgba(6,199,85,0.5); background: rgba(6,199,85,0.06); }
+.rc-check { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--line); background: rgba(255,255,255,0.04); color: transparent; cursor: pointer; font-weight: 800; line-height: 1; padding: 0; }
+.rc-check.on { background: #06c755; border-color: #06c755; color: #fff; }
+.rc-mention-one { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 560px) {
+  .rc-readers li { flex-wrap: wrap; }
+  .rc-readers .rc-who { flex-basis: calc(100% - 36px); }
+  .rc-mention-one { margin-left: auto; }
+}
 .rc-result-tools { display: flex; justify-content: flex-end; margin-top: 8px; }
 .rc-del-check { margin-top: 10px; }
 .qr-login { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }

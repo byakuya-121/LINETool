@@ -1948,6 +1948,14 @@ $("accRemember").addEventListener("change", async (e) => {
 // ---------- OC既読チェック ----------
 let rcTimer = null;
 let rcLast = null;
+let rcMentioned = new Set();
+let rcMentionChat = "";
+function updateMentionedCount() {
+  const info = $("rcMentionedInfo");
+  if (!info) return;
+  const total = (rcLast && rcLast.readers) ? rcLast.readers.length : 0;
+  info.textContent = rcMentioned.size ? `メンション送信済み: ${rcMentioned.size} / ${total} 人` : "";
+}
 function refreshReadCheckTarget() {
   const el = $("rcTarget");
   if (!el) return;
@@ -1971,6 +1979,10 @@ function renderReadCheck(st) {
   if (st.error) $("rcProgress").textContent = `エラー: ${st.error}`;
   else if (!st.done) $("rcProgress").textContent = st.hasProbe ? `計測中… 経過 ${sec} 秒（「終了する」を押すまで集めます）` : "目印を送信中…";
   else $("rcProgress").textContent = `終了。${st.count} 人が既読しました。${st.markerDeleted ? "（目印を削除）" : ""}`;
+  if (st.chatMid && st.chatMid !== rcMentionChat) {
+    rcMentionChat = st.chatMid;
+    rcMentioned = new Set();
+  }
   const ul = $("rcReaders");
   ul.innerHTML = "";
   if (!st.readers.length) {
@@ -1981,6 +1993,23 @@ function renderReadCheck(st) {
   } else {
     st.readers.forEach((r, i) => {
       const li = document.createElement("li");
+      li.dataset.pid = r.pid;
+      const sent = rcMentioned.has(r.pid);
+      if (sent) li.classList.add("rc-sent");
+      const check = document.createElement("button");
+      check.type = "button";
+      check.className = "rc-check" + (sent ? " on" : "");
+      check.title = "メンション送信済みマーク（クリックで切替）";
+      check.setAttribute("aria-pressed", String(sent));
+      check.textContent = "✓";
+      check.addEventListener("click", () => {
+        const now = !rcMentioned.has(r.pid);
+        if (now) rcMentioned.add(r.pid); else rcMentioned.delete(r.pid);
+        check.classList.toggle("on", now);
+        check.setAttribute("aria-pressed", String(now));
+        li.classList.toggle("rc-sent", now);
+        updateMentionedCount();
+      });
       const who = document.createElement("div");
       who.className = "rc-who";
       const num = document.createElement("span");
@@ -1997,11 +2026,41 @@ function renderReadCheck(st) {
       const time = document.createElement("span");
       time.className = "rc-time";
       time.textContent = fmtClock(r.at);
-      li.append(who, time);
+      const one = document.createElement("button");
+      one.type = "button";
+      one.className = "btn ghost small rc-mention-one";
+      one.textContent = "メンション";
+      one.addEventListener("click", () => sendMentionOne(r, check, li, one));
+      li.append(check, who, time, one);
       ul.appendChild(li);
     });
   }
   if (mstep) mstep.hidden = !(st.done && st.readers.length);
+  updateMentionedCount();
+}
+async function sendMentionOne(r, check, li, btn) {
+  const chatMid = rcLast && rcLast.chatMid;
+  if (!isChatMid(chatMid)) return;
+  if (!confirm(`「${r.name}」にこの部屋でメンションを送ります。部屋にメッセージが残り、本人に通知が飛びます。よろしいですか？`)) return;
+  btn.disabled = true;
+  try {
+    await api("/api/mention-attack", {
+      chatMid,
+      text: $("rcMentionText").value.trim(),
+      targets: [{ pid: r.pid, name: r.name }],
+      signature: false,
+    });
+    rcMentioned.add(r.pid);
+    check.classList.add("on");
+    check.setAttribute("aria-pressed", "true");
+    li.classList.add("rc-sent");
+    updateMentionedCount();
+    showToast(`${r.name} にメンションを送りました`);
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
 }
 function setReadCheckRunning(running) {
   $("rcStopBtn").classList.toggle("hidden", !running);
@@ -2070,6 +2129,8 @@ $("rcMentionBtn").addEventListener("click", async () => {
       });
       if (i < batches.length - 1) await new Promise((r) => setTimeout(r, 4000));
     }
+    for (const r of readers) rcMentioned.add(r.pid);
+    if (rcLast) renderReadCheck(rcLast);
     setMsg($("rcMentionMsg"), `${readers.length} 人にメンションを送りました`, "ok");
   } catch (err) {
     setMsg($("rcMentionMsg"), err.message, "err");

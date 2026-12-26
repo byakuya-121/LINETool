@@ -521,11 +521,12 @@
           <ul id="rcReaders" class="rc-readers rc-list"></ul>
         </div>
         <div class="step" id="rcMentionStep" hidden>
-          <div class="step-head"><span class="step-no">4</span><div><h3>既読者にメンション</h3><p class="step-help">上の既読者だけに、この部屋でメンションを送ります（20人ずつ送信）。送信すると全員に通知が飛びます。</p></div></div>
+          <div class="step-head"><span class="step-no">4</span><div><h3>既読者にメンション</h3><p class="step-help">上の既読者だけに、この部屋でメンションを送ります（20人ずつ送信）。送信すると全員に通知が飛びます。各行の「メンション」で個別に送れ、送信済みの人には ✓ が付きます（✓はクリックで手動切替も可）。</p></div></div>
           <textarea id="rcMentionText" rows="2" maxlength="400" placeholder="メッセージ（空でもメンションだけ送れます）"></textarea>
           <div class="rc-foot">
             <button id="rcMentionBtn" class="btn send" type="button">既読者にメンション送信</button>
           </div>
+          <p id="rcMentionedInfo" class="msg sub"></p>
           <p id="rcMentionMsg" class="msg" role="status" aria-live="polite"></p>
         </div>
       </div>
