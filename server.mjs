@@ -597,6 +597,10 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (req.method === "GET" && url.pathname === "/api/ping") {
+      return sendJson(res, 200, { t: Date.now() });
+    }
+
     if (req.method === "GET" && url.pathname === "/api/status") {
       return sendJson(res, 200, { ...s.state, loggedIn: s.client !== null });
     }

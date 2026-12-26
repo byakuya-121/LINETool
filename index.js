@@ -2726,6 +2726,35 @@ async function openReportFromLink(mid) {
   }
 })();
 
+// ---------- ネットワーク Ping 表示 ----------
+(() => {
+  const badge = document.getElementById("pingBadge");
+  const val = document.getElementById("pingValue");
+  if (!badge || !val) return;
+  let timer = null;
+  async function measure() {
+    const t0 = performance.now();
+    try {
+      const res = await fetch("/api/ping", { cache: "no-store" });
+      if (!res.ok) throw new Error();
+      await res.text();
+      const ms = Math.round(performance.now() - t0);
+      val.textContent = ms + " ms";
+      badge.classList.remove("good", "ok", "bad");
+      badge.classList.add(ms < 150 ? "good" : ms < 400 ? "ok" : "bad");
+      badge.title = `サーバーへの応答速度（Ping）: ${ms} ms`;
+    } catch {
+      val.textContent = "接続なし";
+      badge.classList.remove("good", "ok");
+      badge.classList.add("bad");
+      badge.title = "サーバーに接続できません";
+    }
+  }
+  measure();
+  timer = setInterval(() => { if (!document.hidden) measure(); }, 5000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) measure(); });
+})();
+
 (()=>{
 if(window.__byakuyaAutoDevice)return;window.__byakuyaAutoDevice=true;
 const detect=()=>{

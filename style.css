@@ -99,6 +99,33 @@ body {
   border: 1px solid rgba(57, 255, 136, 0.55);
   box-shadow: 0 0 12px rgba(57, 255, 136, 0.45);
 }
+.ping-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: auto;
+  padding: 4px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.03);
+  white-space: nowrap;
+}
+.ping-badge .ping-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #888;
+  box-shadow: 0 0 6px currentColor;
+}
+.ping-badge.good { color: #39ff88; border-color: rgba(57, 255, 136, 0.4); }
+.ping-badge.good .ping-dot { background: #39ff88; color: #39ff88; }
+.ping-badge.ok { color: #ffcf6b; border-color: rgba(255, 207, 107, 0.4); }
+.ping-badge.ok .ping-dot { background: #ffcf6b; color: #ffcf6b; }
+.ping-badge.bad { color: #ff6b6b; border-color: rgba(255, 107, 107, 0.4); }
+.ping-badge.bad .ping-dot { background: #ff6b6b; color: #ff6b6b; }
 .top-right {
   display: flex;
   align-items: center;
