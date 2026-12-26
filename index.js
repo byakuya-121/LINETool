@@ -2658,6 +2658,24 @@ $("clearLogBtn").addEventListener("click", () => {
   logEmpty.classList.remove("hidden");
 });
 
+// ---------- 送信ログ ハッカー風表示トグル ----------
+const LOG_HACKER_KEY = "lt_log_hacker";
+const logCard = sendLog.closest(".card.log");
+function setLogHacker(on) {
+  if (logCard) logCard.classList.toggle("hacker", on);
+  const b = $("logHackerBtn");
+  if (b) {
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+    b.textContent = on ? "通常表示" : "CLI表示";
+  }
+  try { localStorage.setItem(LOG_HACKER_KEY, on ? "1" : "0"); } catch {}
+}
+$("logHackerBtn")?.addEventListener("click", () => {
+  setLogHacker(!(logCard && logCard.classList.contains("hacker")));
+});
+try { if (localStorage.getItem(LOG_HACKER_KEY) === "1") setLogHacker(true); } catch {}
+
 // ---------- ログアウト ----------
 logoutBtn.addEventListener("click", async () => {
   await pollAdminJob(); // 操作ログに未記録の分を残す

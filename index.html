@@ -690,7 +690,10 @@
       <div class="card log">
         <div class="side-head">
           <h2>送信ログ</h2>
-          <button id="clearLogBtn" class="btn ghost small" type="button">クリア</button>
+          <div class="log-tools">
+            <button id="logHackerBtn" class="btn ghost small" type="button" aria-pressed="false">CLI表示</button>
+            <button id="clearLogBtn" class="btn ghost small" type="button">クリア</button>
+          </div>
         </div>
         <ul id="sendLog" class="send-log"></ul>
         <p id="logEmpty" class="msg">まだ送信はありません</p>
