@@ -991,6 +991,8 @@ const burstCount = $("burstCount");
 const burstInterval = $("burstInterval");
 const stopBtn = $("stopBtn");
 const MIN_INTERVAL = 4;
+const NOTE_MIN_INTERVAL = 0.5;
+const NOTE_DEFAULT_INTERVAL = 4;
 const MAX_COUNT = 12;
 let stopRequested = false;
 
@@ -2487,7 +2489,9 @@ async function submitNote(e) {
   if (!Number.isFinite(count) || count < 1) count = 1;
   if (count > MAX_COUNT) count = MAX_COUNT;
   let interval = parseFloat($("noteInterval").value);
-  if (!Number.isFinite(interval) || interval < MIN_INTERVAL) interval = MIN_INTERVAL;
+  if (!Number.isFinite(interval)) interval = NOTE_DEFAULT_INTERVAL;
+  if (interval < NOTE_MIN_INTERVAL) interval = NOTE_MIN_INTERVAL;
+  interval = Math.round(interval * 10) / 10;
   $("noteCount").value = count;
   $("noteInterval").value = interval;
   const chatName = targetName.textContent;
