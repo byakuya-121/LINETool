@@ -430,6 +430,13 @@ function stopRecording(s, chatMid) {
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function resolveSquareMidOf(s, chatMid) {
+  // 参加中一覧から squareMid を引く（getSquareChat が NOT_FOUND を返す部屋でも取得できる）
+  try {
+    const chats = await s.client.fetchJoinedSquareChats();
+    const hit = chats.find((c) => c.raw?.squareChatMid === chatMid);
+    const mid = String(hit?.raw?.squareMid ?? "");
+    if (mid.startsWith("s")) return mid;
+  } catch {}
   const chat = await s.client.getSquareChat(chatMid);
   const squareMid = String(chat.raw?.squareMid ?? "");
   if (!squareMid.startsWith("s")) throw new Error("このチャットのノート情報を取得できませんでした");
@@ -1144,11 +1151,7 @@ const server = http.createServer(async (req, res) => {
         if (body.length > 500) return sendJson(res, 400, { error: "署名を付けると 500 文字を超えます" });
       }
       try {
-        const chat = await s.client.getSquareChat(chatMid);
-        const squareMid = String(chat.raw?.squareMid ?? "");
-        if (!squareMid.startsWith("s")) {
-          return sendJson(res, 400, { error: "このチャットはノートに対応していない可能性があります" });
-        }
+        const squareMid = await resolveSquareMidOf(s, chatMid);
         const result = await s.client.base.timeline.createPost({ homeId: squareMid, text: body });
         return sendJson(res, 200, { ok: true, postId: String(result?.postId ?? result?.post?.postId ?? "") });
       } catch (e) {
