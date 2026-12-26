@@ -2435,9 +2435,18 @@ function buildMentionChunks(pool, chunkSize) {
 
 const mentionTextEl = $("mentionText");
 const mentionCounterEl = $("mentionCounter");
+const URL_RE = /https?:\/\/|\bline\.me\/|\bwww\.\S+\.\S/i;
+function hasUrl(text) {
+  return URL_RE.test(String(text || ""));
+}
+function updateMentionUrlWarn() {
+  const warn = $("mentionUrlWarn");
+  if (warn && mentionTextEl) warn.classList.toggle("hidden", !hasUrl(mentionTextEl.value));
+}
 if (mentionTextEl && mentionCounterEl) {
   mentionTextEl.addEventListener("input", () => {
     mentionCounterEl.textContent = `${mentionTextEl.value.length} / 400`;
+    updateMentionUrlWarn();
   });
 }
 
@@ -2462,6 +2471,10 @@ $("mentionAttackForm").addEventListener("submit", async (e) => {
   const chatMid = requireMentionTarget();
   if (!chatMid) return;
   const text = mentionTextEl ? mentionTextEl.value.trim() : "";
+
+  if (hasUrl(text) && !confirm("本文に URL が含まれています。\nリンクを大量メンションで送ると、LINE のスパム判定でアカウントが制限される恐れがあります（リンクはノート投稿を推奨）。\n\nそれでも送信しますか？")) {
+    return;
+  }
 
   let pickCount = parseInt($("mentionPickCount").value, 10);
   if (!Number.isFinite(pickCount) || pickCount < 1) pickCount = 1;
@@ -2548,6 +2561,7 @@ $("mentionAttackForm").addEventListener("submit", async (e) => {
     showToast(doneMsg);
     if (mentionTextEl) mentionTextEl.value = "";
     if (mentionCounterEl) mentionCounterEl.textContent = "0 / 400";
+    updateMentionUrlWarn();
   }
 
   $("mentionAttackBtn").disabled = false;
