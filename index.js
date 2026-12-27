@@ -155,6 +155,7 @@ function showCard(card) {
     $("logoutBtn").classList.remove("hidden");
     loadMe();
     loadChats();
+    loadPass().catch(() => {});
   }
 }
 
@@ -1748,6 +1749,7 @@ function openPanel(name) {
   if (name === "notesearch") fillNoteRooms();
   if (name === "admintool") openAdminTool();
   if (name === "readcheck") openReadCheck();
+  if (name === "guard") openGuardPanel();
   if (name === "access") openAccessPanel();
   if (name === "report") openReportPanel();
   if (name === "schedule") {
@@ -1788,6 +1790,120 @@ document.querySelectorAll(".tile").forEach((tile) => {
   tile.addEventListener("click", () => openPanel(tile.dataset.panel));
 });
 dashBack.addEventListener("click", showDashboard);
+
+// ---------- OpenChat保護Bot（期間パス限定） ----------
+// ここの表示の切り替えは案内のためだけ。使えるかどうかはサーバーが毎回確認する。
+let gdTimer = 0;
+async function loadPass() {
+  const pass = await api("/api/pass");
+  $("gdTileLock").textContent = pass.active ? "期間パス利用中" : "🔒 期間パス限定";
+  $("gdLocked").hidden = pass.active;
+  $("gdMain").hidden = !pass.active;
+  if (pass.active) $("gdUntil").textContent = new Date(pass.until).toLocaleString("ja-JP", { dateStyle: "long", timeStyle: "short" });
+  return pass;
+}
+async function openGuardPanel() {
+  setMsg($("gdLockedMsg"), "");
+  try {
+    if (!(await loadPass()).active) return;
+  } catch (err) {
+    setMsg($("gdLockedMsg"), err.message, "err");
+    return;
+  }
+  loadGuardRooms();
+  pollGuard();
+}
+async function loadGuardRooms() {
+  const sel = $("gdRoom");
+  const keep = sel.value;
+  $("gdStart").disabled = true;
+  sel.replaceChildren(new Option("管理しているオープンチャットを確認中…", ""));
+  try {
+    const { chats: rooms } = await api("/api/admin/chats");
+    sel.replaceChildren(...(rooms.length
+      ? rooms.map((c) => new Option(c.name, c.mid))
+      : [new Option("管理者・副管理者のオープンチャットはありません", "")]));
+    if (rooms.some((c) => c.mid === keep)) sel.value = keep;
+    $("gdStart").disabled = !rooms.length;
+  } catch (err) {
+    sel.replaceChildren(new Option("読み込めませんでした", ""));
+    setMsg($("gdMsg"), err.message, "err");
+  }
+}
+function gdEl(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text != null) el.textContent = text;
+  return el;
+}
+function renderGuard(rooms) {
+  $("gdEmpty").hidden = rooms.length > 0;
+  const opened = new Set([...document.querySelectorAll("#gdRooms details[open]")].map((d) => d.dataset.mid));
+  $("gdRooms").replaceChildren(...rooms.map((g) => {
+    const on = g.status === "running";
+    const box = gdEl("div", `gd-room${on ? " on" : ""}`);
+    const head = gdEl("div", "gd-room-head");
+    head.append(gdEl("b", "", g.name), gdEl("span", "gd-state", on ? "保護中" : "停止"));
+    if (on) {
+      const btn = gdEl("button", "btn ghost small", "オフにする");
+      btn.type = "button";
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try { await api("/api/guard/stop", { chatMid: g.chatMid }); } catch (err) { showToast(err.message, true); }
+        pollGuard();
+      });
+      head.append(btn);
+    }
+    box.append(head);
+    if (!on && g.stopReason) box.append(gdEl("p", "gd-reason", g.stopReason));
+    box.append(gdEl("p", "gd-note", `${fmtClock(g.startedAt)} から　確認 ${g.checked} 件 ／ 削除 ${g.deleted} 件${g.failed ? ` ／ 削除できず ${g.failed} 件` : ""}`));
+    if (g.log.length) {
+      const det = gdEl("details");
+      det.dataset.mid = g.chatMid;
+      det.open = opened.has(g.chatMid);
+      det.append(gdEl("summary", "", "消した発言の記録"));
+      const ul = gdEl("ul", "gd-log");
+      ul.append(...g.log.map((e) => {
+        const li = gdEl("li");
+        li.append(gdEl("span", "gd-time", fmtClock(e.at)), gdEl("b", "", e.name), gdEl("span", "", `${e.reason}・削除 ${e.deleted} 件${e.failed ? `・失敗 ${e.failed} 件` : ""}`));
+        if (e.text) li.append(gdEl("span", "gd-text", `「${e.text}」`));
+        return li;
+      }));
+      det.append(ul);
+      box.append(det);
+    }
+    return box;
+  }));
+}
+async function pollGuard() {
+  clearTimeout(gdTimer);
+  if (!document.querySelector('.panel[data-panel="guard"]').classList.contains("on")) return;
+  try {
+    const { rooms } = await api("/api/guard");
+    renderGuard(rooms);
+    if (rooms.some((g) => g.status === "running")) gdTimer = setTimeout(pollGuard, 3000);
+  } catch (err) {
+    setMsg($("gdMsg"), err.message, "err");
+    loadPass().catch(() => {}); // 期限が切れていたら、案内の画面に切り替わる
+  }
+}
+$("gdStart").addEventListener("click", async () => {
+  const btn = $("gdStart");
+  const rules = {};
+  document.querySelectorAll("#gdMain [data-rule]").forEach((c) => { rules[c.dataset.rule] = c.checked; });
+  btn.disabled = true;
+  setMsg($("gdMsg"), "権限を確認しています…");
+  try {
+    await api("/api/guard/start", { chatMid: $("gdRoom").value, rules });
+    setMsg($("gdMsg"), "保護をオンにしました", "ok");
+    pollGuard();
+  } catch (err) {
+    setMsg($("gdMsg"), err.message, "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+$("gdShop").addEventListener("click", openShop);
 
 // ---------- 通報（LINE への実通報）----------
 const REPORT_LABELS = { 1: "スパム / 宣伝目的", 2: "性的いやがらせ / 出会い目的", 3: "迷惑行為", 6: "なりすまし", 7: "詐欺", 4: "その他" };

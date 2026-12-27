@@ -2387,3 +2387,28 @@ html.auth-pending .mobile-nav{display:none!important;}
 
 /* 背景の電子回路（PC の左右の余白だけ） */
 .circuit-bg { position: absolute; pointer-events: none; }
+
+/* OpenChat保護Bot */
+.tile-lock { align-self: flex-start; margin-top: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(var(--neon2-rgb), 0.5); color: var(--neon-2); font-size: 11px; font-weight: 700; }
+#gdLocked[hidden], #gdMain[hidden] { display: none; }
+.gd-lead { margin: 0 0 14px; line-height: 1.7; }
+.gd-list { margin: 0 0 18px; padding-left: 1.3em; line-height: 1.9; }
+.gd-note { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.gd-select { width: 100%; padding: 10px 12px; border: 1px solid rgba(var(--neon-rgb), 0.3); border-radius: 10px; background: var(--sheet, #0b1016); color: inherit; font: inherit; }
+.gd-rules { display: grid; gap: 10px; margin: 4px 0 16px; }
+.gd-rooms { display: grid; gap: 12px; }
+.gd-room { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.gd-room.on { border-color: rgba(var(--neon-rgb), 0.6); }
+.gd-room-head { display: flex; align-items: center; gap: 10px; }
+.gd-room-head b { min-width: 0; overflow-wrap: anywhere; }
+.gd-room-head .btn { margin-left: auto; flex: 0 0 auto; }
+.gd-state { flex: 0 0 auto; font-size: 12px; font-weight: 700; color: var(--muted); }
+.gd-room.on .gd-state { color: var(--neon); }
+.gd-reason { margin: 8px 0 0; color: var(--warn, #ffcf6b); font-size: 13px; }
+.gd-room details { margin-top: 10px; }
+.gd-room summary { cursor: pointer; font-size: 13px; }
+.gd-log { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; max-height: 300px; overflow-y: auto; }
+.gd-log li { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 8px 10px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+.gd-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.gd-text { flex-basis: 100%; color: var(--muted); }
+.gd-rules .check input { flex: 0 0 auto; }

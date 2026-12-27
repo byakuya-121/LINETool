@@ -393,6 +393,12 @@
             <span class="tile-name">管理者ツール</span>
             <span class="tile-sub">管理・副管理OCの専用管理</span>
           </button>
+          <button class="tile tile-pass" type="button" data-panel="guard">
+            <span class="tile-ico">🛡️</span>
+            <span class="tile-name">OpenChat保護Bot</span>
+            <span class="tile-sub">荒らしの発言を自動で削除</span>
+            <span class="tile-lock" id="gdTileLock">🔒 期間パス限定</span>
+          </button>
           <button class="tile" type="button" data-panel="overview">
             <span class="tile-ico">🗂️</span>
             <span class="tile-name">全OC横断ビュー</span>
@@ -572,6 +578,46 @@
       </section>
 
       <!-- 送信パネル -->
+      <!-- OpenChat保護Bot（期間パス限定） -->
+      <section class="panel" data-panel="guard">
+      <div class="card" id="gdLocked">
+        <h2>🔒 OpenChat保護Bot</h2>
+        <p class="gd-lead">荒らしの発言を見つけて、自動で削除します。<strong>期間パスを持っている人だけ</strong>が使えます。</p>
+        <ul class="gd-list">
+          <li>短い時間の連投、同じ文の繰り返しを削除</li>
+          <li>入ったばかりの人のリンクを削除</li>
+          <li>いつ、だれの、何を、なぜ消したかを記録</li>
+        </ul>
+        <button id="gdShop" class="btn send" type="button">料金を見る</button>
+        <p id="gdLockedMsg" class="msg" role="status" aria-live="polite"></p>
+      </div>
+      <div class="card" id="gdMain" hidden>
+        <h2>🛡️ OpenChat保護Bot</h2>
+        <p class="gd-lead">期間パス：<b id="gdUntil"></b> まで</p>
+        <div class="step">
+          <div class="step-head"><span class="step-no">1</span><div><h3>守る部屋</h3><p class="step-help">あなたが管理者・副管理者のオープンチャットだけ選べます。</p></div></div>
+          <select id="gdRoom" class="gd-select" aria-label="守る部屋"></select>
+        </div>
+        <div class="step">
+          <div class="step-head"><span class="step-no">2</span><div><h3>消す対象</h3><p class="step-help">管理者・副管理者の発言は消しません。強制退会もしません。</p></div></div>
+          <div class="gd-rules">
+            <label class="check"><input type="checkbox" data-rule="flood" checked><span>連投（10秒に7件以上）</span></label>
+            <label class="check"><input type="checkbox" data-rule="repeat" checked><span>同じ文の繰り返し（2分に3回以上、または3人以上が同じ長文）</span></label>
+            <label class="check"><input type="checkbox" data-rule="newLink" checked><span>参加して24時間以内の人のリンク</span></label>
+            <label class="check"><input type="checkbox" data-rule="allLinks"><span>メンバー全員のリンク</span></label>
+          </div>
+          <button id="gdStart" class="btn send" type="button">保護をオンにする</button>
+          <p id="gdMsg" class="msg" role="status" aria-live="polite"></p>
+          <p class="gd-note">ログイン中のあなたのアカウントで削除します。削除した発言は元に戻せません。ログアウトしたとき、サーバーが更新されたとき、12時間ほどこのツールを開かなかったときは止まります。</p>
+        </div>
+        <div class="step">
+          <div class="step-head"><span class="step-no">3</span><div><h3>保護の状況</h3></div></div>
+          <p id="gdEmpty" class="gd-note">まだ保護している部屋はありません。</p>
+          <div id="gdRooms" class="gd-rooms"></div>
+        </div>
+      </div>
+      </section>
+
       <section class="panel" data-panel="readcheck">
       <div class="card">
         <div class="step">
@@ -1178,6 +1224,7 @@
     <div class="nav-section">
       <p class="nav-label">機能へ移動</p>
       <button class="nav-item" type="button" data-go="admintool">管理者ツール</button>
+      <button class="nav-item" type="button" data-go="guard">OpenChat保護Bot</button>
       <button class="nav-item" type="button" data-go="send">送信</button>
       <button class="nav-item" type="button" data-go="mentionattack">Random Mention Attack</button>
       <button class="nav-item" type="button" data-go="note">ノート</button>

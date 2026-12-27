@@ -6,6 +6,7 @@ import { readFile, appendFile, mkdir, rm } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loginWithPassword, loginWithAuthToken, loginWithQR } from "@evex-dev/linejs";
+import { startGuard, GUARD_RULES } from "./guard.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || (process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
@@ -45,6 +46,7 @@ function newSession(id) {
     job: null, // 管理者ツールのバックグラウンド処理（強制退会・ノート削除）
     adminConfirm: null, // 実行前の確認（1 回限り・期限つき）
     mutes: new Map(), // オールミュート中の部屋: chatMid → { ac, deleted, myPid, myMid }
+    guards: new Map(), // OpenChat保護Bot: chatMid → guard
     readcheck: null, // OC既読チェックの進行状況
     linkHandle: null, // 発行済みアクセスリンクのハンドル
     deviceHandle: null, // 端末内自動ログインのハンドル
@@ -158,6 +160,8 @@ function destroySession(s) {
   for (const r of s.recorders.values()) r.ac.abort();
   for (const mt of s.mutes.values()) mt.ac.abort();
   s.mutes.clear();
+  for (const g of s.guards.values()) g.stop();
+  s.guards.clear();
   if (s.readcheck && !s.readcheck.done) s.readcheck.ac.abort();
   for (const item of s.scheduled.values()) if (item.timer) clearTimeout(item.timer);
   s.scheduled.clear();
@@ -173,6 +177,46 @@ setInterval(() => {
     if (now - s.lastSeen > (isAnon(s) ? SESSION_ANON_IDLE_MS : SESSION_IDLE_MS)) destroySession(s);
   }
 }, 10 * 60 * 1000).unref();
+
+// ---------- 期間パス ----------
+// 環境変数 PASS_MIDS に「LINEのユーザーID=最終日」を並べる（カンマか改行区切り。最終日は日本時間の終わりまで有効）。
+// 例: PASS_MIDS="u0123...=2027-01-31,u4567...=2027-02-03"
+// ID は LINE から受け取ったものと照合するので、画面側からは書き換えられない。
+const PASSES = new Map();
+for (const part of (process.env.PASS_MIDS || "").split(/[\s,]+/).filter(Boolean)) {
+  const m = /^(u[0-9a-z]+)=(\d{4}-\d{2}-\d{2})$/.exec(part);
+  const until = m ? Date.parse(`${m[2]}T23:59:59.999+09:00`) : NaN;
+  if (Number.isNaN(until)) console.warn("PASS_MIDS に読めない項目があります（u...=2027-01-31 の形で書いてください）");
+  else PASSES.set(m[1], until);
+}
+
+async function myUserMid(s) {
+  const base = s.client.base;
+  return String((base.profile ?? (await base.talk.getProfile()))?.mid ?? "");
+}
+async function passUntilOf(s) {
+  return PASSES.get(await myUserMid(s)) ?? 0;
+}
+async function requirePass(s) {
+  if (!s.client) throw httpError(401, "先にログインしてください");
+  const until = await passUntilOf(s);
+  if (until <= Date.now()) throw httpError(403, "この機能は期間パスを持っている人だけが使えます");
+  return until;
+}
+
+// ---------- OpenChat保護Bot（期間パス限定） ----------
+const GUARD_MAX_ROOMS = 5;
+const runningGuards = (s) => [...s.guards.values()].filter((g) => g.status === "running").length;
+
+// 同じアカウントが別のブラウザで同じ部屋を保護していたら、そちらを止めて引き継ぐ
+async function stopGuardElsewhere(s, chatMid) {
+  const mid = await myUserMid(s);
+  for (const other of sessions.values()) {
+    if (other !== s && other.client && other.guards.has(chatMid) && (await myUserMid(other)) === mid) {
+      other.guards.get(chatMid).stop("別の端末でオンにされたため、こちらは止まりました");
+    }
+  }
+}
 
 // ---------- 管理者ツール（管理・副管理OCのみ） ----------
 // 流れ: prepare（対象を確定し、確認トークンを発行）→ 画面で確認ボタン → execute（トークンで実行）
@@ -1530,6 +1574,57 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/readcheck/stop") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       if (s.readcheck && !s.readcheck.done) s.readcheck.ac.abort();
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/pass") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const until = await passUntilOf(s);
+      return sendJson(res, 200, { active: until > Date.now(), until });
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/guard") {
+      await requirePass(s);
+      const rooms = [...s.guards.values()].map(({ stop, ...g }) => g);
+      return sendJson(res, 200, { rooms });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/guard/start") {
+      await requirePass(s);
+      const body = await readJson(req);
+      const chatMid = body?.chatMid;
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      const rules = {};
+      for (const [k, def] of Object.entries(GUARD_RULES)) rules[k] = typeof body?.rules?.[k] === "boolean" ? body.rules[k] : def;
+      if (!Object.values(rules).some(Boolean)) return sendJson(res, 400, { error: "消す対象を1つ以上選んでください" });
+      const ctx = await requireAdmin(s, chatMid);
+      const until = await requirePass(s); // 上の確認を待つ間にログアウトや期限切れになった場合
+      await stopGuardElsewhere(s, chatMid);
+      if (s.guards.get(chatMid)?.status === "running") return sendJson(res, 409, { error: "この部屋はすでに保護中です" });
+      if (runningGuards(s) >= GUARD_MAX_ROOMS) return sendJson(res, 409, { error: `同時に保護できるのは${GUARD_MAX_ROOMS}部屋までです` });
+      const client = s.client;
+      s.guards.set(chatMid, startGuard({
+        client,
+        chat: ctx.chat,
+        chatMid,
+        name: ctx.chat.raw?.name || "(名前なし)",
+        myPid: ctx.myPid,
+        rules,
+        passUntil: () => until,
+        getMember: async (pid) => {
+          const { squareMember } = await client.base.square.getSquareMember({ squareMemberMid: pid });
+          if (squareMember?.role == null) throw new Error("役職を確認できませんでした"); // 不明な人の発言は消さない
+          return toMember(squareMember);
+        },
+      }));
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // 止めるだけなら、パスが切れていてもできる
+    if (req.method === "POST" && url.pathname === "/api/guard/stop") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const { chatMid } = await readJson(req);
+      s.guards.get(chatMid)?.stop("手動でオフにしました");
       return sendJson(res, 200, { ok: true });
     }
 
