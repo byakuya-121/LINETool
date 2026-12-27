@@ -17,7 +17,7 @@ const MEMBER_CACHE_MS = 10 * 60 * 1000;
 const DELETE_GAP_MS = 250;
 const MAX_FAILS = 5;
 const LOG_MAX = 50;
-const PING_COMMAND = "$起動"; // 動いているかの確認。自分と管理者・副管理者が送ったときだけリプライする
+const PING_COMMAND = "$起動"; // 動いているかの確認。Root だけが使える
 const PING_GAP_MS = 30 * 1000;
 
 const URL_RE = /https?:\/\/\S+|(?<![\w@.])(?:[a-z0-9-]+\.)+(?:com|net|org|jp|io|me|xyz|top|info|biz|cc|gg|ly|link|click|site|shop|online)(?![\w-])(?:\/\S*)?/i;
@@ -90,6 +90,8 @@ export function startGuard({ client, chat, chatMid, name, myPid, rules, carry, p
   let fails = 0;
   let lastPing = 0;
   const launchedAt = Date.now();
+  // コマンドを使える人。Bot 本人（保護に使っているアカウント）を Root とし、管理者・副管理者を含むほかの人は一般として扱う
+  const commandRole = (pid) => (pid === myPid ? "root" : "general");
 
   const guard = { chatMid, name, rules, startedAt: carry?.startedAt ?? Date.now(), status: "running", stopReason: "", checked: carry?.checked ?? 0, deleted: carry?.deleted ?? 0, failed: carry?.failed ?? 0, pingError: "", log: carry?.log ?? [], stop };
 
@@ -153,10 +155,8 @@ export function startGuard({ client, chat, chatMid, name, myPid, rules, carry, p
     working = false;
   }
 
-  async function replyPing(messageId, from) {
+  async function replyPing(messageId) {
     if (Date.now() - lastPing < PING_GAP_MS) return;
-    if (from !== myPid && ![1, 2].includes((await member(from)).role)) return;
-    if (guard.status !== "running" || Date.now() - lastPing < PING_GAP_MS) return; // 役職の確認を待つ間に変わった場合
     lastPing = Date.now();
     try {
       await client.base.square.sendMessage({ squareChatMid: chatMid, relatedMessageId: messageId, text: pingText(chatMid, launchedAt) });
@@ -172,7 +172,7 @@ export function startGuard({ client, chat, chatMid, name, myPid, rules, carry, p
     if (guard.status !== "running" || !m?.id || !from || !passOk()) return;
     const text = typeof m.text === "string" ? m.text : "";
     const threadMid = msg.raw?.threadInfo?.threadMid ?? m.threadMid;
-    if (!threadMid && text.normalize("NFKC").trim() === PING_COMMAND) replyPing(String(m.id), from).catch(() => {});
+    if (commandRole(from) === "root" && !threadMid && text.normalize("NFKC").trim() === PING_COMMAND) replyPing(String(m.id));
     if (from === myPid) return;
     guard.checked++;
     const hit = judge({ id: String(m.id), from, text, threadMid, at: Date.now() });
