@@ -6,7 +6,8 @@ import { readFile, appendFile, mkdir, rm } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loginWithPassword, loginWithAuthToken, loginWithQR } from "@evex-dev/linejs";
-import { startGuard, GUARD_RULES } from "./guard.mjs";
+import { GUARD_RULES } from "./guard.mjs";
+import { createGuardHost } from "./guardhost.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || (process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
@@ -46,7 +47,7 @@ function newSession(id) {
     job: null, // 管理者ツールのバックグラウンド処理（強制退会・ノート削除）
     adminConfirm: null, // 実行前の確認（1 回限り・期限つき）
     mutes: new Map(), // オールミュート中の部屋: chatMid → { ac, deleted, myPid, myMid }
-    guards: new Map(), // OpenChat保護Bot: chatMid → guard
+    guardMid: "", // OpenChat保護Bot はアカウントごとに動くので、だれのセッションかだけ覚える
     readcheck: null, // OC既読チェックの進行状況
     linkHandle: null, // 発行済みアクセスリンクのハンドル
     deviceHandle: null, // 端末内自動ログインのハンドル
@@ -160,14 +161,13 @@ function destroySession(s) {
   for (const r of s.recorders.values()) r.ac.abort();
   for (const mt of s.mutes.values()) mt.ac.abort();
   s.mutes.clear();
-  for (const g of s.guards.values()) g.stop();
-  s.guards.clear();
   if (s.readcheck && !s.readcheck.done) s.readcheck.ac.abort();
   for (const item of s.scheduled.values()) if (item.timer) clearTimeout(item.timer);
   s.scheduled.clear();
   s.recorders.clear();
   s.client = null;
   sessions.delete(s.id);
+  if (s.guardMid) guardHost.onIdle(s.guardMid);
   rm(recordDirFor(s), { recursive: true, force: true }).catch(() => {});
 }
 
@@ -200,31 +200,49 @@ async function myUserMid(s) {
   return String((base.profile ?? (await base.talk.getProfile()))?.mid ?? "");
 }
 // kind: root=開発者 / day・week・month・pass=期間パス / local=無課金
-async function passOf(s) {
-  const mid = await myUserMid(s);
+function passOfMid(mid) {
   if (ROOTS.has(mid)) return { kind: "root", until: Infinity };
   const pass = PASS_OPEN ? PASSES.get(mid) : null;
   return pass && pass.until > Date.now() ? pass : { kind: "local", until: 0 };
 }
 async function requirePass(s) {
-  if (!s.client) throw httpError(401, "先にログインしてください");
-  const { until } = await passOf(s);
-  if (until <= Date.now()) throw httpError(403, PASS_OPEN ? "この機能は期間パスを持っている人だけが使えます" : "この機能は準備中です。いまは開発者だけが使えます");
-  return until;
+  const mid = await guardMidOf(s);
+  if (passOfMid(mid).until <= Date.now()) throw httpError(403, PASS_OPEN ? "この機能は期間パスを持っている人だけが使えます" : "この機能は準備中です。いまは開発者だけが使えます");
+  return mid;
 }
 
 // ---------- OpenChat保護Bot（期間パス限定） ----------
-const GUARD_MAX_ROOMS = 5;
-const runningGuards = (s) => [...s.guards.values()].filter((g) => g.status === "running").length;
-
-// 同じアカウントが別のブラウザで同じ部屋を保護していたら、そちらを止めて引き継ぐ
-async function stopGuardElsewhere(s, chatMid) {
-  const mid = await myUserMid(s);
-  for (const other of sessions.values()) {
-    if (other !== s && other.client && other.guards.has(chatMid) && (await myUserMid(other)) === mid) {
-      other.guards.get(chatMid).stop("別の端末でオンにされたため、こちらは止まりました");
-    }
+// サーバーの再起動後も続けるには、環境変数 GUARD_DIR（消えない保存先。Render なら Disk の Mount Path）と
+// GUARD_KEY（32文字以上のランダムな文字列。保存するログイン情報の暗号化に使う）の両方が要る。
+const guardHost = await createGuardHost({
+  dir: process.env.GUARD_DIR,
+  secret: process.env.GUARD_KEY,
+  passOf: passOfMid,
+  openRoom: (client, chatMid) => requireAdmin({ client }, chatMid),
+  async getMember(client, pid) {
+    const { squareMember } = await client.base.square.getSquareMember({ squareMemberMid: pid });
+    if (squareMember?.role == null) throw new Error("役職を確認できませんでした"); // 不明な人の発言は消さない
+    return toMember(squareMember);
+  },
+  login: (cred) => loginWithAuthToken(cred, { device: "IOSIPAD" }),
+  findClient: (mid) => [...sessions.values()].filter((s) => s.client && s.guardMid === mid).sort((x, y) => y.lastSeen - x.lastSeen)[0]?.client ?? null,
+});
+async function guardMidOf(s) {
+  if (!s.client) throw httpError(401, "先にログインしてください");
+  if (!s.guardMid) {
+    const mid = await myUserMid(s);
+    if (!s.client) throw httpError(401, "先にログインしてください"); // 待っている間にログアウトした
+    if (!mid) throw httpError(502, "LINE のプロフィールを確認できませんでした");
+    s.guardMid = mid;
+    guardHost.onLogin(mid);
   }
+  return s.guardMid;
+}
+function readRules(rules) {
+  const out = {};
+  for (const [k, def] of Object.entries(GUARD_RULES)) out[k] = typeof rules?.[k] === "boolean" ? rules[k] : def;
+  if (!Object.values(out).some(Boolean)) throw httpError(400, "消す対象を1つ以上選んでください");
+  return out;
 }
 
 // ---------- 管理者ツール（管理・副管理OCのみ） ----------
@@ -1589,55 +1607,38 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/api/pass") {
-      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
-      const { kind, until } = await passOf(s);
+      const { kind, until } = passOfMid(await guardMidOf(s));
       const root = kind === "root";
-      return sendJson(res, 200, { active: kind !== "local", kind, root, open: PASS_OPEN, until: root ? null : until });
+      const on = guardHost.view(s.guardMid).rooms.filter((r) => r.status !== "stopped").length;
+      return sendJson(res, 200, { active: kind !== "local", kind, root, open: PASS_OPEN, until: root ? null : until, guarding: on });
     }
 
     if (req.method === "GET" && url.pathname === "/api/guard") {
-      await requirePass(s);
-      const rooms = [...s.guards.values()].map(({ stop, ...g }) => g);
-      return sendJson(res, 200, { rooms });
+      return sendJson(res, 200, guardHost.view(await requirePass(s)));
     }
 
-    if (req.method === "POST" && url.pathname === "/api/guard/start") {
-      await requirePass(s);
-      const body = await readJson(req);
-      const chatMid = body?.chatMid;
+    if (req.method === "POST" && (url.pathname === "/api/guard/start" || url.pathname === "/api/guard/rules")) {
+      const mid = await requirePass(s);
+      const { chatMid, rules } = await readJson(req);
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
-      const rules = {};
-      for (const [k, def] of Object.entries(GUARD_RULES)) rules[k] = typeof body?.rules?.[k] === "boolean" ? body.rules[k] : def;
-      if (!Object.values(rules).some(Boolean)) return sendJson(res, 400, { error: "消す対象を1つ以上選んでください" });
-      const ctx = await requireAdmin(s, chatMid);
-      const until = await requirePass(s); // 上の確認を待つ間にログアウトや期限切れになった場合
-      await stopGuardElsewhere(s, chatMid);
-      if (s.guards.get(chatMid)?.status === "running") return sendJson(res, 409, { error: "この部屋はすでに保護中です" });
-      if (runningGuards(s) >= GUARD_MAX_ROOMS) return sendJson(res, 409, { error: `同時に保護できるのは${GUARD_MAX_ROOMS}部屋までです` });
-      const client = s.client;
-      s.guards.set(chatMid, startGuard({
-        client,
-        chat: ctx.chat,
-        chatMid,
-        name: ctx.chat.raw?.name || "(名前なし)",
-        myPid: ctx.myPid,
-        rules,
-        passUntil: () => until,
-        getMember: async (pid) => {
-          const { squareMember } = await client.base.square.getSquareMember({ squareMemberMid: pid });
-          if (squareMember?.role == null) throw new Error("役職を確認できませんでした"); // 不明な人の発言は消さない
-          return toMember(squareMember);
-        },
-      }));
-      return sendJson(res, 200, { ok: true });
+      if (url.pathname === "/api/guard/start") await guardHost.start(s.client, mid, chatMid, readRules(rules));
+      else await guardHost.setRules(mid, chatMid, readRules(rules));
+      return sendJson(res, 200, guardHost.view(mid));
     }
 
-    // 止めるだけなら、パスが切れていてもできる
+    // 止めるだけ・保存をやめるだけなら、パスが切れていてもできる
     if (req.method === "POST" && url.pathname === "/api/guard/stop") {
-      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const mid = await guardMidOf(s);
       const { chatMid } = await readJson(req);
-      s.guards.get(chatMid)?.stop("手動でオフにしました");
-      return sendJson(res, 200, { ok: true });
+      await guardHost.stop(mid, chatMid);
+      return sendJson(res, 200, guardHost.view(mid));
+    }
+    if (req.method === "POST" && url.pathname === "/api/guard/resume") {
+      const mid = await guardMidOf(s);
+      const on = (await readJson(req)).on === true;
+      if (on) await requirePass(s);
+      await guardHost.setResume(mid, on);
+      return sendJson(res, 200, guardHost.view(mid));
     }
 
     if (req.method === "GET" && url.pathname === "/api/admin/mutes") {
@@ -1768,6 +1769,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/logout") {
       if (s.linkHandle) accessHandles.delete(s.linkHandle);
       if (s.deviceHandle) accessHandles.delete(s.deviceHandle);
+      if (s.guardMid) await guardHost.forget(s.guardMid);
       destroySession(s);
       res.setHeader("set-cookie", `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${COOKIE_SECURE}`);
       return sendJson(res, 200, { status: "idle" });
@@ -1789,5 +1791,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
+  guardHost.restore().catch((e) => console.warn(`保護を再開できませんでした: ${e.message}`));
   console.log(`起動しました: http://${HOST}:${PORT}  （ALLOWED_HOSTS: ${[...ALLOWED_HOSTS].join(", ")}）`);
 });

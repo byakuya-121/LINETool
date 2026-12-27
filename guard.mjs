@@ -72,8 +72,9 @@ export function createJudge(rules) {
   };
 }
 
+// carry は再開前の記録（件数などを引き継ぐ）。onStop(guard, retry) の retry は、つなぎ直せば続けられる止まり方かどうか。
 // 1部屋の保護を始める。getMember(pid) は { name, role, joinedAt } を返す（role: 1=管理者 2=副管理者 10=メンバー）。
-export function startGuard({ client, chat, chatMid, name, myPid, rules, passUntil, getMember }) {
+export function startGuard({ client, chat, chatMid, name, myPid, rules, carry, passUntil, getMember, onStop }) {
   const ac = new AbortController();
   const judge = createJudge(rules);
   const members = new Map();
@@ -83,15 +84,16 @@ export function startGuard({ client, chat, chatMid, name, myPid, rules, passUnti
   let working = false;
   let fails = 0;
 
-  const guard = { chatMid, name, rules, startedAt: Date.now(), status: "running", stopReason: "", checked: 0, deleted: 0, failed: 0, log: [], stop };
+  const guard = { chatMid, name, rules, startedAt: carry?.startedAt ?? Date.now(), status: "running", stopReason: "", checked: carry?.checked ?? 0, deleted: carry?.deleted ?? 0, failed: carry?.failed ?? 0, log: carry?.log ?? [], stop };
 
-  function stop(reason = "") {
+  function stop(reason = "", retry = false) {
     if (guard.status !== "running") return;
     guard.status = "stopped";
     guard.stopReason = reason;
     queue.length = 0;
     clearInterval(timer);
     ac.abort();
+    onStop?.(guard, retry);
   }
   const passOk = () => {
     if (passUntil() > Date.now()) return true;
@@ -176,9 +178,9 @@ export function startGuard({ client, chat, chatMid, name, myPid, rules, passUnti
       const now = Date.now();
       errors.push(now);
       while (now - errors[0] > 60 * 1000) errors.shift();
-      if (errors.length >= 15) stop("LINE との接続が切れました。もう一度オンにしてください");
+      if (errors.length >= 15) stop("LINE との接続が切れました", true);
     },
-  }).then(() => stop("LINE との接続が終了しました"), () => stop("部屋の発言を受け取れませんでした。もう一度オンにしてください"));
+  }).then(() => stop("LINE との接続が終了しました", true), () => stop("部屋の発言を受け取れませんでした", true));
 
   return guard;
 }

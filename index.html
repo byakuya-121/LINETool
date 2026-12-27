@@ -220,6 +220,7 @@
       <h4 class="terms-sec">5. データの取り扱い</h4>
       <ul>
         <li>ログイン情報（認証トークン等）は<strong>サーバー側でのみ</strong>扱い、ブラウザには保存・表示しません。</li>
+        <li>ログイン情報は、通常はサーバーのメモリ上だけに置きます。ただし、保護Bot の<strong>「止まっても自動で再開」をオンにして部屋を保護している間だけ</strong>、暗号化してサーバーに保存します。すべての部屋をオフにするか、「自動で再開」をオフにするか、ログアウトすると消えます。</li>
         <li>セッションはブラウザごとの Cookie で管理し、一定時間が過ぎると無効になります。</li>
         <li>「アクセスリンク」「自動ログイン」を使う場合、発行したリンクの管理は利用者ご自身の責任で行ってください。</li>
       </ul>
@@ -613,29 +614,44 @@
         <p id="gdLockedMsg" class="msg" role="status" aria-live="polite"></p>
       </div>
       <div class="card" id="gdMain" hidden>
-        <h2>🛡️ OpenChat保護Bot</h2>
-        <p class="gd-lead" id="gdUntil"></p>
-        <div class="step">
-          <div class="step-head"><span class="step-no">1</span><div><h3>守る部屋</h3><p class="step-help">あなたが管理者・副管理者のオープンチャットだけ選べます。</p></div></div>
-          <select id="gdRoom" class="gd-select" aria-label="守る部屋"></select>
-        </div>
-        <div class="step">
-          <div class="step-head"><span class="step-no">2</span><div><h3>消す対象</h3><p class="step-help">管理者・副管理者の発言は消しません。強制退会もしません。</p></div></div>
-          <div class="gd-rules">
-            <label class="check"><input type="checkbox" data-rule="flood" checked><span>連投（10秒に7件以上）</span></label>
-            <label class="check"><input type="checkbox" data-rule="repeat" checked><span>同じ文の繰り返し（2分に3回以上、または3人以上が同じ長文）</span></label>
-            <label class="check"><input type="checkbox" data-rule="newLink" checked><span>参加して24時間以内の人のリンク</span></label>
-            <label class="check"><input type="checkbox" data-rule="allLinks"><span>メンバー全員のリンク</span></label>
+        <div class="gd-hero" id="gdHero">
+          <span class="gd-shield" aria-hidden="true">🛡️</span>
+          <div class="gd-hero-text">
+            <h2 id="gdHeadline">OpenChat保護Bot</h2>
+            <p id="gdUntil"></p>
           </div>
-          <button id="gdStart" class="btn send" type="button">保護をオンにする</button>
-          <p id="gdMsg" class="msg" role="status" aria-live="polite"></p>
-          <p class="gd-note">ログイン中のあなたのアカウントで削除します。削除した発言は元に戻せません。ログアウトしたとき、サーバーが更新されたとき、12時間ほどこのツールを開かなかったときは止まります。</p>
+          <p class="gd-total"><b id="gdTotal">0</b><span>件を削除</span></p>
         </div>
-        <div class="step">
-          <div class="step-head"><span class="step-no">3</span><div><h3>保護の状況</h3></div></div>
-          <p id="gdEmpty" class="gd-note">まだ保護している部屋はありません。</p>
-          <div id="gdRooms" class="gd-rooms"></div>
+
+        <label class="gd-auto" id="gdAuto">
+          <span class="gd-auto-text"><b>止まっても自動で再開</b><small id="gdAutoHelp"></small></span>
+          <input id="gdResume" class="gd-switch" type="checkbox" role="switch">
+        </label>
+
+        <div class="gd-bar">
+          <h3>守る部屋</h3>
+          <button id="gdReload" class="btn ghost small" type="button">更新</button>
         </div>
+        <p class="gd-note">スイッチを押すだけで、保護を始めたり止めたりできます。</p>
+        <input id="gdSearch" type="search" placeholder="部屋の名前で絞り込み" aria-label="部屋の名前で絞り込み" autocomplete="off" hidden>
+        <p id="gdMsg" class="msg" role="status" aria-live="polite"></p>
+        <div id="gdRooms" class="gd-rooms"></div>
+
+        <details class="gd-help">
+          <summary>消す対象と注意</summary>
+          <dl>
+            <dt>連投</dt><dd>10秒に7件以上の投稿</dd>
+            <dt>同じ文</dt><dd>同じ人が2分に3回以上、または3人以上が同じ長文を投稿</dd>
+            <dt>新人のリンク</dt><dd>参加して24時間以内の人が貼ったリンク</dd>
+            <dt>全員のリンク</dt><dd>一般メンバーが貼ったリンクすべて</dd>
+          </dl>
+          <ul>
+            <li>管理者・副管理者の発言は消しません。強制退会もしません。</li>
+            <li>あなたのアカウントで削除します。<strong>削除した発言は元に戻せません。</strong></li>
+            <li>止まっていた間の発言は、再開しても消しません。</li>
+            <li>ログアウトすると、すべての部屋の保護が止まります。</li>
+          </ul>
+        </details>
       </div>
       </section>
 
