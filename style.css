@@ -2197,6 +2197,14 @@ html.auth-pending .mobile-nav{display:none!important;}
 }
 
 /* カラーテーマ切替 */
+/* ヘッダーの折りたたみメニュー（テーマ・Shop・お知らせ） */
+.header-menu { position: relative; }
+.header-menu-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 70; display: flex; flex-direction: column; gap: 8px; padding: 10px; min-width: 190px; border: 1px solid var(--line); border-radius: 12px; background: #080d12; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 20px rgba(var(--neon-rgb), 0.15); }
+.header-menu-panel.hidden { display: none; }
+.header-menu-panel > .btn.ghost.small, .header-menu-panel #themeBtn { width: 100%; justify-content: flex-start; text-align: left; }
+.header-menu-panel .theme-switch { width: 100%; }
+.header-menu-panel .theme-menu { position: static; display: flex; min-width: 0; margin-top: 6px; padding: 4px 0 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }
+@media (max-width: 760px) { .header-menu-panel { left: 0; right: auto; } }
 .theme-switch { position: relative; }
 .theme-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; display: flex; flex-direction: column; gap: 2px; padding: 6px; min-width: 150px; border: 1px solid var(--line); border-radius: 12px; background: #080d12; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 20px rgba(var(--neon-rgb), 0.15); }
 .theme-menu.hidden { display: none; }

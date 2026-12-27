@@ -3049,6 +3049,42 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   applyTheme(current());
 })();
 
+// --- ヘッダーの折りたたみメニュー（☰ メニュー） ---
+(function () {
+  const toggle = document.getElementById("hmToggle");
+  const panel = document.getElementById("hmPanel");
+  if (!toggle || !panel) return;
+
+  function open(o) {
+    panel.classList.toggle("hidden", !o);
+    toggle.setAttribute("aria-expanded", String(o));
+    if (!o) {
+      const tm = document.getElementById("themeMenu");
+      const tb = document.getElementById("themeBtn");
+      if (tm) tm.classList.add("hidden");
+      if (tb) tb.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  toggle.addEventListener("click", (e) => {
+    e.stopPropagation();
+    open(panel.classList.contains("hidden"));
+  });
+  document.addEventListener("click", (e) => {
+    if (!panel.classList.contains("hidden") && !panel.contains(e.target) && e.target !== toggle) open(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") open(false);
+  });
+
+  // 項目を選んだら閉じる（テーマ色の選択・Shop・お知らせ）
+  ["shopOpen", "noticeOpen"].forEach((id) => {
+    const b = document.getElementById(id);
+    if (b) b.addEventListener("click", () => open(false));
+  });
+  panel.querySelectorAll(".theme-opt").forEach((o) => o.addEventListener("click", () => open(false)));
+})();
+
 // --- フッターの仮リンク（X・寄付：URL 未設定なら準備中トースト） ---
 (function () {
   const guard = (el, msg) => {

@@ -63,18 +63,23 @@
     <span class="ping-dot"></span><span id="pingValue">— ms</span>
   </div>
   <div class="top-right">
-    <div class="theme-switch">
-      <button id="themeBtn" class="btn ghost small" type="button" aria-haspopup="true" aria-expanded="false" title="カラーテーマ">🎨 テーマ</button>
-      <div id="themeMenu" class="theme-menu hidden" role="menu" aria-label="カラーテーマ">
-        <button class="theme-opt" data-theme="green" role="menuitemradio"><span class="sw" style="background:#39ff88"></span>グリーン</button>
-        <button class="theme-opt" data-theme="blue" role="menuitemradio"><span class="sw" style="background:#38bdff"></span>ブルー</button>
-        <button class="theme-opt" data-theme="purple" role="menuitemradio"><span class="sw" style="background:#b778ff"></span>パープル</button>
-        <button class="theme-opt" data-theme="red" role="menuitemradio"><span class="sw" style="background:#ff566e"></span>レッド</button>
-        <button class="theme-opt" data-theme="gold" role="menuitemradio"><span class="sw" style="background:#ffce54"></span>ゴールド</button>
+    <div class="header-menu">
+      <button id="hmToggle" class="btn ghost small" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="hmPanel" title="メニュー">☰ メニュー</button>
+      <div id="hmPanel" class="header-menu-panel hidden" role="menu" aria-label="メニュー">
+        <div class="theme-switch">
+          <button id="themeBtn" class="btn ghost small" type="button" aria-haspopup="true" aria-expanded="false" title="カラーテーマ">🎨 テーマ</button>
+          <div id="themeMenu" class="theme-menu hidden" role="menu" aria-label="カラーテーマ">
+            <button class="theme-opt" data-theme="green" role="menuitemradio"><span class="sw" style="background:#39ff88"></span>グリーン</button>
+            <button class="theme-opt" data-theme="blue" role="menuitemradio"><span class="sw" style="background:#38bdff"></span>ブルー</button>
+            <button class="theme-opt" data-theme="purple" role="menuitemradio"><span class="sw" style="background:#b778ff"></span>パープル</button>
+            <button class="theme-opt" data-theme="red" role="menuitemradio"><span class="sw" style="background:#ff566e"></span>レッド</button>
+            <button class="theme-opt" data-theme="gold" role="menuitemradio"><span class="sw" style="background:#ffce54"></span>ゴールド</button>
+          </div>
+        </div>
+        <button id="shopOpen" class="btn ghost small" type="button">🛒 Shop</button>
+        <button id="noticeOpen" class="btn ghost small" type="button" aria-haspopup="dialog" aria-controls="noticeOverlay">📣 お知らせ</button>
       </div>
     </div>
-    <button id="shopOpen" class="btn ghost small" type="button">🛒 Shop</button>
-    <button id="noticeOpen" class="btn ghost small" type="button" aria-haspopup="dialog" aria-controls="noticeOverlay">📣 お知らせ</button>
     <div class="status" id="statusBadge">
       <span class="dot" id="statusDot"></span>
       <span id="statusText">未ログイン</span>
