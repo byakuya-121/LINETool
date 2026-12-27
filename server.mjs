@@ -198,16 +198,19 @@ for (const part of (process.env.PASS_MIDS || "").split(/[\s,]+/).filter(Boolean)
 
 const envValue = (name) => (process.env[name] || "").trim().replace(/^(["'])(.*)\1$/, "$2"); // 貼り付けで混ざりやすい空白と引用符を除く
 const GUARD_DIR = envValue("GUARD_DIR");
-// ---------- 期間パスの販売（Stripe） ----------
-// 必要な環境変数: STRIPE_SECRET_KEY、STRIPE_WEBHOOK_SECRET、SHOP_CONTACT（画面に出す問い合わせ先）、GUARD_DIR、GUARD_KEY。
+// ---------- 期間パスの販売（PayPay） ----------
+// 必要な環境変数: PAYPAY_API_KEY、PAYPAY_API_SECRET、PAYPAY_MERCHANT_ID、SHOP_CONTACT（画面に出す問い合わせ先）、GUARD_DIR、GUARD_KEY。
+// 本番用のキーを入れたら PAYPAY_LIVE=1 も入れる。なければテスト環境（サンドボックス）につなぐ。
 // SHOP_SELLER（販売者名）は省略でき、省略すると「請求があれば開示」と表示する。
-// 一般の人が買えるのは PASS_OPEN=1 で本番用のキーのときだけ。それまでは ROOT だけが試せる。
+// 一般の人が買えるのは PASS_OPEN=1 と PAYPAY_LIVE=1 の両方があるときだけ。それまでは ROOT だけが試せる。
 // 販売を止めても（PASS_OPEN を外しても）、購入済みのパスは期限まで使える。
 const shop = await createShop({
   dir: GUARD_DIR,
   secret: envValue("GUARD_KEY"),
-  stripeKey: envValue("STRIPE_SECRET_KEY"),
-  webhookSecret: envValue("STRIPE_WEBHOOK_SECRET"),
+  apiKey: envValue("PAYPAY_API_KEY"),
+  apiSecret: envValue("PAYPAY_API_SECRET"),
+  merchantId: envValue("PAYPAY_MERCHANT_ID"),
+  live: envValue("PAYPAY_LIVE") === "1",
   contact: envValue("SHOP_CONTACT"),
   seller: envValue("SHOP_SELLER"),
   consentText: /<section class="pass-consent"[\s\S]*?<\/section>/.exec((await readFile(join(__dirname, "index.html"), "utf8")).replace(/\r\n/g, "\n"))?.[0] ?? "",
@@ -822,7 +825,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://localhost:${PORT}`);
     // セッションを新しく作るのはトップページと API だけ。画像・ping・お知らせ・404 では作らない。
     const needsSession = url.pathname === "/" || url.pathname === "/index.html"
-      || (url.pathname.startsWith("/api/") && url.pathname !== "/api/ping" && url.pathname !== "/api/stripe/webhook" && url.pathname !== "/api/announcements");
+      || (url.pathname.startsWith("/api/") && url.pathname !== "/api/ping" && url.pathname !== "/api/announcements");
     const s = needsSession ? getSession(req, res) : findSession(req);
 
     if (req.method === "GET" && url.pathname === "/api/shortener/history") {
@@ -1684,7 +1687,7 @@ const server = http.createServer(async (req, res) => {
         loggedIn: !!mid,
         until: mid && !root ? passOfMid(mid).until : 0,
         mine: mid ? shop.mine(mid) : [],
-        ...(root ? { sales: shop.sales(), problems: [...shop.problems, ...(PASS_OPEN ? [] : ["PASS_OPEN=1 がまだです"])] } : {}),
+        ...(root ? { sales: shop.sales(), problems: [...shop.problems, ...(shop.test ? ["PAYPAY_LIVE=1 がまだです（テスト環境につながっています）"] : []), ...(PASS_OPEN ? [] : ["PASS_OPEN=1 がまだです"])] } : {}),
       });
     }
     if (req.method === "POST" && url.pathname === "/api/shop/buy") {
@@ -1702,18 +1705,6 @@ const server = http.createServer(async (req, res) => {
       if (!ROOTS.has(await guardMidOf(s))) throw httpError(403, "開発者だけが使えます");
       await shop.extend(String((await readJson(req)).id ?? ""));
       return sendJson(res, 200, { sales: shop.sales() });
-    }
-    // Stripe からの通知。署名を確かめるので、受け取ったままの中身を渡す
-    if (req.method === "POST" && url.pathname === "/api/stripe/webhook") {
-      const chunks = [];
-      let size = 0;
-      for await (const c of req) {
-        size += c.length;
-        if (size > 512 * 1024) throw httpError(413, "リクエストが大きすぎます");
-        chunks.push(c);
-      }
-      await shop.webhook(Buffer.concat(chunks), req.headers["stripe-signature"]);
-      return sendJson(res, 200, { received: true });
     }
     // 支払い画面からの戻り先。外部サイトから直接トップへ戻すと、SameSite=Strict の Cookie が届かずログインが切れるので、1枚はさむ
     if (req.method === "GET" && url.pathname === "/shop/return") {

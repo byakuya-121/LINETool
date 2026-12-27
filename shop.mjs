@@ -1,6 +1,7 @@
-// 期間パスの販売。支払いは Stripe の画面で行い、カード情報はこのサーバーを通らない。
-// 購入と同意の記録は暗号化して1つのファイルに残す。Stripe には LINE のユーザーID を渡さず、注文番号だけを渡す。
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomInt, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+// 期間パスの販売。支払いは PayPay の画面で行う（PayPay for Developers の Web ペイメント）。
+// 購入と同意の記録は暗号化して1つのファイルに残す。PayPay には LINE のユーザーID を渡さず、注文番号だけを渡す。
+// PayPay の通知（Webhook）には署名がなく偽造できるので使わない。払われたかは、毎回こちらから PayPay に聞く。
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomInt, randomBytes, scryptSync } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -13,19 +14,23 @@ export const SHOP_PLANS = {
   month: { name: "1か月パス", yen: 620, days: 30 },
 };
 const OPEN_PER_HOUR = 10; // 支払い画面を作れる回数（1人あたり）
-const OPEN_KEEP_MS = 14 * DAY; // 払われなかった注文を残す期間（コンビニ払いなど、後から入金される方法に備える）
-const SIGN_TOLERANCE_S = 300;
+const OPEN_KEEP_MS = 14 * DAY; // 払われなかった注文を残す期間
+const SWEEP_MS = Number(process.env.SHOP_SWEEP_MS) || 20_000; // 支払い待ちの注文を PayPay に聞く間隔
+const WAIT_MS = 10 * 60 * 1000; // 支払い画面の期限が切れたあとも、これだけは待つ
+const REFUND_CHECK_MS = Number(process.env.SHOP_REFUND_MS) || HOUR; // 返金されていないかを確かめる間隔
+const HOSTS = { live: "https://apigw.paypay.ne.jp", test: "https://apigw.sandbox.paypay.ne.jp" };
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
-export async function createShop({ dir, secret, stripeKey, webhookSecret, contact, seller, consentText }) {
+export async function createShop({ dir, secret, apiKey, apiSecret, merchantId, live, contact, seller, consentText }) {
   const orders = new Map(); // 注文番号 → 注文
   const file = dir ? join(dir, "sales.bin") : "";
-  const test = !/^(sk|rk)_live_/.test(stripeKey);
+  const test = !live;
   const consent = createHash("sha256").update(consentText).digest("hex").slice(0, 16); // どの文面に同意したか
   const problems = [
-    !stripeKey && "STRIPE_SECRET_KEY がありません",
-    !webhookSecret && "STRIPE_WEBHOOK_SECRET がありません",
+    !apiKey && "PAYPAY_API_KEY がありません",
+    !apiSecret && "PAYPAY_API_SECRET がありません",
+    !merchantId && "PAYPAY_MERCHANT_ID がありません",
     !contact && "SHOP_CONTACT（問い合わせ先）がありません",
     !consentText && "同意の文面を読み取れません",
   ].filter(Boolean);
@@ -52,7 +57,7 @@ export async function createShop({ dir, secret, stripeKey, webhookSecret, contac
   let version = 0;
   let saved = 0;
   let saving = Promise.resolve();
-  // 今の内容がファイルに残ったら終わる。失敗したら投げる（Stripe には失敗を返し、通知をやり直してもらう）
+  // 今の内容がファイルに残ったら終わる。失敗したら投げる（保存できるまで、次の確認でやり直す）
   function flush() {
     const run = saving.then(async () => {
       if (saved === version) return;
@@ -83,46 +88,96 @@ export async function createShop({ dir, secret, stripeKey, webhookSecret, contac
     return { kind, until };
   }
 
-  // ---------- Stripe ----------
-  async function stripe(path, params, idempotencyKey) {
+  // ---------- PayPay ----------
+  // 署名の作り方: https://www.paypay.ne.jp/opa/doc/jp/v1.0/api_authorization.html
+  async function paypay(method, path, body) {
+    const type = body ? "application/json;charset=UTF-8" : "empty";
+    const text = body ? JSON.stringify(body) : "";
+    const hash = body ? createHash("md5").update(type).update(text).digest("base64") : "empty";
+    const nonce = randomBytes(6).toString("hex");
+    const epoch = String(Math.floor(Date.now() / 1000));
+    const mac = createHmac("sha256", apiSecret).update([path, method, nonce, epoch, type, hash].join("\n")).digest("base64");
     let res;
     try {
-      res = await fetch(`https://api.stripe.com/v1/${path}`, {
-        method: params ? "POST" : "GET",
+      res = await fetch(`${test ? HOSTS.test : HOSTS.live}${path}`, {
+        method,
         headers: {
-          authorization: `Bearer ${stripeKey}`,
-          ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
+          authorization: `hmac OPA-Auth:${apiKey}:${mac}:${nonce}:${epoch}:${hash}`,
+          "x-assume-merchant": merchantId,
+          ...(body ? { "content-type": type } : {}),
         },
-        body: params ? new URLSearchParams(params) : undefined,
-        signal: AbortSignal.timeout(15000),
+        body: body ? text : undefined,
+        signal: AbortSignal.timeout(20000),
       });
     } catch {
-      throw fail(502, "決済サービスにつながりませんでした。少し待ってからお試しください");
+      throw fail(502, "PayPay につながりませんでした。少し待ってからお試しください");
     }
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      console.warn(`Stripe エラー: ${res.status} ${data?.error?.type ?? ""} ${data?.error?.code ?? ""}`);
-      throw fail(502, "決済サービスでエラーが起きました。少し待ってからお試しください");
-    }
-    return data;
+    const json = await res.json().catch(() => ({}));
+    const code = String(json?.resultInfo?.code ?? "");
+    if (res.ok && code === "SUCCESS") return json.data ?? {};
+    if (code !== "DYNAMIC_QR_PAYMENT_NOT_FOUND") console.warn(`PayPay エラー: ${res.status} ${code}`);
+    throw Object.assign(fail(502, "PayPay でエラーが起きました。少し待ってからお試しください"), { code });
   }
 
-  // 支払いが済んだ Checkout を注文に反映する。何度呼ばれても結果は同じ。
-  async function settle(session) {
-    const o = orders.get(String(session?.client_reference_id ?? ""));
-    if (!o || session.id !== o.sessionId) return null;
-    if (!o.paidAt && session.payment_status === "paid") {
-      if (session.amount_total !== o.yen || session.currency !== "jpy" || session.livemode !== !o.test) {
-        console.warn(`注文 ${o.id} の金額か種類が合わないため、有効にしませんでした`);
-        return o;
+  // PayPay に今の状態を聞いて、注文に反映する。何度呼んでも結果は同じ。
+  async function refresh(o) {
+    let d = null;
+    try {
+      d = await paypay("GET", `/v2/codes/payments/${o.id}`);
+    } catch (e) {
+      if (e.code !== "DYNAMIC_QR_PAYMENT_NOT_FOUND") throw e;
+    }
+    if (d && (d.merchantPaymentId !== o.id || d.amount?.amount !== o.yen || d.amount?.currency !== "JPY")) {
+      console.warn(`注文 ${o.id} の番号か金額が合わないため、反映しませんでした`);
+      d = null;
+    }
+    if (!o.paidAt) {
+      if (d?.status === "COMPLETED") {
+        o.paidAt = Date.now();
+        o.payment = String(d.paymentId ?? "");
+        delete o.closed;
+        version++;
+      } else if (!o.closed && (["FAILED", "EXPIRED", "CANCELED", "REFUNDED"].includes(d?.status) || Date.now() > o.expiresAt + WAIT_MS)) {
+        o.closed = true; // もう払われない
+        version++;
       }
-      o.paidAt = Date.now();
-      o.payment = String(session.payment_intent ?? "");
-      version++;
+    } else if (d) {
+      const back = (d.refunds?.data ?? []).filter((r) => r.status === "REFUNDED");
+      let yen = back.reduce((n, r) => n + (Number(r.amount?.amount) || 0), 0);
+      if (d.status === "CANCELED" || (d.status === "REFUNDED" && !back.length)) yen = o.yen;
+      if (yen > (o.refundedYen ?? 0)) {
+        o.refundedYen = yen;
+        if (yen >= o.yen) o.refunded = true; // 全額返金ならパスも終わる。一部返金では終わらない
+        version++;
+      }
     }
     await flush();
     return o;
   }
+
+  // 買った人が画面を閉じても有効になるよう、支払い待ちの注文を聞いて回る。返金も同じ所で見つける。
+  let sweeping = false;
+  let refundsAt = 0;
+  async function sweep() {
+    if (sweeping || problems.length) return;
+    sweeping = true;
+    try {
+      const now = Date.now();
+      const list = [...orders.values()].filter((o) => o.test === test && o.expiresAt && !o.paidAt && !o.closed);
+      if (now - refundsAt >= REFUND_CHECK_MS) {
+        refundsAt = now;
+        list.push(...[...orders.values()].filter((o) => o.test === test && o.paidAt && !o.refunded && passOf(o.mid).until > now));
+      }
+      for (const o of list) {
+        await refresh(o).catch(() => {}); // 次の回でやり直す
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      await flush().catch(() => {});
+    } finally {
+      sweeping = false;
+    }
+  }
+  if (!problems.length) setInterval(sweep, SWEEP_MS).unref();
 
   const view = (o) => ({ id: o.id, plan: o.plan, name: SHOP_PLANS[o.plan]?.name ?? o.plan, yen: o.yen, createdAt: o.createdAt, paidAt: o.paidAt ?? 0, refunded: !!o.refunded, refundedYen: o.refundedYen ?? 0, extraDays: (o.extraMs ?? 0) / DAY, test: o.test });
 
@@ -143,66 +198,41 @@ export async function createShop({ dir, secret, stripeKey, webhookSecret, contac
       }
       const letters = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
       const id = `LT-${Array.from({ length: 12 }, () => letters[randomInt(letters.length)]).join("")}`;
-      const o = { id, mid, plan, yen: p.yen, days: p.days, createdAt: now, consent, test, sessionId: "" };
+      const o = { id, mid, plan, yen: p.yen, days: p.days, createdAt: now, consent, test, expiresAt: 0 };
       orders.set(id, o);
       try {
-        const session = await stripe("checkout/sessions", {
-          mode: "payment",
-          locale: "ja",
-          client_reference_id: id,
-          "line_items[0][quantity]": "1",
-          "line_items[0][price_data][currency]": "jpy",
-          "line_items[0][price_data][unit_amount]": String(p.yen),
-          "line_items[0][price_data][product_data][name]": `Byakuya Bot Tool ${p.name}（${p.days}日間）`,
-          "payment_intent_data[description]": `${p.name} ${id}`,
-          expires_at: String(Math.floor(now / 1000) + 3600),
-          success_url: `${origin}/shop/return?order=${id}`,
-          cancel_url: `${origin}/shop/return?cancel=1`,
-        }, id);
-        if (!session.id || !/^https?:\/\//.test(session.url ?? "")) throw fail(502, "支払い画面を作れませんでした");
-        o.sessionId = session.id;
+        const d = await paypay("POST", "/v2/codes", {
+          merchantPaymentId: id,
+          codeType: "ORDER_QR",
+          amount: { amount: p.yen, currency: "JPY" },
+          orderDescription: `Byakuya Bot Tool ${p.name}（${p.days}日間）`,
+          requestedAt: Math.floor(now / 1000),
+          redirectUrl: `${origin}/shop/return?order=${id}`,
+          redirectType: "WEB_LINK",
+          isAuthorization: false,
+        });
+        if (!/^https:\/\//.test(d.url ?? "")) throw fail(502, "支払い画面を作れませんでした");
+        o.expiresAt = Number(d.expiryDate) > 0 ? Number(d.expiryDate) * 1000 : now + HOUR;
         version++;
         await flush(); // 記録が残ってから支払いに進ませる
-        return { id, url: session.url };
+        return { id, url: d.url };
       } catch (e) {
         orders.delete(id);
         throw e;
       }
     },
 
-    // 支払い画面から戻ったときに確かめる。通知（Webhook）より先に戻ってきても、ここで有効になる。
+    // 支払い画面から戻ったときに確かめる
     async check(mid, id) {
-      let o = orders.get(id);
+      const o = orders.get(id);
       if (!o || o.mid !== mid) throw fail(404, "この注文は、いまログインしているアカウントのものではありません");
-      if (!o.paidAt && o.sessionId) o = (await settle(await stripe(`checkout/sessions/${encodeURIComponent(o.sessionId)}`))) ?? o;
-      return view(o);
-    },
-
-    async webhook(raw, header) {
-      if (!webhookSecret || !key) throw fail(503, "準備中です");
-      const parts = String(header ?? "").split(",").map((v) => v.trim().split("="));
-      const t = parts.find(([k]) => k === "t")?.[1] ?? "";
-      const want = createHmac("sha256", webhookSecret).update(`${t}.`).update(raw).digest();
-      const signed = parts.some(([k, v]) => {
-        const got = k === "v1" && /^[0-9a-f]{64}$/.test(v ?? "") ? Buffer.from(v, "hex") : null;
-        return got && timingSafeEqual(got, want);
-      });
-      if (!signed || !(Math.abs(Date.now() / 1000 - Number(t)) <= SIGN_TOLERANCE_S)) throw fail(400, "署名が正しくありません");
-      const event = JSON.parse(raw.toString("utf8"));
-      const obj = event?.data?.object;
-      if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") await settle(obj);
-      if (event.type === "charge.refunded" && obj?.payment_intent) {
-        const o = [...orders.values()].find((x) => x.payment === obj.payment_intent);
-        // 支払いより先に返金の通知が届いたときは、失敗を返して後でもう一度送ってもらう
-        if (!o && /^LT-[2-9A-Z]{12}$/.test(String(obj.description ?? "").split(" ").pop())) throw fail(409, "支払いの記録がまだありません");
-        if (o) {
-          o.refundedYen = Number(obj.amount_refunded) || 0;
-          if (obj.refunded === true) o.refunded = true; // 全額返金ならパスも終わる。一部返金では終わらない
-          version++;
-        }
-        await flush();
+      if (!o.paidAt && o.expiresAt && Date.now() - (o.askedAt ?? 0) > 1500) {
+        Object.defineProperty(o, "askedAt", { value: Date.now(), writable: true, configurable: true }); // 保存しない
+        await refresh(o);
       }
+      return { ...view(o), closed: !!o.closed };
     },
+    sweep,
 
     mine: (mid) => [...orders.values()].filter((o) => o.mid === mid && o.paidAt).sort((a, b) => b.paidAt - a.paidAt).slice(0, 10).map(view),
     sales() {

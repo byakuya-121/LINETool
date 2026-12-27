@@ -111,7 +111,7 @@ function drawBuy() {
   const p = BUY_PLANS[buyPlan];
   const ok = canBuy && loggedIn && p && $("passAgree").checked && !buying;
   $("buyBtn").disabled = !ok;
-  $("buyBtn").textContent = buying ? "支払い画面を開いています…" : p ? `¥${p[1]} の支払いへ進む` : "支払いへ進む";
+  $("buyBtn").textContent = buying ? "支払い画面を開いています…" : p ? `¥${p[1]} を PayPay で支払う` : "支払いへ進む";
   $("buySum").textContent = !shopInfo ? "読み込んでいます…"
     : !canBuy ? "期間パスはまだ準備中です。販売が始まるまでお待ちください。"
     : !loggedIn ? "購入するには、先に LINE でログインしてください。パスはログイン中のアカウントに付きます。"
@@ -187,6 +187,7 @@ addEventListener("pageshow", (e) => { if (e.persisted) { buying = false; drawBuy
   try {
     for (let i = 0; i < 8; i++) {
       const { order } = await api("/api/shop/check", { id });
+      if (order.closed && !order.paidAt) return shopNote("支払いは完了していません。もう一度買うときは、パスを選び直してください。");
       if (order.paidAt) {
         shopNote(`✅ ${order.test ? "テスト購入が完了しました。" : `${order.name}が有効になりました。ありがとうございます！`}`, "ok");
         loadShop();
