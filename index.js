@@ -3048,3 +3048,15 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   // 起動時の状態を反映（data-theme は head のスクリプトで適用済み）
   applyTheme(current());
 })();
+
+// --- フッターの X（未設定の仮リンク） ---
+(function () {
+  const x = document.getElementById("footerX");
+  if (!x) return;
+  x.addEventListener("click", (e) => {
+    if (x.getAttribute("href") === "#") {
+      e.preventDefault();
+      if (typeof showToast === "function") showToast("X のアカウントは準備中です");
+    }
+  });
+})();
