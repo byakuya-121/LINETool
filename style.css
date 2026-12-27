@@ -2685,7 +2685,7 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 }
 
 /* 撫でる・タップする */
-.mc-float { pointer-events: auto; cursor: pointer; touch-action: pan-y; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+.mc-float { pointer-events: auto; cursor: pointer; touch-action: pan-y; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .mc-say { pointer-events: none; }
 .mascot.talk .mc-say { opacity: 1; transform: translate(-50%, 0); transition-delay: 0s; }
 .mc-happy { display: none; fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; }
@@ -2734,3 +2734,10 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 .mc-name { position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); }
 .rw-name { display: inline-block; margin-bottom: 8px; }
 @media (max-width: 960px) { .mc-name { left: auto; right: 104%; top: auto; bottom: 14px; transform: none; font-size: 12px; } }
+
+/* 鳴き声の切り替え */
+.mc-sound { position: absolute; right: calc(100% + 40px); top: 390px; z-index: 1; width: 40px; height: 40px; padding: 0; border: 1px solid rgba(var(--neon-rgb), 0.45); border-radius: 50%; background: var(--sheet, #0b1016); color: var(--ink); font-size: 17px; line-height: 1; cursor: pointer; pointer-events: auto; }
+.mc-sound:hover { border-color: var(--neon); }
+.mc-sound:focus-visible { outline: 3px solid var(--neon-2); outline-offset: 2px; }
+.mc-sound[aria-pressed="false"] { opacity: 0.65; }
+@media (max-width: 960px) { .mc-sound { right: 192px; top: auto; bottom: -2px; } }

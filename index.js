@@ -4144,41 +4144,203 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   }
 
   // タップや撫でると、しゃべる
+  // 配列は、順番に話す続きもの。吹き出しに収まるよう、1つ14文字まで
   const LINES = {
-    tap: ["なになに？", "呼んだ？", "ぼく、ハクたん！", "ハクたんだよ〜", "えへへ", "今日もよろしくね", "くすぐったい！", "にゃ…じゃない、ピピッ", "充電ばっちり！"],
-    many: ["つつきすぎ〜！", "目がまわる〜", "ちょ、ストップ！"],
-    pet: ["もっと撫でて〜", "ごろごろ…", "ハクたん、しあわせ〜", "そこそこ！", "えへへ、好き"],
-    idle: ["ハクたん、ひま〜", "カーソルどこ〜？", "だれかいる？", "ピピッ…異常なし", "おなかすいた…", "ふんふふ〜ん♪"],
-    miss: ["撫でてほしいな…", "ハクたん撫でて？", "かまって〜"],
-    yawn: ["ふぁ〜…", "ねむい…"],
-    dance: ["♪〜♪〜", "おどっちゃお♪"],
-    wake: ["はっ！起きてるよ！", "ね、寝てないよ！？", "おかえり！"],
-    wall: ["見てないってば！", "今は見ないよ〜", "入力おわった？", "壁とお話し中…"],
+    tap: [
+      "なになに？", "呼んだ？", "ぼく、ハクたん！", "ハクたんだよ〜", "えへへ", "今日もよろしくね", "くすぐったい！", "充電ばっちり！",
+      "ピピッ、元気だよ", "にゃんでしょう？", "はーい！", "そこは耳だよ〜", "お手つだいする？", "いい天気かな？", "わっ、びっくりした",
+      ["にゃ…", "じゃない、ピピッ"],
+      ["ねえねえ", "撫でてくれたら", "いい声で鳴くよ"],
+      ["ぼくね", "半分ネコで", "半分ロボットなの"],
+      ["好きな食べもの？", "電気と…", "おさかな！"],
+      ["しっぽ見たい？", "うしろ向いたとき", "見えるよ〜"],
+      ["パスワードはね", "ぜったい見ないよ", "約束！"],
+      ["再読み込みは", "ぼくに聞いてね", "消えると困るもん"],
+      ["ひみつだけど…", "ぼく、寝てる時", "ゴロゴロ言うの"],
+      ["水はにがて", "だって", "ロボットだもん"],
+      ["今日のうらない！", "ピピピ…", "大吉です！"],
+      ["今日のうらない！", "ピピピ…", "撫でると大吉！"],
+      ["なぞなぞだよ", "白くてかわいいの", "なーんだ？", "正解はハクたん！"],
+      ["つかれてない？", "ちょっと休んで", "お水のもうね"],
+    ],
+    many: [
+      "つつきすぎ〜！", "目がまわる〜", "ちょ、ストップ！", "にゃにゃにゃ！？", "連打きんし〜！", "ボタンじゃないよ！", "ひゃ〜！", "あわわわわ",
+      ["もう！", "撫でるほうが", "好きなのに〜"],
+      ["エラー！エラー！", "…なんちゃって"],
+    ],
+    pet: [
+      "もっと撫でて〜", "ごろごろ…", "ハクたん、しあわせ〜", "そこそこ！", "えへへ、好き", "ふにゃ〜", "とける〜", "きもちいい…", "耳のうしろも！", "ずっとこうしてて",
+      ["ごろごろ…", "あっ、これは", "モーターの音だよ"],
+      ["撫でるの", "じょうずだね"],
+      ["しあわせで", "充電 120% に", "なっちゃった"],
+    ],
+    idle: [
+      "ハクたん、ひま〜", "カーソルどこ〜？", "だれかいる？", "ピピッ…異常なし", "おなかすいた…", "ふんふふ〜ん♪", "おさんぽ中かな？", "しっぽの手入れ中", "きょうも平和だ", "むむむ…",
+      ["いち、に、さん…", "回路をかぞえてた"],
+      ["あ、ちょうちょ", "…カーソルだった"],
+      ["ただいま見回り中", "異常なし！"],
+      ["おさかな…", "食べたいな…"],
+      ["しりとりしよ", "ねこ", "…こたつ", "ひとりでできた"],
+    ],
+    miss: [
+      "撫でてほしいな…", "ハクたん撫でて？", "かまって〜", "あたま、空いてるよ", "ちらっ", "ちらちらっ",
+      ["ねえねえ", "いそがしい？", "…待ってるね"],
+      ["撫でていいよ？", "いまなら無料！"],
+    ],
+    yawn: ["ふぁ〜…", "ねむい…", "ふにゃぁ…", "おふとん…", ["ふぁ〜…", "寝てないよ？"]],
+    dance: ["♪〜♪〜", "おどっちゃお♪", "ノリノリ♪", "ピッピッピッ♪", "しっぽフリフリ♪"],
+    wake: ["はっ！起きてるよ！", "ね、寝てないよ！？", "おかえり！", "むにゃ…あっ！", "待ってたよ〜！", ["いい夢みてた…", "おさかなの夢"]],
+    wall: ["見てないってば！", "今は見ないよ〜", "入力おわった？", "壁とお話し中…", "れんが、かぞえ中", "しっぽで返事するね", "ゆっくりでいいよ", ["見てないよ", "ほんとだよ"]],
   };
+  function greeting() {
+    const h = new Date().getHours();
+    if (h < 4) return ["もうおそいよ〜", "ちゃんと寝てね"];
+    if (h < 11) return "おはよう！";
+    if (h < 17) return "こんにちは！";
+    return h < 22 ? "こんばんは！" : ["夜だね〜", "むりしないでね"];
+  }
   const say = mascot.querySelector(".mc-say");
   const touch = mascot.querySelector(".mc-float");
   const body = mascot.querySelector(".mc-body");
   let talkTimer = 0;
-  let lastLine = "";
+  let greeted = false;
+  const recent = []; // 最近のセリフ。しばらく繰り返さない
   function hush() {
     clearTimeout(talkTimer);
     mascot.classList.remove("talk", "happy", "yawn", "dance");
   }
+  // 鳴き声。音声ファイルは使わず、その場で合成する。触ったときだけ鳴らす
+  const SOUND_KEY = "lt_mascot_sound";
+  const soundBtn = $("mcSound");
+  let soundOn = true;
+  try { soundOn = localStorage.getItem(SOUND_KEY) !== "off"; } catch {}
+  let audio = null;
+  let master = null;
+  function unlockAudio() { // ブラウザは、画面を一度押すまで音を出させない
+    if (!soundOn || !mascot.offsetParent) return;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!audio) {
+      audio = new Ctx();
+      master = audio.createGain();
+      master.gain.value = 0.16;
+      master.connect(audio.destination);
+    }
+    if (audio.state !== "running") audio.resume().catch(() => {});
+  }
+  for (const type of ["pointerup", "keydown"]) addEventListener(type, unlockAudio, { capture: true, passive: true });
+
+  // 「ニャ」：高さと、口の開き（フィルター）を動かす。steps は [秒, 高さHz, 口の開きHz]
+  function mew(steps, volume = 1, delay = 0) {
+    const t = audio.currentTime + 0.01 + delay;
+    const end = steps.at(-1)[0];
+    const tune = 0.94 + Math.random() * 0.12; // 毎回少しだけ違う声
+    const mouth = audio.createBiquadFilter();
+    mouth.type = "bandpass";
+    mouth.Q.value = 1.4;
+    const amp = audio.createGain();
+    amp.gain.setValueAtTime(0, t);
+    amp.gain.linearRampToValueAtTime(volume, t + 0.03);
+    amp.gain.setValueAtTime(volume, t + end * 0.55);
+    amp.gain.linearRampToValueAtTime(0, t + end);
+    mouth.connect(amp).connect(master);
+    for (const [type, ratio, level] of [["sawtooth", 1, 0.7], ["square", 2, 0.25]]) { // 2つ目がロボットっぽさ
+      const osc = audio.createOscillator();
+      const g = audio.createGain();
+      osc.type = type;
+      g.gain.value = level;
+      steps.forEach(([at, hz, open], i) => {
+        const go = i ? "linearRampToValueAtTime" : "setValueAtTime";
+        osc.frequency[go](hz * ratio * tune, t + at);
+        if (ratio === 1) mouth.frequency[go](open, t + at);
+      });
+      osc.connect(g).connect(mouth);
+      osc.start(t);
+      osc.stop(t + end + 0.02);
+    }
+  }
+  function purr() { // ゴロゴロ：低い音を細かく震わせる
+    const t = audio.currentTime + 0.01;
+    const osc = audio.createOscillator();
+    const low = audio.createBiquadFilter();
+    const shake = audio.createGain();
+    const lfo = audio.createOscillator();
+    const depth = audio.createGain();
+    const amp = audio.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.value = 118;
+    low.type = "lowpass";
+    low.frequency.value = 620;
+    shake.gain.value = 0.5;
+    lfo.frequency.value = 23;
+    depth.gain.value = 0.5;
+    lfo.connect(depth).connect(shake.gain);
+    amp.gain.setValueAtTime(0, t);
+    amp.gain.linearRampToValueAtTime(0.8, t + 0.12);
+    amp.gain.setValueAtTime(0.8, t + 0.65);
+    amp.gain.linearRampToValueAtTime(0, t + 0.88);
+    osc.connect(low).connect(shake).connect(amp).connect(master);
+    for (const o of [osc, lfo]) { o.start(t); o.stop(t + 0.9); }
+  }
+  const VOICES = {
+    tap: [
+      () => mew([[0, 620, 900], [0.09, 1050, 2300], [0.3, 700, 1100]]), // ニャッ
+      () => mew([[0, 700, 1000], [0.12, 880, 2000], [0.34, 1240, 2600]]), // ニャ？
+      () => { mew([[0, 1500, 2600], [0.06, 1900, 3000]], 0.45); mew([[0, 680, 900], [0.1, 1100, 2300], [0.28, 760, 1200]], 1, 0.09); }, // ピニャッ
+    ],
+    many: [() => { mew([[0, 1000, 2000], [0.12, 780, 1200]]); mew([[0, 1100, 2200], [0.12, 820, 1200]], 1, 0.15); mew([[0, 900, 2000], [0.35, 520, 800]], 1, 0.3); }], // ニャニャニャ〜
+    pet: [() => { mew([[0, 560, 800], [0.16, 840, 1900], [0.42, 640, 900]], 0.6); purr(); }], // ミャ〜＋ゴロゴロ
+    wall: [() => mew([[0, 420, 500], [0.1, 560, 800], [0.24, 430, 500]], 0.7)], // 壁ごしの小さい声
+  };
+  function cry(kind) {
+    if (!soundOn || audio?.state !== "running") return;
+    const list = VOICES[kind];
+    list[Math.floor(Math.random() * list.length)]();
+  }
+  function showSound() {
+    soundBtn.textContent = soundOn ? "🔊" : "🔇";
+    soundBtn.setAttribute("aria-pressed", String(soundOn));
+    if (master) master.gain.value = soundOn ? 0.16 : 0;
+  }
+  soundBtn.addEventListener("mousedown", (e) => e.preventDefault());
+  soundBtn.addEventListener("click", () => {
+    soundOn = !soundOn;
+    try { localStorage.setItem(SOUND_KEY, soundOn ? "on" : "off"); } catch {}
+    showSound();
+    unlockAudio();
+    if (soundOn) setTimeout(() => cry("tap"), 120);
+  });
+  showSound();
+
   let touchedAt = Date.now();
   function speak(kind, happy) {
-    if (["tap", "many", "pet"].includes(kind)) touchedAt = Date.now();
+    if (["tap", "many", "pet"].includes(kind)) {
+      touchedAt = Date.now();
+      cry(mascot.classList.contains("turned") ? "wall" : kind);
+    }
     mascot.classList.remove("yawn", "dance");
     const turned = mascot.classList.contains("turned");
-    const list = LINES[turned ? "wall" : kind].filter((t) => t !== lastLine); // 同じセリフを続けない
-    lastLine = list[Math.floor(Math.random() * list.length)];
-    say.textContent = lastLine;
+    const list = LINES[turned ? "wall" : kind];
+    const fresh = list.filter((t) => !recent.includes(t));
+    let line = fresh[Math.floor(Math.random() * fresh.length)];
+    if (kind === "tap" && !turned && !greeted) { // 最初のタップは、時間に合わせたあいさつ
+      line = greeting();
+      greeted = true;
+    }
+    recent.push(line);
+    if (recent.length > 4) recent.shift();
+    const parts = [line].flat();
     mascot.classList.add("talk");
     mascot.classList.toggle("happy", happy && !turned);
     clearTimeout(talkTimer);
-    talkTimer = setTimeout(() => {
-      hush();
-      if (mascot.classList.contains("turned")) say.textContent = "見てないよ！";
-    }, 2400);
+    (function next() {
+      say.textContent = parts.shift();
+      talkTimer = setTimeout(() => {
+        if (parts.length) return next();
+        hush();
+        if (mascot.classList.contains("turned")) say.textContent = "見てないよ！";
+      }, parts.length ? 1700 : 2400);
+    })();
   }
   function hearts() {
     if (calm.matches) return;
@@ -4204,9 +4366,42 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     if (!calm.matches) body.animate([{ transform: "none" }, { transform: "scale(1.08, 0.9)" }, { transform: "translateY(-14px) scale(0.96, 1.05)" }, { transform: "none" }], { duration: 380, easing: "ease-out" });
   });
 
-  // 往復して動かしたら「撫でた」。横切っただけでは反応しない
+  function pet() {
+    petAt = Date.now();
+    if (!mascot.classList.contains("happy")) speak("pet", true); // 撫で続けている間は、同じ表情のまま
+    else if (soundOn && audio?.state === "running") purr();
+    if (mascot.classList.contains("happy")) hearts();
+  }
+
+  // スマホ：長押しで撫でる。指を置いている間は続く
+  let hold = null;
+  function release() {
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    clearInterval(hold.timer);
+    if (hold.petting) petAt = Date.now(); // 指を離したときのタップに数えない
+    hold = null;
+  }
+  touch.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse") return;
+    release();
+    const mine = (hold = { x: e.clientX, y: e.clientY, petting: false, timer: 0 });
+    mine.timer = setTimeout(() => {
+      mine.petting = true;
+      pet();
+      mine.timer = setInterval(pet, 900);
+    }, 450);
+  });
+  touch.addEventListener("pointermove", (e) => { // 撫で始める前に動いたら、スクロールとみなす
+    if (hold && !hold.petting && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 12) release();
+  }, { passive: true });
+  for (const type of ["pointerup", "pointercancel"]) addEventListener(type, release);
+  touch.addEventListener("contextmenu", (e) => e.preventDefault()); // 長押しのメニューを出さない
+
+  // PC：カーソルを往復させたら「撫でた」。横切っただけでは反応しない
   let stroke = { x: null, dir: 0, turns: 0, at: 0 };
   touch.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
     const now = Date.now();
     if (now - stroke.at > 600) stroke = { x: e.clientX, dir: 0, turns: 0, at: now };
     stroke.at = now;
@@ -4218,13 +4413,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     stroke.x = e.clientX;
     if (stroke.turns < 2) return;
     stroke.turns = 0;
-    petAt = now;
-    if (mascot.classList.contains("happy")) { // 撫で続けている間は、同じ表情のまま
-      hearts();
-      return;
-    }
-    speak("pet", true);
-    if (mascot.classList.contains("happy")) hearts();
+    pet();
   }, { passive: true });
   document.addEventListener("focusin", (e) => {
     updateTurn();
