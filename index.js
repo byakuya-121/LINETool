@@ -4143,6 +4143,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     mascot.classList.remove("sleep");
     mascot.classList.toggle("turned", turned);
     hush();
+    setMood("");
     if (turned) say.textContent = "見てないよ！";
   }
 
@@ -4190,6 +4191,10 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
       ["ねえねえ", "いそがしい？", "…待ってるね"],
       ["撫でていいよ？", "いまなら無料！"],
     ],
+    angry: ["もうっ！", "ぷんぷん！", "おこったぞ！", "シャーッ！", "やりすぎっ！", "しっぽ踏まれた気分！", "ピピーッ！警告！", "がるるる…"],
+    sulk: ["ふんっ", "ぷいっ", "しらないっ", "もう話さないもん", "……", "つーん"],
+    forgive: [["…もう", "しょうがないなあ", "ゆるしてあげる"], ["やさしくしてね？", "約束だよ"], "仲直りしよっか", ["ちょっとだけ", "さみしかった"], "もう怒ってないよ"],
+    shy: ["て、照れるよ〜", "そんなに撫でたら…", "はわわわ…", "は、はずかしい…", "ほっぺ熱い…", ["す、好きとかじゃ", "ないんだからね"]],
     yawn: ["ふぁ〜…", "ねむい…", "ふにゃぁ…", "おふとん…", ["ふぁ〜…", "寝てないよ？"]],
     dance: ["♪〜♪〜", "おどっちゃお♪", "ノリノリ♪", "ピッピッピッ♪", "しっぽフリフリ♪"],
     wake: ["はっ！起きてるよ！", "ね、寝てないよ！？", "おかえり！", "むにゃ…あっ！", "待ってたよ〜！", ["いい夢みてた…", "おさかなの夢"]],
@@ -4208,6 +4213,45 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   let talkTimer = 0;
   let greeted = false;
   const recent = []; // 最近のセリフ。しばらく繰り返さない
+  // 気分。[表情を続ける時間, 声]。怒りとすねは、放っておくと仲直りする
+  const MOODS = { angry: 6000, sulk: 7000, shy: 3000, sad: 4000, surprise: 1300, dizzy: 2400 };
+  const MOOD_OF = { angry: "angry", sulk: "sulk", shy: "shy", miss: "sad", wake: "surprise", many: "dizzy" };
+  let mood = "";
+  let moodTimer = 0;
+  function setMood(name) {
+    clearTimeout(moodTimer);
+    if (mood) mascot.classList.remove(`mood-${mood}`);
+    mood = name;
+    if (!mood) return;
+    mascot.classList.add(`mood-${mood}`);
+    moodTimer = setTimeout(() => {
+      const upset = mood === "angry" || mood === "sulk";
+      setMood("");
+      if (!upset) return;
+      heat = 0;
+      speak("forgive", true);
+    }, MOODS[mood]);
+  }
+  // かまわれすぎ度。触ると増えて、時間で下がる
+  let heat = 0;
+  let heatAt = 0;
+  let upsetHits = 0;
+  function warm() {
+    const now = Date.now();
+    heat = Math.max(0, heat - (now - heatAt) / 2500) + 1;
+    heatAt = now;
+  }
+  // 怒っている間に触られたとき。続けると、すねて背中を向ける
+  function grump() {
+    if (mood !== "angry" && mood !== "sulk") upsetHits = 0;
+    upsetHits++;
+    const kind = mood === "sulk" || upsetHits > 4 ? "sulk" : "angry";
+    touchedAt = Date.now();
+    speak(kind, false);
+    cry(kind);
+    if (kind === "angry" && !calm.matches) body.animate([-5, 5, -5, 5, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 320 });
+  }
+  const isUpset = () => mood === "angry" || mood === "sulk" || heat >= 10;
   function hush() {
     clearTimeout(talkTimer);
     mascot.classList.remove("talk", "happy", "yawn", "dance");
@@ -4285,7 +4329,35 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     osc.connect(low).connect(shake).connect(amp).connect(master);
     for (const o of [osc, lfo]) { o.start(t); o.stop(t + 0.9); }
   }
+  let noise = null;
+  function hiss(length, hz, volume, delay = 0) { // 息の音（シャーッ・フンッ）
+    if (!noise) {
+      noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const t = audio.currentTime + 0.01 + delay;
+    const src = audio.createBufferSource();
+    const band = audio.createBiquadFilter();
+    const amp = audio.createGain();
+    src.buffer = noise;
+    band.type = "bandpass";
+    band.frequency.value = hz;
+    band.Q.value = 0.8;
+    amp.gain.setValueAtTime(0, t);
+    amp.gain.linearRampToValueAtTime(volume, t + 0.05);
+    amp.gain.linearRampToValueAtTime(0, t + length);
+    src.connect(band).connect(amp).connect(master);
+    src.start(t);
+    src.stop(t + length);
+  }
   const VOICES = {
+    angry: [
+      () => hiss(0.55, 4200, 0.8), // シャーッ
+      () => { mew([[0, 480, 900], [0.08, 620, 1700], [0.3, 330, 700]], 1.1); hiss(0.25, 3600, 0.4, 0.05); }, // ギニャッ
+    ],
+    sulk: [() => hiss(0.18, 1500, 0.6)], // フンッ
+    shy: [() => mew([[0, 900, 1300], [0.1, 1120, 2100], [0.2, 1000, 1500], [0.36, 1180, 2000]], 0.6)], // ミュウ
     tap: [
       () => mew([[0, 620, 900], [0.09, 1050, 2300], [0.3, 700, 1100]]), // ニャッ
       () => mew([[0, 700, 1000], [0.12, 880, 2000], [0.34, 1240, 2600]]), // ニャ？
@@ -4323,6 +4395,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     }
     mascot.classList.remove("yawn", "dance");
     const turned = mascot.classList.contains("turned");
+    setMood(turned ? "" : MOOD_OF[kind] ?? "");
     const list = LINES[turned ? "wall" : kind];
     const fresh = list.filter((t) => !recent.includes(t));
     let line = fresh[Math.floor(Math.random() * fresh.length)];
@@ -4364,16 +4437,38 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   touch.addEventListener("click", () => {
     const now = Date.now();
     if (now - petAt < 500) return; // 撫でた終わりはタップに数えない
+    if (!mascot.classList.contains("turned")) {
+      warm();
+      if (isUpset()) {
+        grump();
+        return;
+      }
+    }
     taps = [...taps.filter((t) => now - t < 2500), now];
     speak(taps.length >= 5 ? "many" : "tap", false);
     if (!calm.matches) body.animate([{ transform: "none" }, { transform: "scale(1.08, 0.9)" }, { transform: "translateY(-14px) scale(0.96, 1.05)" }, { transform: "none" }], { duration: 380, easing: "ease-out" });
   });
 
+  let strokedAt = 0;
   function pet() {
-    petAt = Date.now();
-    if (!mascot.classList.contains("happy")) speak("pet", true); // 撫で続けている間は、同じ表情のまま
-    else if (soundOn && audio?.state === "running") purr();
-    if (mascot.classList.contains("happy")) hearts();
+    const now = petAt = Date.now();
+    if (mascot.classList.contains("turned")) {
+      speak("pet", false);
+      return;
+    }
+    if (now - strokedAt < 700) return; // 速く動かしても、数えるのは一定の間隔
+    strokedAt = now;
+    warm();
+    if (isUpset()) {
+      grump();
+      return;
+    }
+    const kind = heat >= 5 ? "shy" : "pet"; // 撫で続けると照れる
+    if (kind === "shy" ? mood !== "shy" : !mascot.classList.contains("happy")) {
+      speak(kind, kind === "pet"); // 撫で続けている間は、同じ表情のまま
+      if (kind === "shy") cry("shy");
+    } else if (soundOn && audio?.state === "running") purr();
+    hearts();
   }
 
   // スマホ：長押しで撫でる。指を置いている間は続く
@@ -4460,10 +4555,12 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     updateTurn(); // 自動入力など、イベントが届かない変化も拾う
     const now = Date.now();
     if (document.hidden || !mascot.offsetParent || document.querySelector("dialog[open]")) return;
+    if (mood === "angry" || mood === "sulk") return;
     if (["turned", "sleep", "talk"].some((c) => mascot.classList.contains(c))) return;
     const idle = now - activeAt;
     if (idle > SLEEP_MS) {
       hush();
+      setMood("");
       look(0, 0.3);
       say.textContent = "Zzz…";
       mascot.classList.add("sleep");

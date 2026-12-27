@@ -2747,3 +2747,25 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 .mc-turn .mc-back { opacity: 0; transition: opacity 0s 0.22s; }
 .mascot.turned .mc-front { opacity: 0; }
 .mascot.turned .mc-back { opacity: 1; }
+
+/* ---------- ハクたんの感情 ---------- */
+.mc-m { display: none; fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.mascot:is(.mood-angry, .mood-shy, .mood-sad, .mood-surprise, .mood-dizzy) .mc-mouth, .mascot.mood-dizzy .mc-blink { display: none; }
+.mascot.mood-angry .mc-m-angry, .mascot.mood-shy .mc-m-shy, .mascot.mood-sad .mc-m-sad, .mascot.mood-surprise .mc-m-surprise, .mascot.mood-dizzy .mc-m-dizzy { display: block; }
+.mascot.mood-angry .mc-m-angry path { stroke: #ff6b6b; }
+.mascot .mc-vein { stroke: #ff4d5e; stroke-width: 5; transform-origin: 129px 29px; animation: mcVein 0.5s ease-in-out infinite alternate; }
+.mascot.mood-angry .mc-cheek { fill: #ff4d5e; opacity: 1; }
+.mascot.mood-shy .mc-cheek { fill: #ff5f8f; opacity: 1; }
+.mc-cheek ellipse { transform-box: fill-box; transform-origin: center; transition: transform 0.25s; }
+.mascot.mood-shy .mc-cheek ellipse { transform: scale(1.7, 1.6); }
+.mc-tear { fill: #7fd4ff; stroke: none; animation: mcTear 1.4s ease-in infinite; }
+.mascot.mood-surprise .mc-pupils > circle { transform-box: fill-box; transform-origin: center; transform: scale(0.6); }
+.mascot.mood-surprise .mc-m-surprise ellipse { fill: #ff8fb3; stroke-width: 2.5; }
+.mascot.mood-dizzy .mc-m-dizzy { transform-origin: 80px 80px; animation: mcSway 0.5s ease-in-out infinite alternate; }
+.mascot.mood-angry .mc-say { border-color: #ff4d5e; }
+.mascot.mood-sulk .mc-turn { transform: rotateY(180deg); }
+.mascot.mood-sulk .mc-front { opacity: 0; }
+.mascot.mood-sulk .mc-back { opacity: 1; }
+@keyframes mcVein { from { transform: scale(0.85); } to { transform: scale(1.15); } }
+@keyframes mcTear { 0% { transform: translateY(-3px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(12px); opacity: 0; } }
+@keyframes mcSway { from { transform: rotate(-6deg); } to { transform: rotate(6deg); } }
