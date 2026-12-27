@@ -3085,17 +3085,39 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   panel.querySelectorAll(".theme-opt").forEach((o) => o.addEventListener("click", () => open(false)));
 })();
 
-// --- フッターの仮リンク（X・寄付：URL 未設定なら準備中トースト） ---
+// --- フッター：X 仮リンクのガード＋PayPay ID コピー ---
 (function () {
-  const guard = (el, msg) => {
-    if (!el) return;
-    el.addEventListener("click", (e) => {
-      if (el.getAttribute("href") === "#") {
+  const x = document.getElementById("footerX");
+  if (x) {
+    x.addEventListener("click", (e) => {
+      if (x.getAttribute("href") === "#") {
         e.preventDefault();
-        if (typeof showToast === "function") showToast(msg);
+        if (typeof showToast === "function") showToast("X のアカウントは準備中です");
       }
     });
-  };
-  guard(document.getElementById("footerX"), "X のアカウントは準備中です");
-  guard(document.getElementById("footerDonate"), "寄付リンクは準備中です");
+  }
+
+  const copyBtn = document.getElementById("payIdCopy");
+  const payId = document.getElementById("payId");
+  if (copyBtn && payId) {
+    copyBtn.addEventListener("click", async () => {
+      const id = payId.textContent.trim();
+      let ok = false;
+      try {
+        await navigator.clipboard.writeText(id);
+        ok = true;
+      } catch {
+        try {
+          const r = document.createRange();
+          r.selectNodeContents(payId);
+          const sel = getSelection();
+          sel.removeAllRanges();
+          sel.addRange(r);
+          ok = document.execCommand("copy");
+          sel.removeAllRanges();
+        } catch {}
+      }
+      if (typeof showToast === "function") showToast(ok ? "PayPay ID をコピーしました" : "コピーできませんでした", !ok);
+    });
+  }
 })();

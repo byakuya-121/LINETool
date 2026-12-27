@@ -521,7 +521,6 @@ const STATIC_FILES = {
   "/img/logo.jpg": ["img/logo.jpg", "image/jpeg"],
   "/img/ogp.jpg": ["img/ogp.jpg", "image/jpeg"],
   "/img/line-logo.svg": ["img/line-logo.svg", "image/svg+xml"],
-  "/img/paypay-qr.png": ["img/paypay-qr.png", "image/png"],
   "/img/support-qr.png": ["img/support-qr.png", "image/png"],
   "/img/welcome.webp": ["img/welcome.webp", "image/webp"],
   "/img/deco-left.gif": ["img/deco-left.gif", "image/gif"],

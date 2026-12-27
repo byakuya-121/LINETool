@@ -984,14 +984,12 @@
   </div>
   <div class="footer-donate-wrap">
     <p class="footer-donate-title">PayPay で応援 📱</p>
-    <a class="footer-qr" href="https://qr.paypay.ne.jp/p2p01_zui3XG4g0zC9aLQS" target="_blank" rel="noopener noreferrer" aria-label="PayPay を開く">
-      <img src="/img/paypay-qr.png" alt="PayPay 送金用QRコード" width="150" height="150" loading="lazy">
-    </a>
-    <a class="footer-donate" id="footerDonate" href="https://qr.paypay.ne.jp/p2p01_zui3XG4g0zC9aLQS" target="_blank" rel="noopener noreferrer">
-      <span class="footer-donate-ico">💰</span>
-      <span>PayPayで応援する</span>
-    </a>
-    <p class="footer-donate-note">スマホはボタン、PC は QR を読み取ってどうぞ。無理のない範囲で応援いただけるとうれしいです。</p>
+    <div class="footer-payid">
+      <span class="footer-payid-label">PayPay ID</span>
+      <code class="footer-payid-value" id="payId">itosyun</code>
+      <button class="footer-payid-copy" id="payIdCopy" type="button" aria-label="PayPay ID をコピー">コピー</button>
+    </div>
+    <p class="footer-donate-note">PayPay アプリで上記 ID 宛てに送れます。無理のない範囲で応援いただけるとうれしいです。</p>
   </div>
   <p class="footer-copy">© 2026 Byakuya Bot Tool ・ Powered by @evex-dev/linejs</p>
 </footer>
