@@ -3005,3 +3005,46 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   addEventListener("resize", fitAaArt, { passive: true });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitAaArt);
 })();
+
+// --- カラーテーマ切替（ヘッダーの 🎨 テーマ） ---
+(function () {
+  const btn = document.getElementById("themeBtn");
+  const menu = document.getElementById("themeMenu");
+  if (!btn || !menu) return;
+  const opts = [...menu.querySelectorAll(".theme-opt")];
+  const THEME_KEY = "lt_theme";
+
+  function current() {
+    return document.documentElement.getAttribute("data-theme") || "green";
+  }
+  function applyTheme(name) {
+    if (name && name !== "green") document.documentElement.setAttribute("data-theme", name);
+    else document.documentElement.removeAttribute("data-theme");
+    try { localStorage.setItem(THEME_KEY, name || "green"); } catch {}
+    const cur = current();
+    opts.forEach((o) => o.setAttribute("aria-checked", String(o.dataset.theme === cur)));
+  }
+  function openMenu(open) {
+    menu.classList.toggle("hidden", !open);
+    btn.setAttribute("aria-expanded", String(open));
+  }
+
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openMenu(menu.classList.contains("hidden"));
+  });
+  opts.forEach((o) => o.addEventListener("click", () => {
+    applyTheme(o.dataset.theme);
+    openMenu(false);
+    if (typeof showToast === "function") showToast(`テーマを変更しました`);
+  }));
+  document.addEventListener("click", (e) => {
+    if (!menu.classList.contains("hidden") && !menu.contains(e.target) && e.target !== btn) openMenu(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") openMenu(false);
+  });
+
+  // 起動時の状態を反映（data-theme は head のスクリプトで適用済み）
+  applyTheme(current());
+})();
