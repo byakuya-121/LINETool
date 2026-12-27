@@ -2750,8 +2750,8 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 
 /* ---------- ハクたんの感情 ---------- */
 .mc-m { display: none; fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
-.mascot:is(.mood-angry, .mood-shy, .mood-sad, .mood-surprise, .mood-dizzy) .mc-mouth, .mascot.mood-dizzy .mc-blink { display: none; }
-.mascot.mood-angry .mc-m-angry, .mascot.mood-shy .mc-m-shy, .mascot.mood-sad .mc-m-sad, .mascot.mood-surprise .mc-m-surprise, .mascot.mood-dizzy .mc-m-dizzy { display: block; }
+.mascot:is(.mood-angry, .mood-shy, .mood-sad, .mood-cry, .mood-surprise, .mood-dizzy) .mc-mouth, .mascot:is(.mood-dizzy, .mood-cry) .mc-blink { display: none; }
+.mascot.mood-angry .mc-m-angry, .mascot.mood-shy .mc-m-shy, .mascot.mood-sad .mc-m-sad, .mascot.mood-cry .mc-m-cry, .mascot.mood-surprise .mc-m-surprise, .mascot.mood-dizzy .mc-m-dizzy { display: block; }
 .mascot.mood-angry .mc-m-angry path { stroke: #ff6b6b; }
 .mascot .mc-vein { stroke: #ff4d5e; stroke-width: 5; transform-origin: 129px 29px; animation: mcVein 0.5s ease-in-out infinite alternate; }
 .mascot.mood-angry .mc-cheek { fill: #ff4d5e; opacity: 1; }
@@ -2854,3 +2854,11 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 .mascot.talk .mc-say.more, .dev-say.more { pointer-events: auto; }
 @keyframes sayMore { from { transform: translateX(-2px); opacity: 0.8; } to { transform: translateX(3px); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { :is(.mc-say, .dev-say).more::after { animation: none; } }
+
+/* 泣く */
+.mc-m-cry .mc-stream { stroke: #7fd4ff; stroke-width: 7; stroke-dasharray: 9 5; animation: mcStream 0.5s linear infinite; }
+.mc-m-cry .mc-wail { fill: #ff8fb3; stroke-width: 2.5; }
+.mascot.mood-cry .mc-body { animation: mcSob 0.32s ease-in-out infinite alternate; }
+.mascot.mood-cry .mc-say { border-color: #7fd4ff; }
+@keyframes mcStream { to { stroke-dashoffset: -14; } }
+@keyframes mcSob { from { translate: 0 0; } to { translate: 0 3px; } }

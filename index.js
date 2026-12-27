@@ -4348,11 +4348,27 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
       ["作者さ〜ん！", "撫でて〜！"],
       ["応援してくれると", "ぼくもうれしい！"],
     ],
+    worry: [ // 仲良くなると話す、開発者の心配
+      ["byakuya氏", "ちゃんと寝てるかな"],
+      ["作者さん", "ごはん食べたかな…"],
+      ["バイトの前なのに", "また開発してた…"],
+      ["むりしてないかな", "ちょっと心配…"],
+      ["作者さんもね", "撫でてあげたいな"],
+      ["夜中にぼくの", "修正してるんだよ…"],
+    ],
+    comfort: [["ぐすっ…ありがとう", "やさしいね"], ["なでなでで", "元気でた！"], ["いっしょに", "応援してくれる？"]],
     yawn: ["ふぁ〜…", "ねむい…", "ふにゃぁ…", "おふとん…", ["ふぁ〜…", "寝てないよ？"]],
     dance: ["♪〜♪〜", "おどっちゃお♪", "ノリノリ♪", "ピッピッピッ♪", "しっぽフリフリ♪"],
     wake: ["はっ！起きてるよ！", "ね、寝てないよ！？", "おかえり！", "むにゃ…あっ！", "待ってたよ〜！", ["いい夢みてた…", "おさかなの夢"]],
     wall: ["見てないってば！", "今は見ないよ〜", "入力おわった？", "壁とお話し中…", "れんが、かぞえ中", "しっぽで返事するね", "ゆっくりでいいよ", ["見てないよ", "ほんとだよ"]],
   };
+  // もっと仲良くなると打ち明ける話。[セリフ, 何番目から泣くか]。1つ目がいちばん最初の話
+  const STORIES = [
+    [["実はね…", "byakuya氏は", "このツールを", "頑張って開発してるんだ！", "寝る時間や", "バイトの前なのに…", "どうして…", "うわぁぁん！"], 6],
+    [["ねえ、聞いて…", "byakuya氏ね", "また夜ふかし", "してたんだ…", "ちゃんと寝てほしいよ", "ぐすん…"], 4],
+    [["ぼくが直るたびに", "作者さんの寝る時間", "へってるのかな…", "ごめんね…", "うぅ…"], 3],
+    [["バイトでつかれて", "帰ってきたのに", "またぼくを", "直してくれたの…", "うれしいけど", "心配だよぉ…"], 4],
+  ];
   function greeting() {
     const h = new Date().getHours();
     if (h < 4) return ["もうおそいよ〜", "ちゃんと寝てね"];
@@ -4373,8 +4389,8 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   let greeted = false;
   const recent = []; // 最近のセリフ。しばらく繰り返さない
   // 気分。[表情を続ける時間, 声]。怒りとすねは、放っておくと仲直りする
-  const MOODS = { angry: 6000, sulk: 7000, shy: 3000, sad: 4000, surprise: 1300, dizzy: 2400 };
-  const MOOD_OF = { angry: "angry", sulk: "sulk", shy: "shy", miss: "sad", fail: "sad", wake: "surprise", many: "dizzy" };
+  const MOODS = { angry: 6000, sulk: 7000, shy: 3000, sad: 4000, cry: 60000, surprise: 1300, dizzy: 2400 };
+  const MOOD_OF = { angry: "angry", sulk: "sulk", shy: "shy", miss: "sad", fail: "sad", worry: "sad", wake: "surprise", many: "dizzy" };
   let mood = "";
   let moodTimer = 0;
   function setMood(name) {
@@ -4390,6 +4406,47 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
       heat = 0;
       speak("forgive", true);
     }, MOODS[mood]);
+  }
+  // 仲良し度。やさしくかまうほど増えて、次に来たときも残る。怒らせている間は増えない
+  const BOND_KEY = "lt_mascot_bond";
+  const BOND_WORRY = 8; // 開発者の心配を話し始める
+  const BOND_STORY = 20; // 泣きながら打ち明ける。そのあとは25回ごと
+  let bond = 0;
+  try { bond = Math.max(0, Math.floor(Number(localStorage.getItem(BOND_KEY)))) || 0; } catch {}
+  let confiding = false; // 打ち明け話の途中
+  let comforted = false;
+  function closer(quiet) { // 特別な話をしたら true。quiet は、ほかのセリフの途中でない
+    bond++;
+    try { localStorage.setItem(BOND_KEY, String(bond)); } catch {}
+    if (bond >= BOND_STORY && (bond - BOND_STORY) % 25 === 0) {
+      confide();
+      return true;
+    }
+    if (!quiet || bond < BOND_WORRY || Math.random() > 0.25) return false;
+    touchedAt = Date.now();
+    speak("worry", false);
+    cry("worry");
+    return true;
+  }
+  function confide() {
+    const [line, tears] = bond === BOND_STORY ? STORIES[0] : STORIES[Math.floor(Math.random() * STORIES.length)];
+    touchedAt = Date.now();
+    hush();
+    confiding = true;
+    comforted = false;
+    setMood("sad");
+    mascot.classList.add("talk");
+    tell(say, line, () => {
+      const thanks = comforted;
+      hush();
+      setMood("");
+      if (thanks) speak("comfort", true);
+    }, (n) => {
+      if (n >= tears && mood !== "cry") {
+        setMood("cry");
+        cry("cry");
+      }
+    });
   }
   // かまわれすぎ度。触ると増えて、時間で下がる
   let heat = 0;
@@ -4417,17 +4474,20 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     el.classList.toggle("more", !!next);
     el.onclick = next && ((e) => { e.stopPropagation(); next(); });
   }
-  function tell(el, line, done) {
+  function tell(el, line, done, onPart) {
     const parts = [line].flat();
+    let n = 0;
     (function next() {
       clearTimeout(el.talkTimer);
       const text = parts.shift();
+      onPart?.(n++);
       const more = parts.length > 0;
       put(el, text, more ? next : null);
       el.talkTimer = setTimeout(more ? next : done, more ? 1900 : 2400);
     })();
   }
   function hush() {
+    confiding = false;
     clearTimeout(say.talkTimer);
     put(say, say.textContent);
     mascot.classList.remove("talk", "happy", "yawn", "dance", "guide");
@@ -4528,6 +4588,8 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     src.stop(t + length);
   }
   const VOICES = {
+    worry: [() => mew([[0, 640, 900], [0.14, 720, 1300], [0.45, 460, 700]], 0.55)], // ミャァ…
+    cry: [() => { mew([[0, 620, 900], [0.22, 820, 1700], [0.75, 400, 600]], 0.8); mew([[0, 700, 1000], [0.08, 760, 1300], [0.16, 560, 800]], 0.5, 0.95); mew([[0, 660, 900], [0.25, 780, 1600], [0.85, 360, 600]], 0.7, 1.25); }], // ミャァァン、ヒック、ミャァァ…
     angry: [
       () => hiss(0.55, 4200, 0.8), // シャーッ
       () => { mew([[0, 480, 900], [0.08, 620, 1700], [0.3, 330, 700]], 1.1); hiss(0.25, 3600, 0.4, 0.05); }, // ギニャッ
@@ -4565,6 +4627,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
 
   let touchedAt = Date.now();
   function speak(kind, happy) {
+    confiding = false;
     if (["tap", "many", "pet"].includes(kind)) {
       touchedAt = Date.now();
       cry(mascot.classList.contains("turned") ? "wall" : kind);
@@ -4604,6 +4667,10 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   touch.addEventListener("click", () => {
     const now = Date.now();
     if (now - petAt < 500) return; // 撫でた終わりはタップに数えない
+    if (confiding) { // 打ち明け話の途中は、さえぎらずに次へ進む
+      say.onclick?.(new Event("click"));
+      return;
+    }
     if (!mascot.classList.contains("turned")) {
       warm();
       if (isUpset()) {
@@ -4612,7 +4679,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
       }
     }
     taps = [...taps.filter((t) => now - t < 2500), now];
-    speak(taps.length >= 5 ? "many" : "tap", false);
+    if (mascot.classList.contains("turned") || taps.length >= 5 || !closer(greeted)) speak(taps.length >= 5 ? "many" : "tap", false);
     if (!calm.matches) body.animate([{ transform: "none" }, { transform: "scale(1.08, 0.9)" }, { transform: "translateY(-14px) scale(0.96, 1.05)" }, { transform: "none" }], { duration: 380, easing: "ease-out" });
   });
 
@@ -4625,11 +4692,17 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     }
     if (now - strokedAt < 700) return; // 速く動かしても、数えるのは一定の間隔
     strokedAt = now;
+    if (confiding) { // 泣いているときに撫でると、なぐさめになる
+      comforted = true;
+      hearts();
+      return;
+    }
     warm();
     if (isUpset()) {
       grump();
       return;
     }
+    if (closer(!mascot.classList.contains("talk"))) return;
     const kind = heat >= 5 ? "shy" : "pet"; // 撫で続けると照れる
     if (kind === "shy" ? mood !== "shy" : !mascot.classList.contains("happy")) {
       speak(kind, kind === "pet"); // 撫で続けている間は、同じ表情のまま
