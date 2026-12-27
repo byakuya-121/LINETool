@@ -519,6 +519,7 @@ const STATIC_FILES = {
   "/style.css": ["style.css", "text/css; charset=utf-8"],
   "/index.js": ["index.js", "text/javascript; charset=utf-8"],
   "/img/logo.jpg": ["img/logo.jpg", "image/jpeg"],
+  "/img/ogp.jpg": ["img/ogp.jpg", "image/jpeg"],
   "/img/support-qr.png": ["img/support-qr.png", "image/png"],
   "/img/welcome.webp": ["img/welcome.webp", "image/webp"],
   "/img/deco-left.gif": ["img/deco-left.gif", "image/gif"],
