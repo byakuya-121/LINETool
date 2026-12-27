@@ -2634,3 +2634,52 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 @media (prefers-reduced-motion: reduce) { .gd-hero .gd-shield { animation: none !important; } }
 /* スマホでは、ヘッダーが画面をふさいだままにならないよう一緒に流す */
 @media (max-width: 600px) { .topbar { position: relative; } }
+
+/* ---------- Bot のキャラクター（ログイン前の画面だけ） ---------- */
+.mascot { display: none; position: relative; z-index: 2; width: 100%; max-width: 520px; margin: 0 auto; pointer-events: none; }
+.mascot:has(~ #termsCard:not(.hidden)), .mascot:has(~ #loginCard:not(.hidden)) { display: block; }
+.mc-body { position: absolute; right: calc(100% + 34px); top: 150px; width: 190px; height: 240px; }
+.mc-float { position: absolute; left: 50%; bottom: 14px; width: 176px; margin-left: -88px; perspective: 700px; animation: mcFloat 3.6s ease-in-out infinite; }
+.mc-turn { position: relative; transform-style: preserve-3d; transition: transform 0.6s cubic-bezier(.5, 0, .2, 1.25); }
+.mc-turn svg { display: block; width: 100%; height: auto; overflow: visible; backface-visibility: hidden; -webkit-backface-visibility: hidden; filter: drop-shadow(0 0 10px rgba(var(--neon-rgb), 0.35)); }
+.mc-back { position: absolute; inset: 0; transform: rotateY(180deg); }
+.mascot.turned .mc-turn { transform: rotateY(180deg) scale(0.92); }
+.mc-line { fill: none; stroke: var(--neon); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.mc-shell { fill: #f4f8ff; }
+.mc-inner { fill: rgba(var(--neon3-rgb), 0.55); stroke: none; }
+.mc-visor { fill: #0a111c; }
+.mc-glare { fill: none; stroke: rgba(255, 255, 255, 0.3); stroke-width: 4; stroke-linecap: round; }
+.mc-eye { fill: #fff; }
+.mc-pupils { fill: #0a111c; }
+.mc-pupils > circle { stroke: var(--neon); stroke-width: 2.5; }
+.mc-spark { fill: #fff; }
+.mc-mouth { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.mc-cheek { fill: #ff8fb3; opacity: 0.8; }
+.mc-heart { fill: var(--neon); }
+.mc-screw { fill: rgba(var(--neon-rgb), 0.7); }
+.mc-head { transform-origin: 80px 118px; }
+.mc-blink { transform-origin: 80px 74px; animation: mcBlink 4.6s infinite; }
+.mc-arm-r { transform-origin: 110px 130px; animation: mcWave 5.5s ease-in-out infinite; }
+.mc-tail { transform-origin: 88px 156px; animation: mcTail 1.4s ease-in-out infinite alternate; }
+.mc-shadow { position: absolute; left: 50%; bottom: 0; width: 96px; height: 13px; margin-left: -48px; border-radius: 50%; background: rgba(var(--neon-rgb), 0.28); filter: blur(4px); animation: mcShadow 3.6s ease-in-out infinite; }
+.mc-wall { position: absolute; left: -8px; right: -8px; bottom: 6px; width: calc(100% + 16px); fill: none; stroke: rgba(var(--neon-rgb), 0.45); stroke-width: 2; opacity: 0; transform: translateY(24px) scaleY(0.4); transform-origin: 50% 100%; transition: transform 0.4s ease, opacity 0.3s ease; }
+.mc-brick { fill: color-mix(in srgb, var(--neon) 16%, var(--sheet, #0b1016)); }
+.mascot.turned .mc-wall { opacity: 1; transform: none; }
+.mc-say { position: absolute; z-index: 1; left: 50%; top: -14px; padding: 5px 14px; border: 1px solid var(--neon); border-radius: 999px; background: var(--sheet, #0b1016); color: var(--ink); font-size: 13px; font-weight: 700; white-space: nowrap; opacity: 0; transform: translate(-50%, 8px); transition: opacity 0.25s, transform 0.25s; }
+.mascot.turned .mc-say { opacity: 1; transform: translate(-50%, 0); transition-delay: 0.35s; }
+@keyframes mcFloat { 50% { transform: translateY(-9px); } }
+@keyframes mcShadow { 50% { transform: scale(0.82); opacity: 0.65; } }
+@keyframes mcBlink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.08); } }
+@keyframes mcWave { 0%, 78%, 100% { transform: rotate(0); } 83%, 93% { transform: rotate(-38deg); } 88% { transform: rotate(-14deg); } }
+@keyframes mcTail { from { transform: rotate(-7deg); } to { transform: rotate(9deg); } }
+/* 横に置けない幅では、カードの上のふちに乗せる */
+@media (max-width: 960px) {
+  .mascot { height: 104px; }
+  .mc-body { right: 18px; top: auto; bottom: -6px; width: 100px; height: 122px; }
+  .mc-float { width: 92px; margin-left: -46px; bottom: 6px; }
+  .mc-say { left: auto; right: 104%; top: 34px; transform: translate(8px, 0); }
+  .mascot.turned .mc-say { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot *, .mascot { animation: none !important; transition: none !important; }
+}

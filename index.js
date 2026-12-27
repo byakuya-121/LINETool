@@ -4075,3 +4075,61 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   document.addEventListener("visibilitychange", update);
   update();
 })();
+
+// ---------- Bot のキャラクター（ログイン前の画面） ----------
+// 目がカーソルを追う。パスワードやトークンの欄を使っている間と、文字を表示している間は壁を向く。
+(() => {
+  const mascot = $("mascot");
+  if (!mascot) return;
+  const eyes = mascot.querySelector(".mc-eyes");
+  const pupils = mascot.querySelector(".mc-pupils");
+  const head = mascot.querySelector(".mc-head");
+  const front = mascot.querySelector(".mc-front");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const pos = { x: 0, y: 0 };
+  let goal = { x: 0, y: 0 };
+  let raf = 0;
+
+  function draw() {
+    raf = 0;
+    const k = calm.matches ? 1 : 0.18;
+    pos.x += (goal.x - pos.x) * k;
+    pos.y += (goal.y - pos.y) * k;
+    eyes.style.transform = `translate(${pos.x * 6}px, ${pos.y * 5}px)`;
+    pupils.style.transform = `translate(${pos.x * 4}px, ${pos.y * 6}px)`;
+    head.style.transform = `translate(${pos.x * 3}px, ${pos.y * 2}px) rotate(${pos.x * 4}deg)`;
+    if (Math.abs(goal.x - pos.x) + Math.abs(goal.y - pos.y) > 0.004) raf = requestAnimationFrame(draw);
+  }
+  function lookAt(x, y) {
+    if (!mascot.offsetParent) return; // ログイン後は表示していない
+    const r = front.getBoundingClientRect();
+    const dx = x - (r.left + r.width / 2);
+    const dy = y - (r.top + r.height * 0.4);
+    const far = Math.hypot(dx, dy) || 1;
+    const pull = Math.min(1, far / 160);
+    goal = { x: (dx / far) * pull, y: (dy / far) * pull };
+    raf ||= requestAnimationFrame(draw);
+  }
+  addEventListener("pointermove", (e) => lookAt(e.clientX, e.clientY), { passive: true });
+  addEventListener("pointerdown", (e) => lookAt(e.clientX, e.clientY), { passive: true });
+  document.documentElement.addEventListener("pointerleave", () => {
+    goal = { x: 0, y: 0 };
+    raf ||= requestAnimationFrame(draw);
+  });
+
+  const secrets = [...document.querySelectorAll("#loginCard .pw-wrap")];
+  function updateTurn() {
+    const using = secrets.some((w) => w.contains(document.activeElement));
+    const showing = secrets.some((w) => w.offsetParent && w.querySelector("input").type === "text" && w.querySelector("input").value);
+    mascot.classList.toggle("turned", using || showing);
+  }
+  document.addEventListener("focusin", (e) => {
+    updateTurn();
+    if (!e.target.matches("input, select, textarea")) return;
+    const r = e.target.getBoundingClientRect(); // キーボードで移ったときも、その欄を見る
+    lookAt(r.left + r.width / 2, r.top + r.height / 2);
+  });
+  document.addEventListener("focusout", () => setTimeout(updateTurn));
+  $("loginCard").addEventListener("input", updateTurn);
+  $("loginCard").addEventListener("click", () => setTimeout(updateTurn));
+})();
