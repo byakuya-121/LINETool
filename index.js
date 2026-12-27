@@ -4676,3 +4676,31 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     e.returnValue = ""; // 古いブラウザ向け
   });
 })();
+
+// ---------- ログインの枠のアニメーション（PC だけ） ----------
+// ふちを走る光と長押しの充電は CSS。ここでは、押した所から広がる波と、枠の傾きを出す
+(() => {
+  const fx = $("loginFx");
+  const pc = matchMedia("(hover: hover) and (pointer: fine) and (min-width: 961px) and (prefers-reduced-motion: no-preference)");
+  loginCard.addEventListener("pointerdown", (e) => {
+    if (!pc.matches || e.pointerType !== "mouse" || e.button !== 0) return;
+    const r = loginCard.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    const wave = document.createElement("span");
+    wave.className = "lc-wave";
+    wave.style.left = `${x}px`;
+    wave.style.top = `${y}px`;
+    fx.append(wave);
+    setTimeout(() => wave.remove(), 900);
+    if (e.target.closest("select, .hold-btn")) return; // 動くと、選択肢の位置や長押しの判定がずれる
+    const tiltX = (0.5 - y / r.height) * 5;
+    const tiltY = (x / r.width - 0.5) * 5;
+    loginCard.animate([
+      { transform: "perspective(900px)" },
+      { transform: `perspective(900px) rotateX(${tiltX}deg) rotateY(${tiltY}deg) scale(0.988)`, offset: 0.3 },
+      { transform: `perspective(900px) rotateX(${-tiltX * 0.25}deg) rotateY(${-tiltY * 0.25}deg) scale(1.004)`, offset: 0.65 },
+      { transform: "perspective(900px)" },
+    ], { duration: 480, easing: "ease-out" });
+  });
+})();

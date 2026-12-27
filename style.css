@@ -2777,3 +2777,25 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 
 .plan-wrap[hidden] { display: none; }
 .ping-badge:has(+ .plan-wrap[hidden]) { margin-right: auto; }
+
+/* ---------- ログインの枠のアニメーション（PC だけ） ---------- */
+@property --lc-turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.lc-fx { display: none; }
+@media (hover: hover) and (pointer: fine) and (min-width: 961px) and (prefers-reduced-motion: no-preference) {
+  #loginCard { position: relative; transition: box-shadow 0.35s ease; }
+  .lc-fx { display: block; position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+  /* ふちを走る2本の光。中を抜いて、線だけ残す */
+  .lc-fx::before {
+    content: ""; position: absolute; inset: 0; padding: 2px; border-radius: inherit; opacity: 0; transition: opacity 0.35s ease;
+    background: conic-gradient(from var(--lc-turn), transparent 0 60deg, rgba(var(--neon-rgb), 0.25) 90deg, var(--neon) 118deg, #fff 122deg, transparent 126deg 240deg, rgba(var(--neon-rgb), 0.2) 270deg, var(--neon-2) 298deg, #fff 302deg, transparent 306deg);
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    animation: lcRun 3.2s linear infinite paused;
+  }
+  #loginCard:is(:focus-within, :has(.hold-btn:active, #loginBtn:disabled)) .lc-fx::before { opacity: 1; animation-play-state: running; }
+  #loginCard:focus-within { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 38px rgba(var(--neon-rgb), 0.26); }
+  #loginCard:has(.hold-btn:active, #loginBtn:disabled) .lc-fx::before { animation-duration: 0.9s; padding: 3px; }
+  #loginCard:has(.hold-btn:active) { box-shadow: 0 0 0 1px rgba(var(--neon-rgb), 0.5), 0 0 64px rgba(var(--neon-rgb), 0.5); transition-duration: 1s; }
+  .lc-wave { position: absolute; width: 1100px; height: 1100px; margin: -550px 0 0 -550px; border-radius: 50%; background: radial-gradient(circle, transparent 42%, rgba(var(--neon-rgb), 0.16) 58%, rgba(var(--neon-rgb), 0.5) 68%, transparent 70%); animation: lcWave 0.85s ease-out both; }
+}
+@keyframes lcRun { to { --lc-turn: 360deg; } }
+@keyframes lcWave { from { transform: scale(0); opacity: 1; } to { transform: scale(1); opacity: 0; } }
