@@ -2728,3 +2728,9 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 .mascot.sleep .mc-arm-r { animation: none; }
 @keyframes mcDance { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg) translateY(-4px); } }
 @media (max-width: 960px) { .mascot.sleep .mc-say { transform: none; } }
+
+/* 名札 */
+.mc-name, .rw-name { padding: 1px 12px; border: 1px solid rgba(var(--neon-rgb), 0.6); border-radius: 999px; background: var(--sheet, #0b1016); color: var(--ink); font-size: 13px; font-weight: 700; line-height: 1.6; white-space: nowrap; }
+.mc-name { position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); }
+.rw-name { display: inline-block; margin-bottom: 8px; }
+@media (max-width: 960px) { .mc-name { left: auto; right: 104%; top: auto; bottom: 14px; transform: none; font-size: 12px; } }
