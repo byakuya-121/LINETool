@@ -2698,3 +2698,33 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
   .mascot.talk .mc-say { transform: none; }
   .mc-love { top: 14px; font-size: 15px; }
 }
+
+/* ---------- 再読み込みの前の確認 ---------- */
+.rw-dialog { --rw: var(--neon); width: min(420px, 92vw); max-height: 92vh; padding: 0; overflow: auto; border: 2px solid var(--rw); border-radius: 20px; background: var(--sheet, #0b1016); color: var(--ink); box-shadow: 0 0 36px color-mix(in srgb, var(--rw) 40%, transparent); }
+.rw-dialog.danger { --rw: var(--warn, #ffcf6b); }
+.rw-dialog::backdrop { background: rgba(5, 8, 12, 0.72); }
+.rw-dialog[open] { animation: rwIn 0.25s ease-out; }
+.rw-in { padding: 22px; text-align: center; }
+.rw-bot { width: 124px; margin: 0 auto 12px; }
+.rw-bot svg { display: block; width: 100%; height: auto; overflow: visible; filter: drop-shadow(0 0 8px rgba(var(--neon-rgb), 0.35)); }
+.rw-dialog.danger .rw-bot { animation: rwShake 0.5s ease 0.15s 2; }
+.rw-dialog h2 { margin: 0; font-size: 20px; line-height: 1.4; color: var(--ink); }
+.rw-dialog p { margin: 8px 0 18px; font-size: 14px; line-height: 1.7; color: color-mix(in srgb, var(--ink) 80%, transparent); }
+.rw-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rw-foot .btn { width: 100%; min-height: 48px; margin: 0; padding: 10px; font-size: 15px; }
+@keyframes rwIn { from { opacity: 0; transform: translateY(14px) scale(0.96); } }
+@keyframes rwShake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-6deg); } 75% { transform: rotate(6deg); } }
+@media (prefers-reduced-motion: reduce) { .rw-dialog, .rw-dialog * { animation: none !important; } }
+
+/* 放っておかれたとき */
+.mc-doze, .mc-yawn { display: none; }
+.mc-doze { fill: none; stroke: #fff; stroke-width: 4.5; stroke-linecap: round; }
+.mc-yawn { fill: #ff8fb3; stroke: #fff; stroke-width: 2.5; }
+.mascot:is(.sleep, .yawn) .mc-blink, .mascot.yawn .mc-mouth { display: none; }
+.mascot:is(.sleep, .yawn) .mc-doze, .mascot.yawn .mc-yawn { display: block; }
+.mascot.dance .mc-front { transform-origin: 50% 90%; animation: mcDance 0.6s ease-in-out infinite; }
+.mascot.sleep .mc-say { opacity: 0.9; transform: translate(-50%, 0); }
+.mascot.sleep .mc-float { animation-duration: 6s; }
+.mascot.sleep .mc-arm-r { animation: none; }
+@keyframes mcDance { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg) translateY(-4px); } }
+@media (max-width: 960px) { .mascot.sleep .mc-say { transform: none; } }

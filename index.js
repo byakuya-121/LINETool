@@ -137,6 +137,10 @@ function setStatus(kind, text) {
   statusText.textContent = text;
 }
 
+// 再読み込みで失われるもの。くり返し送信はこの画面が回しているので、閉じると残りが送られない
+let localSends = 0;
+const drafts = new Set(); // 書きかけの文章欄
+
 async function api(path, body) {
   const res = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
@@ -145,6 +149,8 @@ async function api(path, body) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok && res.status !== 202) throw new Error(data.error || `エラー (${res.status})`);
+  const sentTexts = Object.values(body ?? {});
+  for (const el of drafts) if (sentTexts.includes(el.value.trim()) || sentTexts.includes(el.value)) drafts.delete(el); // 送れた文章は書きかけではない
   return data;
 }
 
@@ -1064,6 +1070,7 @@ async function submitSend() {
   stopBtn.classList.toggle("hidden", count === 1);
   setMsg(sendMsg, "");
   let sent = 0;
+  localSends++;
   for (let i = 0; i < count; i++) {
     if (stopRequested) break;
     sendBtn.classList.remove("firing", "loading");
@@ -1082,6 +1089,7 @@ async function submitSend() {
     }
     if (i < count - 1 && !stopRequested) await sleep(interval * 1000);
   }
+  localSends--;
   if (sent > 0) {
     setMsg(sendMsg, stopRequested ? `停止しました（${sent} 回送信）` : `${sent} 回送信しました`, "ok");
     showToast(`${sent} 回送信しました`);
@@ -2560,6 +2568,7 @@ $("rcMentionBtn").addEventListener("click", async () => {
   const text = $("rcMentionText").value.trim();
   const batches = [];
   for (let i = 0; i < readers.length; i += 20) batches.push(readers.slice(i, i + 20));
+  localSends++;
   try {
     for (let i = 0; i < batches.length; i++) {
       setMsg($("rcMentionMsg"), `送信中… ${i + 1} / ${batches.length} 組`);
@@ -2577,6 +2586,7 @@ $("rcMentionBtn").addEventListener("click", async () => {
   } catch (err) {
     setMsg($("rcMentionMsg"), err.message, "err");
   } finally {
+    localSends--;
     btn.disabled = false;
   }
 });
@@ -3105,6 +3115,7 @@ $("mentionAttackForm").addEventListener("submit", async (e) => {
 
   let sent = 0;
   let covered = 0;
+  localSends++;
   for (let i = 0; i < count; i++) {
     if (mentionStopRequested) break;
     if (!queue.length) {
@@ -3130,6 +3141,7 @@ $("mentionAttackForm").addEventListener("submit", async (e) => {
     }
     if (i < count - 1 && !mentionStopRequested) await sleep(interval * 1000);
   }
+  localSends--;
 
   if (sent > 0) {
     const doneMsg = mentionStopRequested
@@ -3175,6 +3187,7 @@ async function submitNote(e) {
   if (count > 1 && !confirm(`「${chatName}」にノートを ${count} 回、${interval} 秒間隔で投稿します。よろしいですか？`)) return;
   noteBtn.disabled = true;
   let posted = 0;
+  localSends++;
   for (let i = 0; i < count; i++) {
     setMsg(noteMsg, `投稿中… ${i + 1} / ${count}`);
     try {
@@ -3189,6 +3202,7 @@ async function submitNote(e) {
     }
     if (i < count - 1) await sleep(interval * 1000);
   }
+  localSends--;
   if (posted > 0) {
     setMsg(noteMsg, `${posted} 件のノートを投稿しました`, "ok");
     showToast(`ノートを ${posted} 件投稿しました`);
@@ -4123,6 +4137,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     const showing = secrets.some((w) => w.offsetParent && w.querySelector("input").type === "text" && w.querySelector("input").value);
     const turned = using || showing;
     if (turned === mascot.classList.contains("turned")) return;
+    mascot.classList.remove("sleep");
     mascot.classList.toggle("turned", turned);
     hush();
     if (turned) say.textContent = "見てないよ！";
@@ -4133,6 +4148,11 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     tap: ["なになに？", "呼んだ？", "ぼく、Bot だよ", "えへへ", "今日もよろしくね", "くすぐったい！", "にゃ…じゃない、ピピッ", "充電ばっちり！"],
     many: ["つつきすぎ〜！", "目がまわる〜", "ちょ、ストップ！"],
     pet: ["もっと撫でて〜", "ごろごろ…", "しあわせ〜", "そこそこ！", "えへへ、好き"],
+    idle: ["ひまだな〜", "カーソルどこ〜？", "だれかいる？", "ピピッ…異常なし", "おなかすいた…", "ふんふふ〜ん♪"],
+    miss: ["撫でてほしいな…", "ねえねえ、撫でて？", "かまって〜"],
+    yawn: ["ふぁ〜…", "ねむい…"],
+    dance: ["♪〜♪〜", "おどっちゃお♪"],
+    wake: ["はっ！起きてるよ！", "ね、寝てないよ！？", "おかえり！"],
     wall: ["見てないってば！", "今は見ないよ〜", "入力おわった？", "壁とお話し中…"],
   };
   const say = mascot.querySelector(".mc-say");
@@ -4142,9 +4162,12 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   let lastLine = "";
   function hush() {
     clearTimeout(talkTimer);
-    mascot.classList.remove("talk", "happy");
+    mascot.classList.remove("talk", "happy", "yawn", "dance");
   }
+  let touchedAt = Date.now();
   function speak(kind, happy) {
+    if (["tap", "many", "pet"].includes(kind)) touchedAt = Date.now();
+    mascot.classList.remove("yawn", "dance");
     const turned = mascot.classList.contains("turned");
     const list = LINES[turned ? "wall" : kind].filter((t) => t !== lastLine); // 同じセリフを続けない
     lastLine = list[Math.floor(Math.random() * list.length)];
@@ -4212,4 +4235,128 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   document.addEventListener("focusout", () => setTimeout(updateTurn));
   $("loginCard").addEventListener("input", updateTurn);
   $("loginCard").addEventListener("click", () => setTimeout(updateTurn));
+
+  // 放っておかれたときの行動。8秒で何かし始め、45秒で居眠りする
+  const IDLE_MS = 8000;
+  const SLEEP_MS = 45000;
+  const MISS_MS = 40000;
+  let activeAt = Date.now();
+  let nextAt = 0;
+  function look(x, y) {
+    goal = { x, y };
+    raf ||= requestAnimationFrame(draw);
+  }
+  const ACTIONS = [
+    () => { // きょろきょろ
+      [[-1, 0], [1, 0], [-0.7, -0.6], [0, 0]].forEach(([x, y], i) => setTimeout(() => {
+        if (Date.now() - activeAt > IDLE_MS && !mascot.classList.contains("sleep")) look(x, y);
+      }, i * 650));
+    },
+    () => { speak("yawn", false); mascot.classList.add("yawn"); },
+    () => { speak("dance", true); mascot.classList.add("dance"); },
+    () => speak("idle", false),
+    () => speak("miss", false),
+  ];
+  let lastAction = -1;
+  function act() {
+    let i;
+    do i = Math.floor(Math.random() * ACTIONS.length); while (i === lastAction);
+    lastAction = i;
+    ACTIONS[i]();
+  }
+  setInterval(() => {
+    const now = Date.now();
+    if (document.hidden || !mascot.offsetParent || document.querySelector("dialog[open]")) return;
+    if (["turned", "sleep", "talk"].some((c) => mascot.classList.contains(c))) return;
+    const idle = now - activeAt;
+    if (idle > SLEEP_MS) {
+      hush();
+      look(0, 0.3);
+      say.textContent = "Zzz…";
+      mascot.classList.add("sleep");
+    } else if (now < nextAt) {
+      return;
+    } else if (idle > IDLE_MS) {
+      act();
+      nextAt = now + 6000 + Math.random() * 4000;
+    } else if (now - touchedAt > MISS_MS && !document.activeElement.matches("input, select, textarea")) { // 使っているのに、しばらく触ってもらえない
+      speak("miss", false);
+      nextAt = now + MISS_MS;
+    }
+  }, 1000);
+  function awake() {
+    activeAt = Date.now();
+    if (!mascot.classList.contains("sleep")) return;
+    mascot.classList.remove("sleep");
+    speak("wake", false);
+    if (!calm.matches) body.animate([{ transform: "none" }, { transform: "translateY(-18px)" }, { transform: "none" }], { duration: 320, easing: "ease-out" });
+  }
+  for (const type of ["pointermove", "pointerdown", "keydown", "scroll"]) addEventListener(type, awake, { passive: true });
+})();
+
+// ---------- 再読み込みの前に、ロボットが止める ----------
+// F5・Ctrl+R はロボットの確認を出す。ブラウザの更新ボタンや「閉じる」では独自の画面を出せないため、
+// 失うものがあるときだけ、ブラウザ標準の確認を出す。
+(() => {
+  const dialog = $("reloadWarn");
+  if (!dialog) return;
+  let allowed = false;
+
+  document.addEventListener("input", (e) => {
+    if (!e.target.matches("textarea")) return;
+    if (e.target.value.trim()) drafts.add(e.target);
+    else drafts.delete(e.target);
+  });
+  function atRisk() {
+    if (localSends > 0) return "send";
+    for (const el of drafts) if (!el.value.trim() || !el.isConnected) drafts.delete(el); // 送信後に空になった欄など
+    if (drafts.size) return "draft";
+    if ([...document.querySelectorAll("#loginCard input")].some((el) => el.offsetParent && el.value)) return "login";
+    return "";
+  }
+
+  const WORDS = {
+    send: ["待って！まだ送ってる途中だよ！", "いま再読み込みすると、残りは送られません。"],
+    draft: ["待って！書きかけが消えちゃうよ！", "入力した文章は保存されていません。"],
+    login: ["待って！入力が消えちゃうよ！", "ログイン欄に入れた内容は、入れ直しになります。"],
+    "": ["再読み込みするの？", "消えるものはないので、しても大丈夫です。"],
+  };
+  function ask() {
+    const risk = atRisk();
+    const [title, detail] = WORDS[risk];
+    $("rwTitle").textContent = title;
+    $("rwText").textContent = detail + (loginCard.classList.contains("hidden") && termsCard.classList.contains("hidden") ? "ログインと保護Bot は、そのまま続きます。" : "");
+    const bot = document.querySelector("#mascot .mc-front")?.cloneNode(true);
+    if (bot) {
+      bot.querySelectorAll("[style]").forEach((el) => el.removeAttribute("style"));
+      if (risk) bot.querySelector(".mc-mouth").setAttribute("d", "M74 96q6-8 12 0"); // 困った口
+      $("rwBot").replaceChildren(bot);
+    }
+    dialog.classList.toggle("danger", !!risk);
+    dialog.showModal();
+    $("rwStay").focus();
+  }
+  $("rwStay").addEventListener("click", () => dialog.close());
+  $("rwGo").addEventListener("click", () => {
+    allowed = true;
+    location.reload();
+  });
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+
+  addEventListener("keydown", (e) => {
+    const reload = e.key === "F5" || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "r");
+    if (!reload) return;
+    if (dialog.open && !e.repeat) { // もう一度押したら、そのまま再読み込みする
+      allowed = true;
+      return;
+    }
+    e.preventDefault();
+    if (!dialog.open) ask();
+  }, true);
+
+  addEventListener("beforeunload", (e) => {
+    if (allowed || !atRisk()) return;
+    e.preventDefault();
+    e.returnValue = ""; // 古いブラウザ向け
+  });
 })();

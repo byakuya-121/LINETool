@@ -208,6 +208,8 @@
                 <ellipse class="mc-eye" cx="57" cy="74" rx="11" ry="14"/><ellipse class="mc-eye" cx="103" cy="74" rx="11" ry="14"/>
                 <g class="mc-pupils"><circle cx="57" cy="74" r="6.5"/><circle cx="103" cy="74" r="6.5"/><g class="mc-spark"><circle cx="59.5" cy="71" r="2.4"/><circle cx="105.5" cy="71" r="2.4"/></g></g>
               </g>
+              <path class="mc-doze" d="M46 74q11 9 22 0M92 74q11 9 22 0"/>
+              <ellipse class="mc-yawn" cx="80" cy="95" rx="7" ry="8"/>
               <path class="mc-happy" d="M46 79q11-15 22 0M92 79q11-15 22 0"/>
               <path class="mc-mouth" d="M73 92q3.500 5 7 0q3.500 5 7 0"/>
             </g>
@@ -1344,6 +1346,18 @@
     </div>
   </div>
 </div>
+<!-- 再読み込みの前の確認 -->
+<dialog id="reloadWarn" class="rw-dialog" aria-labelledby="rwTitle" aria-describedby="rwText">
+  <div class="rw-in">
+    <div id="rwBot" class="rw-bot" aria-hidden="true"></div>
+    <h2 id="rwTitle"></h2>
+    <p id="rwText"></p>
+    <div class="rw-foot">
+      <button id="rwStay" class="btn" type="button">やめておく</button>
+      <button id="rwGo" class="btn ghost" type="button">再読み込みする</button>
+    </div>
+  </div>
+</dialog>
 <!-- 管理者ツール：実行前の確認 -->
 <dialog id="adminConfirm" class="admin-dialog" aria-labelledby="acTitle">
   <form id="acForm" autocomplete="off">
