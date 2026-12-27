@@ -238,8 +238,8 @@ body {
 .ping-badge.bad { color: var(--danger-text, #ff6b6b); border-color: rgba(255, 107, 107, 0.4); }
 .ping-badge.bad .ping-dot { background: #ff6b6b; color: var(--danger-text, #ff6b6b); }
 /* 利用プランのバッジ（無課金・期間パス・ROOT）。角を切ったプレート。背景が明るいテーマでも暗いまま使う */
+.plan-wrap { --plan: 143, 163, 184; position: relative; margin: 0 auto 0 -4px; }
 .plan-badge {
-  --plan: 143, 163, 184;
   --cut: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
   position: relative;
   z-index: 0;
@@ -247,7 +247,11 @@ body {
   align-items: center;
   gap: 6px;
   height: 28px;
-  margin: 0 auto 0 -4px;
+  min-height: 28px; /* スマホの共通ボタン（44px）より小さくする */
+  margin: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
   padding: 0 12px 0 9px;
   color: rgb(var(--plan));
   font: 800 12px/1 ui-monospace, Consolas, "Courier New", monospace;
@@ -257,15 +261,16 @@ body {
 .plan-badge::before, .plan-badge::after { content: ""; position: absolute; inset: 0; z-index: -2; clip-path: var(--cut); background: rgba(var(--plan), 0.75); }
 .plan-badge::after { inset: 1px; z-index: -1; background: linear-gradient(100deg, rgba(var(--plan), 0.32), rgba(var(--plan), 0.06) 60%), repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 3px), #070a10; }
 .plan-badge img { display: block; width: 20px; height: 20px; }
-.plan-badge[data-plan="day"] { --plan: 47, 216, 255; }
-.plan-badge[data-plan="week"] { --plan: 184, 134, 255; }
-.plan-badge[data-plan="month"] { --plan: 255, 200, 70; }
-.plan-badge[data-plan="root"] { --plan: 255, 70, 150; color: #fff; text-shadow: -1.5px 0 #19f0ff, 1.5px 0 #ff2e88; }
-.plan-badge:is([data-plan="day"], [data-plan="week"], [data-plan="month"]) { text-shadow: 0 0 8px rgba(var(--plan), 0.8); }
-.plan-badge:is([data-plan="week"], [data-plan="month"], [data-plan="root"]) { filter: drop-shadow(0 0 6px rgba(var(--plan), 0.45)); }
-.plan-badge[data-plan="month"]::before { background: linear-gradient(100deg, #fff3b0, #ffb300 40%, #fff3b0 60%, #c77800); }
-.plan-badge[data-plan="root"]::before { background: linear-gradient(100deg, #19f0ff, #7a3dff 45%, #ff2e88); }
-.plan-badge[data-plan="root"] :is(img, span) { animation: planGlitch 4s steps(1) infinite; }
+.plan-wrap[data-plan="day"] { --plan: 47, 216, 255; }
+.plan-wrap[data-plan="week"] { --plan: 184, 134, 255; }
+.plan-wrap[data-plan="month"] { --plan: 255, 200, 70; }
+.plan-wrap[data-plan="root"] { --plan: 255, 70, 150; }
+[data-plan="root"] > .plan-badge { color: #fff; text-shadow: -1.5px 0 #19f0ff, 1.5px 0 #ff2e88; }
+:is([data-plan="day"], [data-plan="week"], [data-plan="month"]) > .plan-badge { text-shadow: 0 0 8px rgba(var(--plan), 0.8); }
+:is([data-plan="week"], [data-plan="month"], [data-plan="root"]) > .plan-badge { filter: drop-shadow(0 0 6px rgba(var(--plan), 0.45)); }
+[data-plan="month"] > .plan-badge::before { background: linear-gradient(100deg, #fff3b0, #ffb300 40%, #fff3b0 60%, #c77800); }
+[data-plan="root"] > .plan-badge::before { background: linear-gradient(100deg, #19f0ff, #7a3dff 45%, #ff2e88); }
+[data-plan="root"] > .plan-badge :is(img, span) { animation: planGlitch 4s steps(1) infinite; }
 @keyframes planGlitch {
   0%, 100% { transform: none; clip-path: none; }
   90% { transform: translateX(-2px); clip-path: inset(0 0 45% 0); }
@@ -273,7 +278,17 @@ body {
   94% { transform: translateX(-1px) skewX(-12deg); clip-path: none; }
   96% { transform: none; }
 }
-@media (prefers-reduced-motion: reduce) { .plan-badge[data-plan="root"] :is(img, span) { animation: none; } }
+@media (prefers-reduced-motion: reduce) { [data-plan="root"] > .plan-badge :is(img, span) { animation: none; } }
+.plan-badge:focus-visible { outline: 2px solid rgb(var(--plan)); outline-offset: 3px; }
+.plan-tip { position: absolute; top: 100%; left: 0; z-index: 80; width: max-content; max-width: min(270px, calc(100vw - 24px)); padding-top: 8px; font-size: 13px; line-height: 1.6; }
+.plan-tip::before { content: ""; position: absolute; inset: 8px 0 0; z-index: -1; border: 1px solid rgba(var(--plan), 0.7); border-radius: 4px 12px 4px 12px; background: #070a10; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 14px rgba(var(--plan), 0.25); }
+.plan-tip > * { display: block; margin: 0; padding: 0 14px; }
+.plan-tip b { padding-top: 10px; color: rgb(var(--plan)); font-size: 14px; }
+.plan-tip p { color: #dfe7ef; }
+.plan-tip > :last-child { padding-bottom: 10px; }
+.plan-tip .plan-limit { color: #9fb0c0; font-size: 12px; }
+.plan-tip[hidden] { display: none; }
+@media (max-width: 600px) { .plan-tip { left: auto; right: 0; } }
 .top-right {
   display: flex;
   align-items: center;

@@ -62,8 +62,15 @@
   <div id="pingBadge" class="ping-badge" title="サーバーへの応答速度（Ping）" aria-live="polite">
     <span class="ping-dot"></span><span id="pingValue">— ms</span>
   </div>
-  <div id="planBadge" class="plan-badge" data-plan="local" role="img" aria-label="一般ローカル（無課金）" title="一般ローカル（無課金）">
-    <img id="planImg" src="/img/badge-local.svg" alt="" width="20" height="20"><span id="planName">LOCAL</span>
+  <div id="planWrap" class="plan-wrap" data-plan="local">
+    <button id="planBadge" class="plan-badge" type="button" aria-label="プラン：一般ローカル（無課金）" aria-expanded="false" aria-controls="planTip">
+      <img id="planImg" src="/img/badge-local.svg" alt="" width="20" height="20"><span id="planName">LOCAL</span>
+    </button>
+    <div id="planTip" class="plan-tip" role="status" hidden>
+      <b id="planTitle"></b>
+      <p id="planText"></p>
+      <p id="planLimit" class="plan-limit"></p>
+    </div>
   </div>
   <div class="top-right">
     <div class="header-menu">

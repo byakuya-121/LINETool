@@ -1794,22 +1794,54 @@ dashBack.addEventListener("click", showDashboard);
 // ---------- OpenChat保護Bot（期間パス限定） ----------
 // ここの表示の切り替えは案内のためだけ。使えるかどうかはサーバーが毎回確認する。
 let gdTimer = 0;
+const PASS_TEXT = "期間中、OpenChat保護Bot を使えます。";
 const PLANS = {
-  local: ["local", "LOCAL", "一般ローカル（無課金）"],
-  day: ["day", "1DAY", "1日パス"],
-  week: ["week", "7DAYS", "1週間パス"],
-  month: ["month", "30DAYS", "1か月パス"],
-  pass: ["week", "PASS", "期間パス"], // 種類の登録がないパス
-  root: ["root", "ROOT", "開発者（ROOT）"],
+  local: ["local", "LOCAL", "一般ローカル（無課金）", "基本の機能を無料で使えるプランです。OpenChat保護Bot は使えません。"],
+  day: ["day", "1DAY", "1日パス", PASS_TEXT],
+  week: ["week", "7DAYS", "1週間パス", PASS_TEXT],
+  month: ["month", "30DAYS", "1か月パス", PASS_TEXT],
+  pass: ["week", "PASS", "期間パス", PASS_TEXT], // 種類の登録がないパス
+  root: ["root", "ROOT", "開発者（ROOT）", "このツールの開発者です。OpenChat保護Bot も使えます。"],
 };
+let plan = { kind: "local", until: 0 };
 function showPlan(kind, until) {
+  plan = { kind, until };
   const [img, name, title] = PLANS[kind] ?? PLANS.local;
-  $("planBadge").dataset.plan = img;
-  $("planBadge").title = until ? `${title}（${new Date(until).toLocaleString("ja-JP", { dateStyle: "long", timeStyle: "short" })} まで）` : title;
-  $("planBadge").setAttribute("aria-label", $("planBadge").title);
+  $("planWrap").dataset.plan = img;
+  $("planBadge").setAttribute("aria-label", `プラン：${title}`);
   $("planImg").src = `/img/badge-${img}.svg`;
   $("planName").textContent = name;
+  fillPlanTip();
 }
+function fillPlanTip() {
+  const [, , title, text] = PLANS[plan.kind] ?? PLANS.local;
+  const loggedIn = !sendCard.classList.contains("hidden");
+  $("planTitle").textContent = title;
+  $("planText").textContent = loggedIn ? text : "ログインすると、あなたのプランに切り替わります。";
+  const left = plan.until - Date.now();
+  const day = 24 * 60 * 60 * 1000;
+  $("planLimit").textContent = plan.kind === "root" ? "期限：なし"
+    : left > 0 ? `期限：${new Date(plan.until).toLocaleString("ja-JP", { dateStyle: "long", timeStyle: "short" })} まで（残り${left >= day ? `${Math.floor(left / day)}日` : `約${Math.ceil(left / 3600000)}時間`}）`
+    : "";
+}
+// マウスは乗せている間だけ、タップとキーボードは押すたびに開閉する
+(function () {
+  const wrap = $("planWrap");
+  const btn = $("planBadge");
+  let mouse = false;
+  function open(on) {
+    if (on) fillPlanTip();
+    $("planTip").hidden = !on;
+    btn.setAttribute("aria-expanded", String(on));
+  }
+  wrap.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") open(true); });
+  wrap.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") open(false); });
+  btn.addEventListener("pointerdown", (e) => { mouse = e.pointerType === "mouse"; });
+  btn.addEventListener("click", (e) => { open((mouse && e.detail > 0) || $("planTip").hidden); });
+  btn.addEventListener("blur", () => open(false));
+  document.addEventListener("pointerdown", (e) => { if (!wrap.contains(e.target)) open(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") open(false); });
+})();
 async function loadPass() {
   const pass = await api("/api/pass");
   showPlan(pass.kind, pass.until);
