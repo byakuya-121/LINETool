@@ -4121,8 +4121,88 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   function updateTurn() {
     const using = secrets.some((w) => w.contains(document.activeElement));
     const showing = secrets.some((w) => w.offsetParent && w.querySelector("input").type === "text" && w.querySelector("input").value);
-    mascot.classList.toggle("turned", using || showing);
+    const turned = using || showing;
+    if (turned === mascot.classList.contains("turned")) return;
+    mascot.classList.toggle("turned", turned);
+    hush();
+    if (turned) say.textContent = "見てないよ！";
   }
+
+  // タップや撫でると、しゃべる
+  const LINES = {
+    tap: ["なになに？", "呼んだ？", "ぼく、Bot だよ", "えへへ", "今日もよろしくね", "くすぐったい！", "にゃ…じゃない、ピピッ", "充電ばっちり！"],
+    many: ["つつきすぎ〜！", "目がまわる〜", "ちょ、ストップ！"],
+    pet: ["もっと撫でて〜", "ごろごろ…", "しあわせ〜", "そこそこ！", "えへへ、好き"],
+    wall: ["見てないってば！", "今は見ないよ〜", "入力おわった？", "壁とお話し中…"],
+  };
+  const say = mascot.querySelector(".mc-say");
+  const touch = mascot.querySelector(".mc-float");
+  const body = mascot.querySelector(".mc-body");
+  let talkTimer = 0;
+  let lastLine = "";
+  function hush() {
+    clearTimeout(talkTimer);
+    mascot.classList.remove("talk", "happy");
+  }
+  function speak(kind, happy) {
+    const turned = mascot.classList.contains("turned");
+    const list = LINES[turned ? "wall" : kind].filter((t) => t !== lastLine); // 同じセリフを続けない
+    lastLine = list[Math.floor(Math.random() * list.length)];
+    say.textContent = lastLine;
+    mascot.classList.add("talk");
+    mascot.classList.toggle("happy", happy && !turned);
+    clearTimeout(talkTimer);
+    talkTimer = setTimeout(() => {
+      hush();
+      if (mascot.classList.contains("turned")) say.textContent = "見てないよ！";
+    }, 2400);
+  }
+  function hearts() {
+    if (calm.matches) return;
+    for (let i = 0; i < 3; i++) {
+      const h = document.createElement("span");
+      h.className = "mc-love";
+      h.textContent = "♥";
+      h.style.left = `${25 + Math.random() * 50}%`;
+      h.style.animationDelay = `${i * 0.16}s`;
+      body.append(h);
+      setTimeout(() => h.remove(), 1700);
+    }
+  }
+
+  let taps = [];
+  let petAt = 0;
+  touch.addEventListener("mousedown", (e) => e.preventDefault()); // 触っても、入力中の欄から外れないように
+  touch.addEventListener("click", () => {
+    const now = Date.now();
+    if (now - petAt < 500) return; // 撫でた終わりはタップに数えない
+    taps = [...taps.filter((t) => now - t < 2500), now];
+    speak(taps.length >= 5 ? "many" : "tap", false);
+    if (!calm.matches) body.animate([{ transform: "none" }, { transform: "scale(1.08, 0.9)" }, { transform: "translateY(-14px) scale(0.96, 1.05)" }, { transform: "none" }], { duration: 380, easing: "ease-out" });
+  });
+
+  // 往復して動かしたら「撫でた」。横切っただけでは反応しない
+  let stroke = { x: null, dir: 0, turns: 0, at: 0 };
+  touch.addEventListener("pointermove", (e) => {
+    const now = Date.now();
+    if (now - stroke.at > 600) stroke = { x: e.clientX, dir: 0, turns: 0, at: now };
+    stroke.at = now;
+    const dx = e.clientX - stroke.x;
+    if (Math.abs(dx) < 10) return;
+    const dir = Math.sign(dx);
+    if (stroke.dir && dir !== stroke.dir) stroke.turns++;
+    stroke.dir = dir;
+    stroke.x = e.clientX;
+    if (stroke.turns < 2) return;
+    stroke.turns = 0;
+    petAt = now;
+    if (mascot.classList.contains("happy")) { // 撫で続けている間は、同じ表情のまま
+      hearts();
+      return;
+    }
+    speak("pet", true);
+    if (mascot.classList.contains("happy")) hearts();
+  }, { passive: true });
   document.addEventListener("focusin", (e) => {
     updateTurn();
     if (!e.target.matches("input, select, textarea")) return;
