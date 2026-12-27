@@ -3033,7 +3033,52 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     e.stopPropagation();
     openMenu(menu.classList.contains("hidden"));
   });
+
+  // 期間パス限定テーマ。パスの購入機能ができるまでは全員が未購入なので、10秒の試着だけできる。
+  // 見た目だけの特典なので画面側で判定する（保護ボットの期限は必ずサーバー側で確認すること）。
+  const hasPass = () => false;
+  const TRIAL_SEC = 10;
+  const isLocked = (name) => !hasPass() && opts.some((o) => o.dataset.theme === name && "pass" in o.dataset);
+  const trialBar = document.getElementById("trialBar");
+  let trialTimer = 0;
+  let trialBase = "";
+
+  function show(name) {
+    if (name && name !== "green") document.documentElement.setAttribute("data-theme", name);
+    else document.documentElement.removeAttribute("data-theme");
+  }
+  function endTrial(message) {
+    if (!trialTimer) return;
+    clearInterval(trialTimer);
+    trialTimer = 0;
+    trialBar.hidden = true;
+    show(trialBase);
+    if (message) showToast(message);
+  }
+  function startTrial(opt) {
+    if (trialTimer) endTrial();
+    trialBase = current();
+    const endAt = Date.now() + TRIAL_SEC * 1000;
+    const left = document.getElementById("trialLeft");
+    document.getElementById("trialName").textContent = opt.childNodes[1].textContent.trim();
+    left.textContent = TRIAL_SEC;
+    trialBar.hidden = false;
+    show(opt.dataset.theme); // 保存はしない。再読み込みしても元のテーマに戻る
+    trialTimer = setInterval(() => {
+      const rest = Math.ceil((endAt - Date.now()) / 1000);
+      if (rest <= 0) endTrial("試着が終わりました。期間パスは準備中です");
+      else left.textContent = rest;
+    }, 200);
+  }
+  document.getElementById("trialStop").addEventListener("click", () => endTrial());
+
   opts.forEach((o) => o.addEventListener("click", () => {
+    if (isLocked(o.dataset.theme)) {
+      openMenu(false);
+      startTrial(o);
+      return;
+    }
+    endTrial();
     applyTheme(o.dataset.theme);
     openMenu(false);
     if (typeof showToast === "function") showToast(`テーマを変更しました`);
@@ -3046,7 +3091,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   });
 
   // 起動時の状態を反映（data-theme は head のスクリプトで適用済み）
-  applyTheme(current());
+  applyTheme(isLocked(current()) ? "green" : current());
 })();
 
 // --- ヘッダーの折りたたみメニュー（☰ メニュー） ---

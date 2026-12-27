@@ -74,6 +74,11 @@
             <button class="theme-opt" data-theme="purple" role="menuitemradio"><span class="sw" style="background:#b778ff"></span>パープル</button>
             <button class="theme-opt" data-theme="red" role="menuitemradio"><span class="sw" style="background:#ff566e"></span>レッド</button>
             <button class="theme-opt" data-theme="gold" role="menuitemradio"><span class="sw" style="background:#ffce54"></span>ゴールド</button>
+            <p class="theme-group">期間パス限定（10秒試せます）</p>
+            <button class="theme-opt" data-theme="aurora" data-pass role="menuitemradio"><span class="sw sw-aurora"></span>オーロラ<span class="lock" role="img" aria-label="期間パス限定">🔒</span></button>
+            <button class="theme-opt" data-theme="cyberpink" data-pass role="menuitemradio"><span class="sw sw-cyberpink"></span>サイバーピンク<span class="lock" role="img" aria-label="期間パス限定">🔒</span></button>
+            <button class="theme-opt" data-theme="byakuya" data-pass role="menuitemradio"><span class="sw sw-byakuya"></span>白夜<span class="lock" role="img" aria-label="期間パス限定">🔒</span></button>
+            <button class="theme-opt" data-theme="gaming" data-pass role="menuitemradio"><span class="sw sw-gaming"></span>ゲーミング<span class="lock" role="img" aria-label="期間パス限定">🔒</span></button>
           </div>
         </div>
         <button id="shopOpen" class="btn ghost small" type="button">🛒 Shop</button>
@@ -211,7 +216,7 @@
 
       <h4 class="terms-sec">6. 有料パス</h4>
       <ul>
-        <li>有料パスは、<strong>期間中に保護ボットを使えるようにする買い切りの利用権</strong>です。自動更新はありません。</li>
+        <li>有料パスは、<strong>期間中に保護ボットと限定カラーテーマを使えるようにする買い切りの利用権</strong>です。自動更新はありません。</li>
         <li>料金・期間・返金の条件は、購入時に Shop の「購入前の確認」に表示していた内容に従います。</li>
         <li>有料パスについて「購入前の確認」と本規約のほかの項目が食い違う場合は、「購入前の確認」を優先します。</li>
         <li>有料パスの売買・譲渡・貸し借りはできません。</li>
@@ -1038,6 +1043,7 @@
 </footer>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="trialBar" class="trial-bar" hidden><span><span id="trialName"></span>を試着中 残り<b id="trialLeft">10</b>秒</span><button id="trialStop" type="button">やめる</button></div>
 
 <!-- お知らせ掲示板 -->
 <div id="noticeOverlay" style="display:none;position:fixed;inset:0;background:rgba(5,8,12,.72);backdrop-filter:blur(4px);align-items:center;justify-content:center;z-index:900;">
@@ -1063,7 +1069,7 @@
       <button id="shopClose" class="notice-x" type="button" aria-label="閉じる">×</button>
     </div>
     <div class="shop-body">
-      <p class="price-lead">パスの期間中、<strong>保護ボット</strong>をボタンひとつで使えるようになります。</p>
+      <p class="price-lead">パスの期間中、<strong>保護ボット</strong>をボタンひとつで使えるようになります。おまけで、限定カラーテーマ4種（オーロラ・サイバーピンク・白夜・ゲーミング）も選べます。</p>
       <ul class="price-grid">
         <li class="price-card">
           <h3 class="price-name">1日パス</h3>
@@ -1091,7 +1097,8 @@
       <ul class="price-terms">
         <li>買い切りです。自動更新はありません。</li>
         <li>1か月パスの期間は30日間です。</li>
-        <li>保護ボット以外の機能は、これまでどおり無料で使えます。</li>
+        <li>今ある機能と5色のテーマは、これまでどおり無料で使えます。</li>
+        <li>限定テーマは、パスの期間が終わると元のテーマに戻ります。</li>
       </ul>
       <section class="pass-consent" aria-labelledby="passConsentTitle">
         <h3 id="passConsentTitle">購入前の確認</h3>
