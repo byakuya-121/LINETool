@@ -397,7 +397,7 @@
             <span class="tile-ico">🛡️</span>
             <span class="tile-name">OpenChat保護Bot</span>
             <span class="tile-sub">荒らしの発言を自動で削除</span>
-            <span class="tile-lock" id="gdTileLock">🔒 期間パス限定</span>
+            <span class="tile-lock" id="gdTileLock">🔒 準備中</span>
           </button>
           <button class="tile" type="button" data-panel="overview">
             <span class="tile-ico">🗂️</span>
@@ -582,7 +582,7 @@
       <section class="panel" data-panel="guard">
       <div class="card" id="gdLocked">
         <h2>🔒 OpenChat保護Bot</h2>
-        <p class="gd-lead">荒らしの発言を見つけて、自動で削除します。<strong>期間パスを持っている人だけ</strong>が使えます。</p>
+        <p class="gd-lead">荒らしの発言を見つけて、自動で削除します。<strong>期間パスを持っている人だけ</strong>が使えます。<span id="gdSoon">いまは準備中で、開発者だけが使えます。</span></p>
         <ul class="gd-list">
           <li>短い時間の連投、同じ文の繰り返しを削除</li>
           <li>入ったばかりの人のリンクを削除</li>
@@ -593,7 +593,7 @@
       </div>
       <div class="card" id="gdMain" hidden>
         <h2>🛡️ OpenChat保護Bot</h2>
-        <p class="gd-lead">期間パス：<b id="gdUntil"></b> まで</p>
+        <p class="gd-lead" id="gdUntil"></p>
         <div class="step">
           <div class="step-head"><span class="step-no">1</span><div><h3>守る部屋</h3><p class="step-help">あなたが管理者・副管理者のオープンチャットだけ選べます。</p></div></div>
           <select id="gdRoom" class="gd-select" aria-label="守る部屋"></select>

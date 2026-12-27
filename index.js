@@ -1796,10 +1796,15 @@ dashBack.addEventListener("click", showDashboard);
 let gdTimer = 0;
 async function loadPass() {
   const pass = await api("/api/pass");
-  $("gdTileLock").textContent = pass.active ? "期間パス利用中" : "🔒 期間パス限定";
+  $("gdTileLock").textContent = pass.root ? "👑 ROOT" : pass.active ? "期間パス利用中" : pass.open ? "🔒 期間パス限定" : "🔒 準備中";
+  $("gdSoon").hidden = pass.open;
   $("gdLocked").hidden = pass.active;
   $("gdMain").hidden = !pass.active;
-  if (pass.active) $("gdUntil").textContent = new Date(pass.until).toLocaleString("ja-JP", { dateStyle: "long", timeStyle: "short" });
+  if (pass.active) {
+    $("gdUntil").textContent = pass.root
+      ? "👑 開発者（ROOT）として利用中・期限なし"
+      : `期間パス：${new Date(pass.until).toLocaleString("ja-JP", { dateStyle: "long", timeStyle: "short" })} まで`;
+  }
   return pass;
 }
 async function openGuardPanel() {

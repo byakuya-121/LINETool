@@ -178,7 +178,11 @@ setInterval(() => {
   }
 }, 10 * 60 * 1000).unref();
 
-// ---------- 期間パス ----------
+// ---------- 開発者（ROOT）と期間パス ----------
+// 環境変数 ROOT_MIDS に開発者の「LINEのユーザーID」を書く（複数ならカンマ区切り）。期限なしで使える。
+// 期間パスは PASS_OPEN=1 にするまで無効。それまでは PASS_MIDS に登録があっても ROOT だけが使える。
+const ROOTS = new Set((process.env.ROOT_MIDS || "").split(/[\s,]+/).filter((m) => /^u[0-9a-z]+$/.test(m)));
+const PASS_OPEN = process.env.PASS_OPEN === "1";
 // 環境変数 PASS_MIDS に「LINEのユーザーID=最終日」を並べる（カンマか改行区切り。最終日は日本時間の終わりまで有効）。
 // 例: PASS_MIDS="u0123...=2027-01-31,u4567...=2027-02-03"
 // ID は LINE から受け取ったものと照合するので、画面側からは書き換えられない。
@@ -195,12 +199,14 @@ async function myUserMid(s) {
   return String((base.profile ?? (await base.talk.getProfile()))?.mid ?? "");
 }
 async function passUntilOf(s) {
-  return PASSES.get(await myUserMid(s)) ?? 0;
+  const mid = await myUserMid(s);
+  if (ROOTS.has(mid)) return Infinity;
+  return PASS_OPEN ? PASSES.get(mid) ?? 0 : 0;
 }
 async function requirePass(s) {
   if (!s.client) throw httpError(401, "先にログインしてください");
   const until = await passUntilOf(s);
-  if (until <= Date.now()) throw httpError(403, "この機能は期間パスを持っている人だけが使えます");
+  if (until <= Date.now()) throw httpError(403, PASS_OPEN ? "この機能は期間パスを持っている人だけが使えます" : "この機能は準備中です。いまは開発者だけが使えます");
   return until;
 }
 
@@ -1580,7 +1586,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/pass") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const until = await passUntilOf(s);
-      return sendJson(res, 200, { active: until > Date.now(), until });
+      const root = until === Infinity;
+      return sendJson(res, 200, { active: until > Date.now(), root, open: PASS_OPEN, until: root ? null : until });
     }
 
     if (req.method === "GET" && url.pathname === "/api/guard") {
