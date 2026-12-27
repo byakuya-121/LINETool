@@ -66,7 +66,7 @@ export async function createGuardHost({ dir, secret, passOf, openRoom, getMember
       const active = wanted(owner).length > 0;
       if (active && owner.client) owner.cred = await credOf(owner.client);
       if (!active) owner.cred = null;
-      const rooms = [...owner.rooms.values()].map(({ chatMid, name, rules, wanted, reason, paused, perms }) => ({ chatMid, name, rules, wanted, reason, paused, perms: [...perms] }));
+      const rooms = [...owner.rooms.values()].map(({ chatMid, name, rules, wanted, reason, paused, perms, sent }) => ({ chatMid, name, rules, wanted, reason, paused, perms: [...perms], sent: sent ?? [] }));
       await writeFile(`${file}.tmp`, seal({ mid: owner.mid, cred: owner.cred, rooms }), { mode: 0o600 });
       await rename(`${file}.tmp`, file);
     }).catch((e) => console.warn(`保護の設定を保存できませんでした: ${e.code ?? e.message}`));

@@ -14,8 +14,9 @@ const RATE_MS = 60 * 1000;
 
 const NAMES = {
   起動: "起動", 状態: "状態", 記録: "記録", 停止: "停止", 再開: "再開", 設定: "設定", 権限一覧: "一覧", 一覧: "一覧",
-  権限: "権限", tmp: "tmp", ホワイト: "ホワイト", 禁止: "禁止", 解除: "解除", ヘルプ: "ヘルプ", help: "ヘルプ",
+  権限: "権限", tmp: "tmp", ホワイト: "ホワイト", 禁止: "禁止", 解除: "解除", ヘルプ: "ヘルプ", help: "ヘルプ", logset: "logset",
 };
+const PING_HEAD = "[*]Byakuya Bot Tool起動開始\n👾保護指定エリア[";
 const USAGE = {
   起動: "$起動",
   状態: "$状態",
@@ -28,6 +29,7 @@ const USAGE = {
   ホワイト: "$ホワイト @名前",
   禁止: "$禁止 @名前",
   解除: "$解除 @名前",
+  logset: "$logset（Bot の返信を全部消す）",
 };
 
 const clockJst = (ms) => new Date(ms).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -86,8 +88,15 @@ function parseMinutes(s) {
   return m ? Number(m[1]) * (m[2] === "分" ? 60 : 3600) * 1000 : 0;
 }
 
+// 部屋の履歴から Bot の返信を選ぶ。手で打った発言を巻き込まないよう、$ コマンドへのリプライと、起動の文だけを Bot の返信とみなす。
+// messages は { id, mine, text, metadata, replyTo } の並び
+export function findBotReplies(messages) {
+  const commands = new Set(messages.filter((m) => parseCommand(m.text, m.metadata)).map((m) => m.id));
+  return messages.filter((m) => m.mine && !commands.has(m.id) && m.replyTo && (commands.has(m.replyTo) || m.text.startsWith(PING_HEAD))).map((m) => m.id);
+}
+
 // room は { chatMid, rules, perms: Map, paused }。書き換えたら onChange() を呼ぶ
-export function createCommands({ room, guard, myPid, launchedAt, getMember, reply, onChange }) {
+export function createCommands({ room, guard, myPid, launchedAt, getMember, reply, cleanReplies, onChange }) {
   const { perms, rules } = room;
   const replies = [];
   let lastPing = 0;
@@ -129,7 +138,7 @@ export function createCommands({ room, guard, myPid, launchedAt, getMember, repl
   }
 
   const run = {
-    起動: () => `[*]Byakuya Bot Tool起動開始\n👾保護指定エリア[${room.chatMid}]\n起動時刻[${clockJst(launchedAt)}]`,
+    起動: () => `${PING_HEAD}${room.chatMid}]\n起動時刻[${clockJst(launchedAt)}]`,
     状態: () => [
       room.paused ? "⏸ 保護を一時停止中" : "🛡️ 保護中",
       `対象：${Object.keys(RULE_LABELS).filter((k) => rules[k]).map((k) => RULE_LABELS[k]).join("・")}`,
@@ -205,6 +214,7 @@ export function createCommands({ room, guard, myPid, launchedAt, getMember, repl
       edit(who, by, { tmp: null });
       return `✅ ${who.name} の TMP 権限を外しました`;
     },
+    logset: cleanReplies,
     ヘルプ: (cmd, by, me) => `👾 使えるコマンド\n${Object.keys(USAGE).filter((c) => me.cmds.includes(c)).map((c) => USAGE[c]).join("\n")}`,
   };
 
@@ -224,11 +234,11 @@ export function createCommands({ room, guard, myPid, launchedAt, getMember, repl
     let answer;
     try {
       const by = me.root ? "Root" : perms.get(from).name;
-      answer = await run[cmd.name](cmd, by, me);
+      answer = await run[cmd.name]({ ...cmd, id }, by, me);
     } catch (e) {
       answer = `⚠️ ${e.message}`;
     }
-    await reply(id, answer);
+    if (answer) await reply(id, answer);
     return true;
   };
 }

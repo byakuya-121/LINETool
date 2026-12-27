@@ -1,7 +1,7 @@
 // OpenChat保護Bot：荒らしの判定と自動削除
 // 誤って消した発言は元に戻せないので、迷う場面（役職や参加日が取れない等）では消さない。
 import { createHash } from "node:crypto";
-import { createCommands, isShielded } from "./guardcmd.mjs";
+import { createCommands, findBotReplies, isShielded } from "./guardcmd.mjs";
 
 export const GUARD_RULES = { flood: true, repeat: true, newLink: true, allLinks: false };
 
@@ -18,6 +18,9 @@ const MEMBER_CACHE_MS = 10 * 60 * 1000;
 const DELETE_GAP_MS = 250;
 const MAX_FAILS = 5;
 const LOG_MAX = 50;
+const SENT_MAX = 500; // 覚えておく Bot の返信の数
+const HISTORY_PAGES = 150;
+const CLEAN_NOTE_MS = 5000;
 
 const URL_RE = /https?:\/\/\S+|(?<![\w@.])(?:[a-z0-9-]+\.)+(?:com|net|org|jp|io|me|xyz|top|info|biz|cc|gg|ly|link|click|site|shop|online)(?![\w-])(?:\/\S*)?/i;
 
@@ -153,6 +156,99 @@ export function startGuard({ client, chat, room, myPid, carry, passUntil, getMem
     working = false;
   }
 
+  async function reply(messageId, text) {
+    try {
+      const r = await client.base.square.sendMessage({ squareChatMid: chatMid, relatedMessageId: messageId, text });
+      guard.replyError = "";
+      const id = String(r?.createdSquareMessage?.message?.id ?? "");
+      if (id) {
+        room.sent = [...(room.sent ?? []), id].slice(-SENT_MAX);
+        onChange?.();
+      }
+      return id;
+    } catch {
+      guard.replyError = "コマンドに返信できませんでした。この部屋で発言できるか確認してください";
+      return "";
+    }
+  }
+
+  // LINE が返す範囲の履歴を読む（古いものは取得できないことがある）
+  async function readHistory() {
+    const messages = [];
+    const gone = new Set();
+    let syncToken;
+    for (let page = 0; page < HISTORY_PAGES && guard.status === "running"; page++) {
+      const r = await client.base.square.fetchSquareChatEvents({ squareChatMid: chatMid, syncToken });
+      const events = Array.isArray(r?.events) ? r.events : [];
+      for (const { payload } of events) {
+        const removed = payload?.notifiedDestroyMessage?.messageId;
+        if (removed) gone.add(String(removed));
+        const m = (payload?.sendMessage ?? payload?.receiveMessage)?.squareMessage?.message;
+        if (!m?.id) continue;
+        const from = String(m.from ?? m._from ?? "");
+        messages.push({
+          id: String(m.id),
+          mine: !!from && (from === myPid || from === client.base.profile?.mid),
+          text: typeof m.text === "string" ? m.text : "",
+          metadata: m.contentMetadata,
+          replyTo: m.relatedMessageId ? String(m.relatedMessageId) : "",
+        });
+      }
+      if (!events.length || !r.syncToken || r.syncToken === syncToken) break;
+      syncToken = r.syncToken;
+    }
+    return { messages, gone };
+  }
+  const removeOwn = (messageId) => client.base.square.destroyMessage({ squareChatMid: chatMid, messageId });
+  let cleaning = false;
+  // $logset：Bot の返信を全部消す。結果のお知らせも、少ししたら消す
+  async function cleanReplies({ id: commandId }) {
+    if (cleaning) return;
+    cleaning = true;
+    let ok = 0;
+    let streak = 0;
+    let unread = false;
+    try {
+      const tracked = room.sent ?? [];
+      const ids = new Set(tracked);
+      try {
+        const { messages, gone } = await readHistory();
+        for (const id of findBotReplies(messages)) ids.add(id);
+        for (const id of gone) ids.delete(id);
+      } catch {
+        unread = true;
+      }
+      const done = new Set(tracked.filter((id) => !ids.has(id)));
+      for (const id of ids) {
+        if (guard.status !== "running" || streak >= MAX_FAILS) break;
+        try {
+          await removeOwn(id);
+          done.add(id);
+          ok++;
+          streak = 0;
+        } catch {
+          streak++;
+        }
+        await sleep(DELETE_GAP_MS);
+      }
+      const left = ids.size - ok;
+      room.sent = (room.sent ?? []).filter((id) => !done.has(id));
+      onChange?.();
+      if (guard.status !== "running") return;
+      const note = await reply(commandId, [
+        left ? `⚠️ Bot の返信を${ok}件消しました。${left}件は消せませんでした` : ok ? `🧹 Bot の返信を${ok}件消しました` : "🧹 消す返信はありませんでした",
+        unread && "過去の履歴を読めなかったため、記録のある返信だけが対象です",
+      ].filter(Boolean).join("\n"));
+      if (!note) return;
+      await sleep(CLEAN_NOTE_MS);
+      await removeOwn(note);
+      room.sent = room.sent.filter((id) => id !== note);
+      onChange?.();
+    } catch { /* お知らせを消せなくても、次の $logset で消える */ } finally {
+      cleaning = false;
+    }
+  }
+
   const command = createCommands({
     room,
     guard,
@@ -160,14 +256,8 @@ export function startGuard({ client, chat, room, myPid, carry, passUntil, getMem
     launchedAt: Date.now(),
     getMember,
     onChange: () => onChange?.(),
-    async reply(messageId, text) {
-      try {
-        await client.base.square.sendMessage({ squareChatMid: chatMid, relatedMessageId: messageId, text });
-        guard.replyError = "";
-      } catch {
-        guard.replyError = "コマンドに返信できませんでした。この部屋で発言できるか確認してください";
-      }
-    },
+    reply,
+    cleanReplies,
   });
 
   async function onMessage(msg) {
