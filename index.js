@@ -2042,6 +2042,7 @@ function renderGuard({ rooms, resume, nextTryAt }) {
     card.reason.textContent = g.status === "waiting"
       ? `${g.reason}。${nextTryAt > Date.now() ? `約${wait}分以内に` : "いま"}つなぎ直します。`
       : g.status === "stopped" && g.reason !== "手動でオフにしました" ? g.reason
+      : g.status === "running" && g.pingError ? g.pingError
       : g.status === "running" && g.resumedAt ? `${gdTime(g.resumedAt)} に自動で再開しました` : "";
     card.stat.textContent = g.startedAt ? `${gdTime(g.startedAt)} から　確認 ${g.checked} 件 ／ 削除 ${g.deleted} 件${g.failed ? ` ／ 削除できず ${g.failed} 件` : ""}` : "";
     card.det.hidden = !g.log.length;

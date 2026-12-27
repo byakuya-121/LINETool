@@ -231,6 +231,7 @@ export async function createGuardHost({ dir, secret, passOf, openRoom, getMember
       checked: r.guard?.checked ?? 0,
       deleted: r.guard?.deleted ?? 0,
       failed: r.guard?.failed ?? 0,
+      pingError: r.guard?.pingError ?? "",
       log: r.guard?.log ?? [],
     }));
     return { rooms, max: GUARD_MAX_ROOMS, resume: { available: !!key, on: !!owner?.resume }, nextTryAt: owner?.nextTryAt ?? 0 };

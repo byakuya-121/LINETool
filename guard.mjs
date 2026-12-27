@@ -17,6 +17,8 @@ const MEMBER_CACHE_MS = 10 * 60 * 1000;
 const DELETE_GAP_MS = 250;
 const MAX_FAILS = 5;
 const LOG_MAX = 50;
+const PING_COMMAND = "$起動"; // 動いているかの確認。自分と管理者・副管理者が送ったときだけリプライする
+const PING_GAP_MS = 30 * 1000;
 
 const URL_RE = /https?:\/\/\S+|(?<![\w@.])(?:[a-z0-9-]+\.)+(?:com|net|org|jp|io|me|xyz|top|info|biz|cc|gg|ly|link|click|site|shop|online)(?![\w-])(?:\/\S*)?/i;
 
@@ -24,6 +26,9 @@ export const hasUrl = (text) => URL_RE.test(text.normalize("NFKC"));
 const normalize = (text) => text.normalize("NFKC").replace(/[\u200b-\u200f\u2060\ufeff]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const hash = (text) => createHash("sha256").update(text).digest("base64url");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const clockJst = (ms) => new Date(ms).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const pingText = (chatMid, launchedAt) => `[*]Byakuya Bot Tool起動開始\n👾保護指定エリア[${chatMid}]\n起動時刻[${clockJst(launchedAt)}]`;
 
 // 1部屋ぶんの判定。発言の本文は持たず、同じ文かどうかを調べるハッシュだけを数分間だけ持つ。
 export function createJudge(rules) {
@@ -83,8 +88,10 @@ export function startGuard({ client, chat, chatMid, name, myPid, rules, carry, p
   const errors = [];
   let working = false;
   let fails = 0;
+  let lastPing = 0;
+  const launchedAt = Date.now();
 
-  const guard = { chatMid, name, rules, startedAt: carry?.startedAt ?? Date.now(), status: "running", stopReason: "", checked: carry?.checked ?? 0, deleted: carry?.deleted ?? 0, failed: carry?.failed ?? 0, log: carry?.log ?? [], stop };
+  const guard = { chatMid, name, rules, startedAt: carry?.startedAt ?? Date.now(), status: "running", stopReason: "", checked: carry?.checked ?? 0, deleted: carry?.deleted ?? 0, failed: carry?.failed ?? 0, pingError: "", log: carry?.log ?? [], stop };
 
   function stop(reason = "", retry = false) {
     if (guard.status !== "running") return;
@@ -146,13 +153,29 @@ export function startGuard({ client, chat, chatMid, name, myPid, rules, carry, p
     working = false;
   }
 
+  async function replyPing(messageId, from) {
+    if (Date.now() - lastPing < PING_GAP_MS) return;
+    if (from !== myPid && ![1, 2].includes((await member(from)).role)) return;
+    if (guard.status !== "running" || Date.now() - lastPing < PING_GAP_MS) return; // 役職の確認を待つ間に変わった場合
+    lastPing = Date.now();
+    try {
+      await client.base.square.sendMessage({ squareChatMid: chatMid, relatedMessageId: messageId, text: pingText(chatMid, launchedAt) });
+      guard.pingError = "";
+    } catch {
+      guard.pingError = `${PING_COMMAND} に返信できませんでした。この部屋で発言できるか確認してください`;
+    }
+  }
+
   async function onMessage(msg) {
     const m = msg.raw?.message;
     const from = String(msg.from?.id ?? m?.from ?? m?._from ?? "");
-    if (guard.status !== "running" || !m?.id || !from || from === myPid || !passOk()) return;
-    guard.checked++;
+    if (guard.status !== "running" || !m?.id || !from || !passOk()) return;
     const text = typeof m.text === "string" ? m.text : "";
-    const hit = judge({ id: String(m.id), from, text, threadMid: msg.raw?.threadInfo?.threadMid ?? m.threadMid, at: Date.now() });
+    const threadMid = msg.raw?.threadInfo?.threadMid ?? m.threadMid;
+    if (!threadMid && text.normalize("NFKC").trim() === PING_COMMAND) replyPing(String(m.id), from).catch(() => {});
+    if (from === myPid) return;
+    guard.checked++;
+    const hit = judge({ id: String(m.id), from, text, threadMid, at: Date.now() });
     if (!hit) return;
 
     const author = await member(from);
