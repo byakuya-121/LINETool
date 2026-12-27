@@ -2557,3 +2557,11 @@ html.auth-pending .mobile-nav{display:none!important;}
 .gd-help ul { margin: 0; padding-left: 1.3em; color: var(--muted); }
 @media (max-width: 600px) { .gd-hero { gap: 10px; padding: 14px 12px; } .gd-shield { width: 44px; height: 44px; font-size: 20px; } .gd-hero h2 { font-size: 17px; } }
 @media (prefers-reduced-motion: reduce) { .gd-hero .gd-shield { animation: none !important; } }
+
+/* アクセスリンクの残り回数と、期間パスの案内 */
+.acc-issue { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.acc-quota { font-size: 13px; color: var(--muted); }
+.acc-upsell { margin-top: 14px; padding: 16px; border: 1px solid rgba(var(--neon2-rgb), 0.55); border-radius: 14px; background: rgba(var(--neon2-rgb), 0.07); }
+.acc-upsell[hidden], .acc-soon[hidden] { display: none; }
+.acc-upsell p { margin: 6px 0 14px; font-size: 13px; line-height: 1.7; }
+.acc-upsell .acc-soon { margin: 10px 0 0; color: var(--muted); }

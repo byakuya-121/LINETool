@@ -2,7 +2,7 @@
 import http from "node:http";
 import { createHash, randomUUID, randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import QRCode from "qrcode";
-import { readFile, appendFile, mkdir, rm } from "node:fs/promises";
+import { readFile, appendFile, mkdir, rm, writeFile, rename } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loginWithPassword, loginWithAuthToken, loginWithQR } from "@evex-dev/linejs";
@@ -238,6 +238,35 @@ async function guardMidOf(s) {
   }
   return s.guardMid;
 }
+// ---------- アクセスリンクの発行回数（無課金は合計2回まで） ----------
+// LINE アカウントごとに数える。GUARD_DIR があればファイルに残し、再起動しても回数が戻らないようにする。
+const LINK_FREE_MAX = 2;
+const LINK_FILE = process.env.GUARD_DIR ? join(process.env.GUARD_DIR, "link-counts.json") : "";
+const linkCounts = new Map(); // ユーザーID のハッシュ → 発行した回数
+if (LINK_FILE) {
+  try {
+    for (const [k, n] of Object.entries(JSON.parse(await readFile(LINK_FILE, "utf8")))) linkCounts.set(k, n);
+  } catch (e) {
+    if (e.code !== "ENOENT") console.warn(`アクセスリンクの回数を読めませんでした: ${e.code ?? e.message}`);
+  }
+}
+const linkKey = (mid) => createHash("sha256").update(`link:${mid}`).digest("base64url");
+let linkSaving = Promise.resolve();
+function countLink(mid) {
+  linkCounts.set(linkKey(mid), (linkCounts.get(linkKey(mid)) ?? 0) + 1);
+  if (!LINK_FILE) return linkSaving;
+  linkSaving = linkSaving.then(async () => {
+    await mkdir(process.env.GUARD_DIR, { recursive: true });
+    await writeFile(`${LINK_FILE}.tmp`, JSON.stringify(Object.fromEntries(linkCounts)));
+    await rename(`${LINK_FILE}.tmp`, LINK_FILE);
+  }).catch((e) => console.warn(`アクセスリンクの回数を保存できませんでした: ${e.code ?? e.message}`));
+  return linkSaving;
+}
+function linkQuota(mid) {
+  const unlimited = passOfMid(mid).kind !== "local";
+  return { unlimited, max: LINK_FREE_MAX, left: unlimited ? null : Math.max(0, LINK_FREE_MAX - (linkCounts.get(linkKey(mid)) ?? 0)), open: PASS_OPEN };
+}
+
 function readRules(rules) {
   const out = {};
   for (const [k, def] of Object.entries(GUARD_RULES)) out[k] = typeof rules?.[k] === "boolean" ? rules[k] : def;
@@ -929,18 +958,28 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 202, { status: "started" });
     }
 
+    if (req.method === "GET" && url.pathname === "/api/access/quota") {
+      return sendJson(res, 200, linkQuota(await guardMidOf(s)));
+    }
+
     if (req.method === "POST" && url.pathname === "/api/access/issue") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const token = s.client.authToken;
       if (!token) return sendJson(res, 400, { error: "このログイン方法ではアクセスリンクを発行できません" });
       const body = await readJson(req).catch(() => ({}));
       const kind = body && body.purpose === "device" ? "device" : "link";
+      const mid = await guardMidOf(s);
+      if (kind === "link" && linkQuota(mid).left === 0) {
+        return sendJson(res, 403, { error: `無課金で発行できるのは${LINK_FREE_MAX}回までです。期間パスがあると、何回でも発行できます` });
+      }
       const prev = kind === "device" ? s.deviceHandle : s.linkHandle;
       if (prev) accessHandles.delete(prev); // 再発行で前のものを無効化
       const handle = issueAccess(token);
       if (kind === "device") s.deviceHandle = handle; else s.linkHandle = handle;
       const v = accessHandles.get(handle);
-      return sendJson(res, 200, { handle, url: `${originOf(req)}/?k=${handle}`, expiresAt: v.expiresAt });
+      if (kind === "device") return sendJson(res, 200, { handle, expiresAt: v.expiresAt });
+      if (!linkQuota(mid).unlimited) await countLink(mid);
+      return sendJson(res, 200, { quota: linkQuota(mid), url: `${originOf(req)}/?k=${handle}`, expiresAt: v.expiresAt });
     }
 
     if (req.method === "POST" && url.pathname === "/api/access/consume") {

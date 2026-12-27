@@ -1794,14 +1794,14 @@ dashBack.addEventListener("click", showDashboard);
 // ---------- OpenChat保護Bot（期間パス限定） ----------
 // ここの表示の切り替えは案内のためだけ。使えるかどうかはサーバーが毎回確認する。
 let gdTimer = 0;
-const PASS_TEXT = "期間中、OpenChat保護Bot と限定テーマ4種を使えます。";
+const PASS_TEXT = "期間中、OpenChat保護Bot と限定テーマ4種を使えます。アクセスリンクも何回でも発行できます。";
 const PLANS = {
-  local: ["local", "LOCAL", "一般ローカル（無課金）", "基本の機能を無料で使えるプランです。OpenChat保護Bot と限定テーマは使えません。"],
+  local: ["local", "LOCAL", "一般ローカル（無課金）", "基本の機能を無料で使えるプランです。アクセスリンクの発行は合計2回までで、OpenChat保護Bot と限定テーマは使えません。"],
   day: ["day", "1DAY", "1日パス", PASS_TEXT],
   week: ["week", "7DAYS", "1週間パス", PASS_TEXT],
   month: ["month", "30DAYS", "1か月パス", PASS_TEXT],
   pass: ["week", "PASS", "期間パス", PASS_TEXT], // 種類の登録がないパス
-  root: ["root", "ROOT", "開発者（ROOT）", "このツールの開発者です。OpenChat保護Bot と限定テーマ4種も使えます。"],
+  root: ["root", "ROOT", "開発者（ROOT）", "このツールの開発者です。OpenChat保護Bot と限定テーマ4種を使え、アクセスリンクも何回でも発行できます。"],
 };
 let plan = { kind: "local", until: 0 };
 let planTimer = 0;
@@ -2231,9 +2231,28 @@ function openAccessPanel() {
   $("accLinkUrl").value = "";
   setMsg($("accMsg"), "");
   $("accRemember").checked = !!localStorage.getItem(DEVICE_KEY);
+  $("accQuota").textContent = "";
+  $("accUpsell").hidden = true;
+  loadLinkQuota();
 }
+let linkLocked = false;
+function showLinkQuota({ unlimited, max, left, open }) {
+  linkLocked = left === 0;
+  $("accQuota").textContent = unlimited ? "何回でも発行できます" : `無料で発行できる残り ${left} / ${max} 回`;
+  $("accIssueBtn").textContent = linkLocked ? "🔒 アクセスリンクを発行" : "アクセスリンクを発行";
+  $("accUpsell").hidden = !linkLocked;
+  $("accSoon").hidden = open;
+}
+function loadLinkQuota() {
+  return api("/api/access/quota").then(showLinkQuota, (err) => setMsg($("accMsg"), err.message, "err"));
+}
+$("accShop").addEventListener("click", openShop);
 $("accIssueBtn").addEventListener("click", async () => {
   const btn = $("accIssueBtn");
+  if (linkLocked) {
+    await loadLinkQuota(); // パスを買った直後なら、ここで外れる
+    if (linkLocked) return openShop();
+  }
   btn.disabled = true;
   setMsg($("accMsg"), "発行しています…");
   try {
@@ -2242,8 +2261,10 @@ $("accIssueBtn").addEventListener("click", async () => {
     $("accExpire").textContent = `有効期限: ${fmtExpire(r.expiresAt)}`;
     $("accLinkWrap").classList.remove("hidden");
     setMsg($("accMsg"), "");
+    showLinkQuota(r.quota);
   } catch (err) {
     setMsg($("accMsg"), err.message, "err");
+    loadLinkQuota(); // 別の端末で使い切っていたら、案内を出す
   } finally {
     btn.disabled = false;
   }

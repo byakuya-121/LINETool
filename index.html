@@ -227,7 +227,7 @@
 
       <h4 class="terms-sec">6. 有料パス</h4>
       <ul>
-        <li>有料パスは、<strong>期間中に保護ボットと限定カラーテーマを使えるようにする買い切りの利用権</strong>です。自動更新はありません。</li>
+        <li>有料パスは、<strong>期間中に保護ボットと限定カラーテーマを使え、アクセスリンクを何回でも発行できるようにする買い切りの利用権</strong>です。自動更新はありません。</li>
         <li>料金・期間・返金の条件は、購入時に Shop の「購入前の確認」に表示していた内容に従います。</li>
         <li>有料パスについて「購入前の確認」と本規約のほかの項目が食い違う場合は、「購入前の確認」を優先します。</li>
         <li>有料パスの売買・譲渡・貸し借りはできません。</li>
@@ -958,7 +958,16 @@
         <div class="card">
           <div class="side-head"><h2>アクセスリンク</h2></div>
           <p class="msg warn-note">⚠️ このリンクや自動ログインを有効にした端末では、パスワード無しでこのアカウントにログインできます。リンクの共有先に注意してください（有効期限 24 時間）。</p>
-          <button id="accIssueBtn" class="btn ghost small" type="button">アクセスリンクを発行</button>
+          <div class="acc-issue">
+            <button id="accIssueBtn" class="btn ghost small" type="button">アクセスリンクを発行</button>
+            <span id="accQuota" class="acc-quota" role="status" aria-live="polite"></span>
+          </div>
+          <div id="accUpsell" class="acc-upsell" hidden>
+            <b>🔒 無料の2回を使い切りました</b>
+            <p>期間パスがあると、アクセスリンクを<strong>何回でも</strong>発行できます。OpenChat保護Bot と限定テーマ4種も使えます。</p>
+            <button id="accShop" class="btn send" type="button">期間パスを見る</button>
+            <p id="accSoon" class="acc-soon">期間パスはまだ準備中です。販売が始まるまでお待ちください。</p>
+          </div>
           <div id="accLinkWrap" class="access-link-wrap hidden">
             <input id="accLinkUrl" class="token-value" readonly />
             <div class="token-actions"><button id="accCopyBtn" class="btn ghost small" type="button">コピー</button></div>
@@ -1149,7 +1158,7 @@
       <button id="shopClose" class="notice-x" type="button" aria-label="閉じる">×</button>
     </div>
     <div class="shop-body">
-      <p class="price-lead">パスの期間中、<strong>保護ボット</strong>をボタンひとつで使えるようになります。おまけで、限定カラーテーマ4種（オーロラ・サイバーピンク・白夜・ゲーミング）も選べます。</p>
+      <p class="price-lead">パスの期間中、<strong>保護ボット</strong>をボタンひとつで使えるようになります。<strong>アクセスリンクも何回でも発行</strong>できます（無課金は合計2回まで）。おまけで、限定カラーテーマ4種（オーロラ・サイバーピンク・白夜・ゲーミング）も選べます。</p>
       <ul class="price-grid">
         <li class="price-card">
           <h3 class="price-name">1日パス</h3>
