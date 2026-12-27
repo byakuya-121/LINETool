@@ -215,7 +215,6 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  margin-right: auto;
   padding: 4px 11px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -238,6 +237,43 @@ body {
 .ping-badge.ok .ping-dot { background: #ffcf6b; color: var(--warn, #ffcf6b); }
 .ping-badge.bad { color: var(--danger-text, #ff6b6b); border-color: rgba(255, 107, 107, 0.4); }
 .ping-badge.bad .ping-dot { background: #ff6b6b; color: var(--danger-text, #ff6b6b); }
+/* 利用プランのバッジ（無課金・期間パス・ROOT）。角を切ったプレート。背景が明るいテーマでも暗いまま使う */
+.plan-badge {
+  --plan: 143, 163, 184;
+  --cut: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  position: relative;
+  z-index: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin: 0 auto 0 -4px;
+  padding: 0 12px 0 9px;
+  color: rgb(var(--plan));
+  font: 800 12px/1 ui-monospace, Consolas, "Courier New", monospace;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+.plan-badge::before, .plan-badge::after { content: ""; position: absolute; inset: 0; z-index: -2; clip-path: var(--cut); background: rgba(var(--plan), 0.75); }
+.plan-badge::after { inset: 1px; z-index: -1; background: linear-gradient(100deg, rgba(var(--plan), 0.32), rgba(var(--plan), 0.06) 60%), repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 3px), #070a10; }
+.plan-badge img { display: block; width: 20px; height: 20px; }
+.plan-badge[data-plan="day"] { --plan: 47, 216, 255; }
+.plan-badge[data-plan="week"] { --plan: 184, 134, 255; }
+.plan-badge[data-plan="month"] { --plan: 255, 200, 70; }
+.plan-badge[data-plan="root"] { --plan: 255, 70, 150; color: #fff; text-shadow: -1.5px 0 #19f0ff, 1.5px 0 #ff2e88; }
+.plan-badge:is([data-plan="day"], [data-plan="week"], [data-plan="month"]) { text-shadow: 0 0 8px rgba(var(--plan), 0.8); }
+.plan-badge:is([data-plan="week"], [data-plan="month"], [data-plan="root"]) { filter: drop-shadow(0 0 6px rgba(var(--plan), 0.45)); }
+.plan-badge[data-plan="month"]::before { background: linear-gradient(100deg, #fff3b0, #ffb300 40%, #fff3b0 60%, #c77800); }
+.plan-badge[data-plan="root"]::before { background: linear-gradient(100deg, #19f0ff, #7a3dff 45%, #ff2e88); }
+.plan-badge[data-plan="root"] :is(img, span) { animation: planGlitch 4s steps(1) infinite; }
+@keyframes planGlitch {
+  0%, 100% { transform: none; clip-path: none; }
+  90% { transform: translateX(-2px); clip-path: inset(0 0 45% 0); }
+  92% { transform: translateX(3px); clip-path: inset(40% 0 0 0); }
+  94% { transform: translateX(-1px) skewX(-12deg); clip-path: none; }
+  96% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .plan-badge[data-plan="root"] :is(img, span) { animation: none; } }
 .top-right {
   display: flex;
   align-items: center;
@@ -2412,3 +2448,4 @@ html.auth-pending .mobile-nav{display:none!important;}
 .gd-time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .gd-text { flex-basis: 100%; color: var(--muted); }
 .gd-rules .check input { flex: 0 0 auto; }
+@media (max-width: 600px) { .plan-badge { gap: 4px; padding: 0 9px 0 7px; font-size: 11px; letter-spacing: 0.05em; } }

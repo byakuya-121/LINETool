@@ -183,29 +183,32 @@ setInterval(() => {
 // 期間パスは PASS_OPEN=1 にするまで無効。それまでは PASS_MIDS に登録があっても ROOT だけが使える。
 const ROOTS = new Set((process.env.ROOT_MIDS || "").split(/[\s,]+/).filter((m) => /^u[0-9a-z]+$/.test(m)));
 const PASS_OPEN = process.env.PASS_OPEN === "1";
-// 環境変数 PASS_MIDS に「LINEのユーザーID=最終日」を並べる（カンマか改行区切り。最終日は日本時間の終わりまで有効）。
-// 例: PASS_MIDS="u0123...=2027-01-31,u4567...=2027-02-03"
+// 環境変数 PASS_MIDS に「LINEのユーザーID=最終日:種類」を並べる（カンマか改行区切り。最終日は日本時間の終わりまで有効）。
+// 種類は day / week / month。バッジの見た目に使うだけで、省略してもパスは有効。
+// 例: PASS_MIDS="u0123...=2027-01-31:month,u4567...=2027-01-03:week"
 // ID は LINE から受け取ったものと照合するので、画面側からは書き換えられない。
 const PASSES = new Map();
 for (const part of (process.env.PASS_MIDS || "").split(/[\s,]+/).filter(Boolean)) {
-  const m = /^(u[0-9a-z]+)=(\d{4}-\d{2}-\d{2})$/.exec(part);
+  const m = /^(u[0-9a-z]+)=(\d{4}-\d{2}-\d{2})(?::(day|week|month))?$/.exec(part);
   const until = m ? Date.parse(`${m[2]}T23:59:59.999+09:00`) : NaN;
-  if (Number.isNaN(until)) console.warn("PASS_MIDS に読めない項目があります（u...=2027-01-31 の形で書いてください）");
-  else PASSES.set(m[1], until);
+  if (Number.isNaN(until)) console.warn("PASS_MIDS に読めない項目があります（u...=2027-01-31:month の形で書いてください）");
+  else PASSES.set(m[1], { until, kind: m[3] ?? "pass" });
 }
 
 async function myUserMid(s) {
   const base = s.client.base;
   return String((base.profile ?? (await base.talk.getProfile()))?.mid ?? "");
 }
-async function passUntilOf(s) {
+// kind: root=開発者 / day・week・month・pass=期間パス / local=無課金
+async function passOf(s) {
   const mid = await myUserMid(s);
-  if (ROOTS.has(mid)) return Infinity;
-  return PASS_OPEN ? PASSES.get(mid) ?? 0 : 0;
+  if (ROOTS.has(mid)) return { kind: "root", until: Infinity };
+  const pass = PASS_OPEN ? PASSES.get(mid) : null;
+  return pass && pass.until > Date.now() ? pass : { kind: "local", until: 0 };
 }
 async function requirePass(s) {
   if (!s.client) throw httpError(401, "先にログインしてください");
-  const until = await passUntilOf(s);
+  const { until } = await passOf(s);
   if (until <= Date.now()) throw httpError(403, PASS_OPEN ? "この機能は期間パスを持っている人だけが使えます" : "この機能は準備中です。いまは開発者だけが使えます");
   return until;
 }
@@ -658,6 +661,7 @@ const STATIC_FILES = {
   "/index.js": ["index.js", "text/javascript; charset=utf-8"],
   "/img/logo.jpg": ["img/logo.jpg", "image/jpeg"],
   "/img/ogp.jpg": ["img/ogp.jpg", "image/jpeg"],
+  ...Object.fromEntries(["local", "day", "week", "month", "root"].map((k) => [`/img/badge-${k}.svg`, [`img/badge-${k}.svg`, "image/svg+xml"]])),
   "/img/line-logo.svg": ["img/line-logo.svg", "image/svg+xml"],
   "/img/support-qr.png": ["img/support-qr.png", "image/png"],
   "/img/welcome.webp": ["img/welcome.webp", "image/webp"],
@@ -1585,9 +1589,9 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/api/pass") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
-      const until = await passUntilOf(s);
-      const root = until === Infinity;
-      return sendJson(res, 200, { active: until > Date.now(), root, open: PASS_OPEN, until: root ? null : until });
+      const { kind, until } = await passOf(s);
+      const root = kind === "root";
+      return sendJson(res, 200, { active: kind !== "local", kind, root, open: PASS_OPEN, until: root ? null : until });
     }
 
     if (req.method === "GET" && url.pathname === "/api/guard") {

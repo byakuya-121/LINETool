@@ -1794,8 +1794,25 @@ dashBack.addEventListener("click", showDashboard);
 // ---------- OpenChat保護Bot（期間パス限定） ----------
 // ここの表示の切り替えは案内のためだけ。使えるかどうかはサーバーが毎回確認する。
 let gdTimer = 0;
+const PLANS = {
+  local: ["local", "LOCAL", "一般ローカル（無課金）"],
+  day: ["day", "1DAY", "1日パス"],
+  week: ["week", "7DAYS", "1週間パス"],
+  month: ["month", "30DAYS", "1か月パス"],
+  pass: ["week", "PASS", "期間パス"], // 種類の登録がないパス
+  root: ["root", "ROOT", "開発者（ROOT）"],
+};
+function showPlan(kind, until) {
+  const [img, name, title] = PLANS[kind] ?? PLANS.local;
+  $("planBadge").dataset.plan = img;
+  $("planBadge").title = until ? `${title}（${new Date(until).toLocaleString("ja-JP", { dateStyle: "long", timeStyle: "short" })} まで）` : title;
+  $("planBadge").setAttribute("aria-label", $("planBadge").title);
+  $("planImg").src = `/img/badge-${img}.svg`;
+  $("planName").textContent = name;
+}
 async function loadPass() {
   const pass = await api("/api/pass");
+  showPlan(pass.kind, pass.until);
   $("gdTileLock").textContent = pass.root ? "👑 ROOT" : pass.active ? "期間パス利用中" : pass.open ? "🔒 期間パス限定" : "🔒 準備中";
   $("gdSoon").hidden = pass.open;
   $("gdLocked").hidden = pass.active;
@@ -2978,6 +2995,10 @@ logoutBtn.addEventListener("click", async () => {
   selectedMid = "";
   mentionCache.clear();
   resetAdminTool();
+  showPlan("local");
+  $("gdRooms").replaceChildren(); // 次にログインする人に、前の人の保護記録を見せない
+  $("gdMain").hidden = true;
+  $("gdLocked").hidden = false;
   setMsg(loginMsg, "");
   loginBtn.disabled = false;
   setStatus("idle", "未ログイン");
