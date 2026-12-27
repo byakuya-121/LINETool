@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { loginWithPassword, loginWithAuthToken, loginWithQR } from "@evex-dev/linejs";
 import { GUARD_RULES } from "./guard.mjs";
 import { createGuardHost } from "./guardhost.mjs";
+import { createShop } from "./shop.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || (process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
@@ -195,6 +196,24 @@ for (const part of (process.env.PASS_MIDS || "").split(/[\s,]+/).filter(Boolean)
   else PASSES.set(m[1], { until, kind: m[3] ?? "pass" });
 }
 
+const envValue = (name) => (process.env[name] || "").trim().replace(/^(["'])(.*)\1$/, "$2"); // 貼り付けで混ざりやすい空白と引用符を除く
+const GUARD_DIR = envValue("GUARD_DIR");
+// ---------- 期間パスの販売（Stripe） ----------
+// 必要な環境変数: STRIPE_SECRET_KEY、STRIPE_WEBHOOK_SECRET、SHOP_CONTACT（画面に出す問い合わせ先）、GUARD_DIR、GUARD_KEY。
+// SHOP_SELLER（販売者名）は省略でき、省略すると「請求があれば開示」と表示する。
+// 一般の人が買えるのは PASS_OPEN=1 で本番用のキーのときだけ。それまでは ROOT だけが試せる。
+// 販売を止めても（PASS_OPEN を外しても）、購入済みのパスは期限まで使える。
+const shop = await createShop({
+  dir: GUARD_DIR,
+  secret: envValue("GUARD_KEY"),
+  stripeKey: envValue("STRIPE_SECRET_KEY"),
+  webhookSecret: envValue("STRIPE_WEBHOOK_SECRET"),
+  contact: envValue("SHOP_CONTACT"),
+  seller: envValue("SHOP_SELLER"),
+  consentText: /<section class="pass-consent"[\s\S]*?<\/section>/.exec((await readFile(join(__dirname, "index.html"), "utf8")).replace(/\r\n/g, "\n"))?.[0] ?? "",
+});
+const SHOP_OPEN = PASS_OPEN && shop.ready && !shop.test;
+
 async function myUserMid(s) {
   const base = s.client.base;
   return String((base.profile ?? (await base.talk.getProfile()))?.mid ?? "");
@@ -202,8 +221,10 @@ async function myUserMid(s) {
 // kind: root=開発者 / day・week・month・pass=期間パス / local=無課金
 function passOfMid(mid) {
   if (ROOTS.has(mid)) return { kind: "root", until: Infinity };
-  const pass = PASS_OPEN ? PASSES.get(mid) : null;
-  return pass && pass.until > Date.now() ? pass : { kind: "local", until: 0 };
+  const given = PASS_OPEN ? PASSES.get(mid) : null;
+  const bought = shop.passOf(mid);
+  const pass = given && given.until > bought.until ? given : bought;
+  return pass.until > Date.now() ? pass : { kind: "local", until: 0 };
 }
 async function requirePass(s) {
   const mid = await guardMidOf(s);
@@ -212,8 +233,6 @@ async function requirePass(s) {
 }
 
 // ---------- OpenChat保護Bot（期間パス限定） ----------
-const envValue = (name) => (process.env[name] || "").trim().replace(/^(["'])(.*)\1$/, "$2"); // 貼り付けで混ざりやすい空白と引用符を除く
-const GUARD_DIR = envValue("GUARD_DIR");
 // サーバーの再起動後も続けるには、環境変数 GUARD_DIR（消えない保存先。Render なら Disk の Mount Path）と
 // GUARD_KEY（32文字以上のランダムな文字列。保存するログイン情報の暗号化に使う）の両方が要る。
 const guardHost = await createGuardHost({
@@ -803,7 +822,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://localhost:${PORT}`);
     // セッションを新しく作るのはトップページと API だけ。画像・ping・お知らせ・404 では作らない。
     const needsSession = url.pathname === "/" || url.pathname === "/index.html"
-      || (url.pathname.startsWith("/api/") && url.pathname !== "/api/ping" && url.pathname !== "/api/announcements");
+      || (url.pathname.startsWith("/api/") && url.pathname !== "/api/ping" && url.pathname !== "/api/stripe/webhook" && url.pathname !== "/api/announcements");
     const s = needsSession ? getSession(req, res) : findSession(req);
 
     if (req.method === "GET" && url.pathname === "/api/shortener/history") {
@@ -1652,6 +1671,56 @@ const server = http.createServer(async (req, res) => {
       const root = kind === "root";
       const on = guardHost.view(s.guardMid).rooms.filter((r) => r.status !== "stopped" && !r.paused).length;
       return sendJson(res, 200, { active: kind !== "local", kind, root, open: PASS_OPEN, until: root ? null : until, guarding: on });
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/shop") {
+      const mid = s.client ? await guardMidOf(s) : "";
+      const root = ROOTS.has(mid);
+      return sendJson(res, 200, {
+        ...shop.info(),
+        open: SHOP_OPEN,
+        canBuy: SHOP_OPEN || (root && shop.ready), // ROOT は販売を始める前でも試せる
+        test: shop.test,
+        loggedIn: !!mid,
+        until: mid && !root ? passOfMid(mid).until : 0,
+        mine: mid ? shop.mine(mid) : [],
+        ...(root ? { sales: shop.sales(), problems: [...shop.problems, ...(PASS_OPEN ? [] : ["PASS_OPEN=1 がまだです"])] } : {}),
+      });
+    }
+    if (req.method === "POST" && url.pathname === "/api/shop/buy") {
+      const mid = await guardMidOf(s);
+      const { plan, agree } = await readJson(req);
+      if (!SHOP_OPEN && !ROOTS.has(mid)) throw httpError(403, "期間パスはまだ販売していません");
+      if (agree !== true) throw httpError(400, "購入前の確認を読んで、同意にチェックを入れてください");
+      return sendJson(res, 200, await shop.buy(mid, String(plan ?? ""), originOf(req)));
+    }
+    if (req.method === "POST" && url.pathname === "/api/shop/check") {
+      const mid = await guardMidOf(s);
+      return sendJson(res, 200, { order: await shop.check(mid, String((await readJson(req)).id ?? "")) });
+    }
+    if (req.method === "POST" && url.pathname === "/api/shop/extend") {
+      if (!ROOTS.has(await guardMidOf(s))) throw httpError(403, "開発者だけが使えます");
+      await shop.extend(String((await readJson(req)).id ?? ""));
+      return sendJson(res, 200, { sales: shop.sales() });
+    }
+    // Stripe からの通知。署名を確かめるので、受け取ったままの中身を渡す
+    if (req.method === "POST" && url.pathname === "/api/stripe/webhook") {
+      const chunks = [];
+      let size = 0;
+      for await (const c of req) {
+        size += c.length;
+        if (size > 512 * 1024) throw httpError(413, "リクエストが大きすぎます");
+        chunks.push(c);
+      }
+      await shop.webhook(Buffer.concat(chunks), req.headers["stripe-signature"]);
+      return sendJson(res, 200, { received: true });
+    }
+    // 支払い画面からの戻り先。外部サイトから直接トップへ戻すと、SameSite=Strict の Cookie が届かずログインが切れるので、1枚はさむ
+    if (req.method === "GET" && url.pathname === "/shop/return") {
+      const id = url.searchParams.get("order") ?? "";
+      const to = /^LT-[2-9A-Z]{12}$/.test(id) ? `/?order=${id}` : "/?order=cancel";
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      return res.end(`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=${to}"><title>もどっています…</title><body><p><a href="${to}">ツールへもどる</a></p></body></html>`);
     }
 
     if (req.method === "GET" && url.pathname === "/api/guard") {

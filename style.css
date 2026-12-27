@@ -2827,3 +2827,23 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
   #loginCard.up > .lc-plate:nth-child(1) { border-color: var(--neon-2); box-shadow: 0 20px 44px rgba(var(--neon-rgb), 0.22); }
 }
 #loginCard :is(input, select, .hold-btn):is(:hover, :focus, :active):not(:disabled) { transform: none; }
+
+/* Shop の購入 */
+.shop-note { margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; font-weight: 700; }
+.shop-note[hidden] { display: none; }
+.shop-note.ok { border-color: var(--neon); color: var(--neon); }
+.shop-note.err { border-color: var(--danger); color: var(--danger-text, #ff8094); }
+.price-card.is-picked { border-color: var(--neon); box-shadow: 0 0 0 2px var(--neon); }
+.buy-bar { margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.buy-sum { margin: 0 0 12px; font-size: 14px; font-weight: 700; line-height: 1.6; }
+.buy-bar .btn { width: 100%; min-height: 48px; }
+.shop-sec { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.7; }
+.shop-sec h3 { margin: 0 0 8px; font-size: 16px; }
+.shop-sec summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
+.shop-sec dd { overflow-wrap: anywhere; }
+.shop-problems { list-style: none; margin: 0; padding: 0; color: var(--warn, #ffcf6b); }
+.order-list { list-style: none; margin: 0; padding: 0; }
+.order-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.order-list p { margin: 0; grid-column: 1; }
+.order-list .btn { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.order-sub { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }

@@ -280,6 +280,7 @@
       <ul>
         <li>ログイン情報（認証トークン等）は<strong>サーバー側でのみ</strong>扱い、ブラウザには保存・表示しません。</li>
         <li>ログイン情報は、通常はサーバーのメモリ上だけに置きます。ただし、保護Bot の<strong>「止まっても自動で再開」をオンにして部屋を保護している間だけ</strong>、暗号化してサーバーに保存します。すべての部屋をオフにするか、「自動で再開」をオフにするか、ログアウトすると消えます。</li>
+        <li>有料パスの支払いは決済サービス Stripe が処理し、カード番号などは本ツールに届きません。本ツールは、<strong>購入者の LINE ユーザーID・パスの種類・金額・日時・同意の記録</strong>を暗号化してサーバーに保存します。</li>
         <li>セッションはブラウザごとの Cookie で管理し、一定時間が過ぎると無効になります。</li>
         <li>「アクセスリンク」「自動ログイン」を使う場合、発行したリンクの管理は利用者ご自身の責任で行ってください。</li>
       </ul>
@@ -1263,40 +1264,41 @@
     <div id="noticeList" class="notice-list"></div>
   </div>
 </div>
-<!-- Shop（準備中） -->
+<!-- Shop -->
 <div id="shopOverlay" style="display:none;position:fixed;inset:0;background:rgba(5,8,12,.72);backdrop-filter:blur(4px);align-items:center;justify-content:center;z-index:900;">
   <div role="dialog" aria-modal="true" aria-labelledby="shopTitle" class="card shop-dialog">
     <div class="notice-head">
       <div>
         <h2 id="shopTitle">🛒 Shop</h2>
-        <p class="notice-version">保護ボット 期間パス（販売準備中）</p>
+        <p class="notice-version">保護ボット 期間パス<span id="shopState">（販売準備中）</span></p>
       </div>
       <button id="shopClose" class="notice-x" type="button" aria-label="閉じる">×</button>
     </div>
     <div class="shop-body">
+      <p id="shopNote" class="shop-note" role="status" aria-live="polite" hidden></p>
       <p class="price-lead">パスの期間中、<strong>保護ボット</strong>をボタンひとつで使えるようになります。<strong>アクセスリンクも何回でも発行</strong>できます（無課金は合計2回まで）。おまけで、限定カラーテーマ4種（オーロラ・サイバーピンク・白夜・ゲーミング）も選べます。</p>
       <ul class="price-grid">
         <li class="price-card">
           <h3 class="price-name">1日パス</h3>
-          <p class="price-yen"><span>¥</span>30</p>
-          <p class="price-day">1日あたり ¥30</p>
+          <p class="price-yen"><span>¥</span>50</p>
+          <p class="price-day">1日あたり ¥50</p>
           <p class="price-note">今日だけ使いたいときに</p>
-          <button class="btn ghost small" type="button" disabled>準備中</button>
+          <button class="btn ghost small" type="button" data-buy="day" aria-pressed="false" disabled>準備中</button>
         </li>
         <li class="price-card">
           <h3 class="price-name">1週間パス</h3>
           <p class="price-yen"><span>¥</span>150</p>
           <p class="price-day">1日あたり 約¥21</p>
-          <p class="price-note">1日パス7回分より ¥60 お得</p>
-          <button class="btn ghost small" type="button" disabled>準備中</button>
+          <p class="price-note">1日パス7回分より ¥200 お得</p>
+          <button class="btn ghost small" type="button" data-buy="week" aria-pressed="false" disabled>準備中</button>
         </li>
         <li class="price-card is-best">
           <span class="price-badge">いちばんお得</span>
           <h3 class="price-name">1か月パス</h3>
           <p class="price-yen"><span>¥</span>620</p>
           <p class="price-day">1日あたり 約¥21</p>
-          <p class="price-note">1日パス30回分より ¥280 お得</p>
-          <button class="btn ghost small" type="button" disabled>準備中</button>
+          <p class="price-note">1日パス30回分より ¥880 お得</p>
+          <button class="btn ghost small" type="button" data-buy="month" aria-pressed="false" disabled>準備中</button>
         </li>
       </ul>
       <ul class="price-terms">
@@ -1310,6 +1312,7 @@
         <h4>パスの期間</h4>
         <ul>
           <li>パスが有効になった時刻から、1日パスは24時間、1週間パスは7日間、1か月パスは30日間使えます。</li>
+          <li>支払いが済むと、すぐに有効になります。期間が残っているときに買った分は、いまの期限の後ろに足されます。</li>
           <li>期間が終わると自動で使えなくなります。続けて使うには、もう一度購入してください。</li>
         </ul>
         <h4>アカウント制限（BAN）の可能性</h4>
@@ -1337,8 +1340,36 @@
           <input type="checkbox" id="passAgree" disabled>
           <span>BAN の可能性と返金の条件を読み、同意して購入します</span>
         </label>
-        <p class="pass-consent-note">販売が始まるとチェックできるようになります。</p>
       </section>
+      <div class="buy-bar">
+        <p id="buySum" class="buy-sum">パスを選んで、購入前の確認にチェックを入れてください。</p>
+        <button id="buyBtn" class="btn send" type="button" disabled>支払いへ進む</button>
+        <p id="buyMsg" class="msg" role="status" aria-live="polite"></p>
+        <p class="pass-consent-note">支払いは決済サービス Stripe の画面で行います。カード番号はこのツールには届きません。</p>
+      </div>
+      <section id="shopMine" class="shop-sec" hidden>
+        <h3>あなたの購入</h3>
+        <ul id="shopMineList" class="order-list"></ul>
+      </section>
+      <section id="shopSales" class="shop-sec" hidden>
+        <h3>👑 販売の記録（開発者だけに表示）</h3>
+        <ul id="shopProblems" class="shop-problems"></ul>
+        <p id="shopTotal"></p>
+        <ul id="shopSalesList" class="order-list"></ul>
+      </section>
+      <details class="shop-sec">
+        <summary>特定商取引法に基づく表記</summary>
+        <dl class="refund-list">
+          <dt>販売者</dt><dd id="lawSeller"></dd>
+          <dt>所在地・電話番号</dt><dd>請求があれば、遅れることなく開示します。下の問い合わせ先へご連絡ください。</dd>
+          <dt>問い合わせ先</dt><dd id="lawContact"></dd>
+          <dt>料金</dt><dd>1日パス ¥50、1週間パス ¥150、1か月パス ¥620（税込）。ほかにかかるのは、通信料だけです。</dd>
+          <dt>支払い方法と時期</dt><dd>Stripe の画面に表示される方法で、購入するときに支払います。</dd>
+          <dt>使えるようになる時期</dt><dd>支払いを確認したあと、すぐに使えます。</dd>
+          <dt>返金</dt><dd>上の「購入前の確認」の「返金と延長」のとおりです。</dd>
+          <dt>動作環境</dt><dd>最新版の Chrome・Edge・Safari と、LINE アカウントが必要です。</dd>
+        </dl>
+      </details>
     </div>
   </div>
 </div>

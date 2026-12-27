@@ -64,13 +64,14 @@ function closeNotice() {
   }, 200);
 }
 
-// ---------- Shop（準備中） ----------
+// ---------- Shop ----------
 const shopOverlay = $("shopOverlay");
 function openShop() {
   if (!shopOverlay) return;
   shopOverlay.classList.remove("is-closing");
   shopOverlay.style.display = "flex";
   $("shopClose").focus();
+  loadShop();
 }
 function closeShop() {
   if (!shopOverlay || shopOverlay.style.display === "none") return;
@@ -83,6 +84,122 @@ function closeShop() {
 }
 
 $("shopOpen")?.addEventListener("click", openShop);
+
+// 買えるかどうかと金額はサーバーが決める。ここは選んで支払い画面へ移るだけ
+const BUY_PLANS = { day: ["1日パス", 50, "24時間"], week: ["1週間パス", 150, "7日間"], month: ["1か月パス", 620, "30日間"] };
+const buyBtns = [...document.querySelectorAll("[data-buy]")];
+let shopInfo = null;
+let buyPlan = "";
+let buying = false;
+const fmtDay = (t) => new Date(t).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" });
+function shopNote(text, kind = "") {
+  $("shopNote").hidden = !text;
+  $("shopNote").textContent = text;
+  $("shopNote").className = `shop-note ${kind}`;
+}
+function drawBuy() {
+  const canBuy = !!shopInfo?.canBuy;
+  const loggedIn = !!shopInfo?.loggedIn;
+  for (const b of buyBtns) {
+    const on = b.dataset.buy === buyPlan;
+    b.disabled = !canBuy || buying;
+    b.textContent = !canBuy ? "準備中" : on ? "✓ 選択中" : "選ぶ";
+    b.setAttribute("aria-pressed", String(on));
+    b.closest(".price-card").classList.toggle("is-picked", on);
+  }
+  $("passAgree").disabled = !canBuy || buying;
+  const p = BUY_PLANS[buyPlan];
+  const ok = canBuy && loggedIn && p && $("passAgree").checked && !buying;
+  $("buyBtn").disabled = !ok;
+  $("buyBtn").textContent = buying ? "支払い画面を開いています…" : p ? `¥${p[1]} の支払いへ進む` : "支払いへ進む";
+  $("buySum").textContent = !shopInfo ? "読み込んでいます…"
+    : !canBuy ? "期間パスはまだ準備中です。販売が始まるまでお待ちください。"
+    : !loggedIn ? "購入するには、先に LINE でログインしてください。パスはログイン中のアカウントに付きます。"
+    : !p ? "上からパスを選んでください。"
+    : `${p[0]}　¥${p[1]}（${p[2]}・買い切り）${$("passAgree").checked ? "" : "　購入前の確認を読んで、チェックを入れてください。"}`;
+}
+function orderRow(o, admin) {
+  const li = document.createElement("li");
+  const main = document.createElement("p");
+  main.textContent = `${o.test ? "【テスト】" : ""}${o.name}　¥${o.yen}${o.refunded ? "（返金済み）" : o.refundedYen ? `（¥${o.refundedYen} を返金）` : ""}${o.extraDays ? `（+${o.extraDays}日延長）` : ""}`;
+  const sub = document.createElement("p");
+  sub.className = "order-sub";
+  sub.textContent = `${fmtDay(o.paidAt)}　注文番号 ${o.id}${admin && !o.test && o.until > Date.now() ? `　${fmtDay(o.until)} まで有効` : ""}`;
+  li.append(main, sub);
+  if (admin && !o.refunded && !o.test) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn ghost small";
+    b.textContent = "1日延長";
+    b.addEventListener("click", async () => {
+      if (!confirm(`注文 ${o.id} の期間を1日延ばしますか？`)) return;
+      b.disabled = true;
+      try { await api("/api/shop/extend", { id: o.id }); showToast("1日延長しました"); }
+      catch (err) { showToast(err.message, true); }
+      loadShop();
+    });
+    li.append(b);
+  }
+  return li;
+}
+async function loadShop() {
+  drawBuy();
+  try { shopInfo = await api("/api/shop"); }
+  catch (err) { setMsg($("buyMsg"), err.message, "err"); return; }
+  const s = shopInfo;
+  $("shopState").textContent = s.open ? "" : s.canBuy ? (s.test ? "（テスト中：本当のお金は動きません）" : "（販売前・開発者だけ購入できます）") : "（販売準備中）";
+  $("lawSeller").textContent = s.seller || "請求があれば、遅れることなく開示します。";
+  $("lawContact").textContent = s.contact || "販売を始めるときに掲載します。";
+  $("shopMine").hidden = !s.mine.length;
+  $("shopMineList").replaceChildren(...s.mine.map((o) => orderRow(o, false)));
+  $("shopSales").hidden = !s.sales;
+  if (s.sales) {
+    $("shopProblems").replaceChildren(...s.problems.map((t) => Object.assign(document.createElement("li"), { textContent: `⚠️ ${t}` })));
+    $("shopTotal").textContent = `売れた数 ${s.sales.count}件・合計 ¥${s.sales.yen.toLocaleString("ja-JP")}（返金を引いた額。手数料は引いていません）`;
+    $("shopSalesList").replaceChildren(...s.sales.list.map((o) => orderRow(o, true)));
+  }
+  drawBuy();
+}
+for (const b of buyBtns) b.addEventListener("click", () => { buyPlan = b.dataset.buy; drawBuy(); });
+$("passAgree").addEventListener("change", drawBuy);
+$("buyBtn").addEventListener("click", async () => {
+  if (buying) return;
+  buying = true;
+  setMsg($("buyMsg"), "");
+  drawBuy();
+  try {
+    location.href = (await api("/api/shop/buy", { plan: buyPlan, agree: $("passAgree").checked })).url;
+  } catch (err) {
+    buying = false;
+    setMsg($("buyMsg"), err.message, "err");
+    drawBuy();
+  }
+});
+addEventListener("pageshow", (e) => { if (e.persisted) { buying = false; drawBuy(); } }); // ブラウザの「戻る」で帰ってきたとき
+// 支払い画面から戻ってきたとき
+(async () => {
+  const id = new URLSearchParams(location.search).get("order");
+  if (!id) return;
+  history.replaceState(null, "", "/");
+  openShop();
+  if (id === "cancel") return shopNote("支払いをやめました。料金はかかっていません。");
+  shopNote("支払いを確認しています…");
+  try {
+    for (let i = 0; i < 8; i++) {
+      const { order } = await api("/api/shop/check", { id });
+      if (order.paidAt) {
+        shopNote(`✅ ${order.test ? "テスト購入が完了しました。" : `${order.name}が有効になりました。ありがとうございます！`}`, "ok");
+        loadShop();
+        loadPass().catch(() => {});
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+    shopNote(`入金の確認を待っています。確認できしだい、自動で有効になります（注文番号 ${id}）。`);
+  } catch (err) {
+    shopNote(`${err.message}。支払いが済んでいれば、購入したアカウントでログインすると使えます（注文番号 ${id}）。`, "err");
+  }
+})();
 $("shopClose")?.addEventListener("click", closeShop);
 shopOverlay?.addEventListener("click", (e) => {
   if (e.target === shopOverlay) closeShop();
