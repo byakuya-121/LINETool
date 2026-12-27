@@ -1794,24 +1794,37 @@ dashBack.addEventListener("click", showDashboard);
 // ---------- OpenChat保護Bot（期間パス限定） ----------
 // ここの表示の切り替えは案内のためだけ。使えるかどうかはサーバーが毎回確認する。
 let gdTimer = 0;
-const PASS_TEXT = "期間中、OpenChat保護Bot を使えます。";
+const PASS_TEXT = "期間中、OpenChat保護Bot と限定テーマ4種を使えます。";
 const PLANS = {
-  local: ["local", "LOCAL", "一般ローカル（無課金）", "基本の機能を無料で使えるプランです。OpenChat保護Bot は使えません。"],
+  local: ["local", "LOCAL", "一般ローカル（無課金）", "基本の機能を無料で使えるプランです。OpenChat保護Bot と限定テーマは使えません。"],
   day: ["day", "1DAY", "1日パス", PASS_TEXT],
   week: ["week", "7DAYS", "1週間パス", PASS_TEXT],
   month: ["month", "30DAYS", "1か月パス", PASS_TEXT],
   pass: ["week", "PASS", "期間パス", PASS_TEXT], // 種類の登録がないパス
-  root: ["root", "ROOT", "開発者（ROOT）", "このツールの開発者です。OpenChat保護Bot も使えます。"],
+  root: ["root", "ROOT", "開発者（ROOT）", "このツールの開発者です。OpenChat保護Bot と限定テーマ4種も使えます。"],
 };
 let plan = { kind: "local", until: 0 };
-function showPlan(kind, until) {
+let planTimer = 0;
+let setThemePass = () => {}; // 限定テーマの鍵を開け閉めする。中身はカラーテーマの処理が入れる
+function showPlan(kind, until = 0) {
   plan = { kind, until };
+  setThemePass(kind !== "local");
+  clearTimeout(planTimer);
+  // 開いたままでも期限どおりに切り替わるよう、期限（長ければ1時間おき）に確認し直す
+  if (until > 0) planTimer = setTimeout(recheckPlan, Math.min(Math.max(until - Date.now(), 0) + 1000, 60 * 60 * 1000));
   const [img, name, title] = PLANS[kind] ?? PLANS.local;
   $("planWrap").dataset.plan = img;
   $("planBadge").setAttribute("aria-label", `プラン：${title}`);
   $("planImg").src = `/img/badge-${img}.svg`;
   $("planName").textContent = name;
   fillPlanTip();
+}
+async function recheckPlan() {
+  const { until } = plan;
+  await loadPass().catch(() => {});
+  if (Date.now() < until || (plan.kind !== "local" && plan.until !== until)) return;
+  if (plan.kind !== "local") showPlan("local"); // 通信できなくても期限は守る
+  showToast("期間パスが終わりました");
 }
 function fillPlanTip() {
   const [, , title, text] = PLANS[plan.kind] ?? PLANS.local;
@@ -3068,6 +3081,7 @@ async function openReportFromLink(mid) {
   try {
     const s = await api("/api/status");
     if (s.loggedIn) { enterApp(); if (reportMid) openReportFromLink(reportMid); return; }
+    showPlan("local"); // 前回のパスの表示とテーマが残っていたら戻す
   } catch {}
   const key = urlKey || localStorage.getItem(DEVICE_KEY);
   if (!key) {
@@ -3193,14 +3207,25 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   if (!btn || !menu) return;
   const opts = [...menu.querySelectorAll(".theme-opt")];
   const THEME_KEY = "lt_theme";
+  const PASS_THEME_KEY = "lt_theme_pass"; // 限定テーマの選択は分けて保存し、パスが終わったら THEME_KEY に戻す
+  const PASS_ON_KEY = "lt_pass_on"; // 再読み込みの直後に、いったん無料テーマが映るのを防ぐ目印
+  const isPassTheme = (name) => opts.some((o) => o.dataset.theme === name && "pass" in o.dataset);
 
   function current() {
     return document.documentElement.getAttribute("data-theme") || "green";
   }
   function applyTheme(name) {
-    if (name && name !== "green") document.documentElement.setAttribute("data-theme", name);
-    else document.documentElement.removeAttribute("data-theme");
-    try { localStorage.setItem(THEME_KEY, name || "green"); } catch {}
+    try {
+      if (isPassTheme(name)) localStorage.setItem(PASS_THEME_KEY, name);
+      else {
+        localStorage.setItem(THEME_KEY, name || "green");
+        localStorage.removeItem(PASS_THEME_KEY);
+      }
+    } catch {}
+    show(name);
+    markChecked();
+  }
+  function markChecked() {
     const cur = current();
     opts.forEach((o) => o.setAttribute("aria-checked", String(o.dataset.theme === cur)));
   }
@@ -3214,11 +3239,11 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     openMenu(menu.classList.contains("hidden"));
   });
 
-  // 期間パス限定テーマ。パスの購入機能ができるまでは全員が未購入なので、10秒の試着だけできる。
-  // 見た目だけの特典なので画面側で判定する（保護ボットの期限は必ずサーバー側で確認すること）。
-  const hasPass = () => false;
+  // 期間パス限定テーマ。パスがない人は10秒の試着だけできる。
+  // 見た目だけの特典なので画面側で切り替える（保護ボットの期限は必ずサーバー側で確認すること）。
+  let passOn = false;
   const TRIAL_SEC = 10;
-  const isLocked = (name) => !hasPass() && opts.some((o) => o.dataset.theme === name && "pass" in o.dataset);
+  const isLocked = (name) => !passOn && isPassTheme(name);
   const trialBar = document.getElementById("trialBar");
   let trialTimer = 0;
   let trialBase = "";
@@ -3246,7 +3271,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     show(opt.dataset.theme); // 保存はしない。再読み込みしても元のテーマに戻る
     trialTimer = setInterval(() => {
       const rest = Math.ceil((endAt - Date.now()) / 1000);
-      if (rest <= 0) endTrial("試着が終わりました。期間パスは準備中です");
+      if (rest <= 0) endTrial("試着が終わりました。期間パスを持っていると、ずっと使えます");
       else left.textContent = rest;
     }, 200);
   }
@@ -3270,8 +3295,26 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     if (e.key === "Escape") openMenu(false);
   });
 
-  // 起動時の状態を反映（data-theme は head のスクリプトで適用済み）
-  applyTheme(isLocked(current()) ? "green" : current());
+  setThemePass = (on) => {
+    endTrial();
+    passOn = on;
+    menu.classList.toggle("unlocked", on);
+    document.getElementById("themeGroup").textContent = on ? "期間パス限定テーマ" : "期間パス限定（10秒試せます）";
+    let free = "green";
+    let picked = "";
+    try {
+      if (on) sessionStorage.setItem(PASS_ON_KEY, "1");
+      else sessionStorage.removeItem(PASS_ON_KEY);
+      free = localStorage.getItem(THEME_KEY) || "green";
+      picked = localStorage.getItem(PASS_THEME_KEY) || "";
+    } catch {}
+    if (isPassTheme(free)) free = "green";
+    show(on && isPassTheme(picked) ? picked : free);
+    markChecked();
+  };
+
+  // 起動時の状態を反映（data-theme は head のスクリプトで適用済み）。パスの有無はログインの確認後に決まる
+  markChecked();
 })();
 
 // --- ヘッダーの折りたたみメニュー（☰ メニュー） ---

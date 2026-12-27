@@ -2464,3 +2464,4 @@ html.auth-pending .mobile-nav{display:none!important;}
 .gd-text { flex-basis: 100%; color: var(--muted); }
 .gd-rules .check input { flex: 0 0 auto; }
 @media (max-width: 600px) { .plan-badge { gap: 4px; padding: 0 9px 0 7px; font-size: 11px; letter-spacing: 0.05em; } }
+.theme-menu.unlocked .lock { display: none; }

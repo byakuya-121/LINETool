@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Byakuya Bot Tool</title>
-<script>try{var t=localStorage.getItem("lt_theme");if(t&&t!=="green")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
+<script>try{var t=localStorage.getItem("lt_theme");if(sessionStorage.getItem("lt_pass_on"))t=localStorage.getItem("lt_theme_pass")||t;if(t&&t!=="green")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 <meta name="description" content="白夜ボットツール：自分の LINE アカウントで使う、オープンチャット用のツールです。">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Byakuya Bot Tool">
@@ -84,7 +84,7 @@
             <button class="theme-opt" data-theme="purple" role="menuitemradio"><span class="sw" style="background:#b778ff"></span>パープル</button>
             <button class="theme-opt" data-theme="red" role="menuitemradio"><span class="sw" style="background:#ff566e"></span>レッド</button>
             <button class="theme-opt" data-theme="gold" role="menuitemradio"><span class="sw" style="background:#ffce54"></span>ゴールド</button>
-            <p class="theme-group">期間パス限定（10秒試せます）</p>
+            <p class="theme-group" id="themeGroup">期間パス限定（10秒試せます）</p>
             <button class="theme-opt" data-theme="aurora" data-pass role="menuitemradio"><span class="sw sw-aurora"></span>オーロラ<span class="lock" role="img" aria-label="期間パス限定">🔒</span></button>
             <button class="theme-opt" data-theme="cyberpink" data-pass role="menuitemradio"><span class="sw sw-cyberpink"></span>サイバーピンク<span class="lock" role="img" aria-label="期間パス限定">🔒</span></button>
             <button class="theme-opt" data-theme="byakuya" data-pass role="menuitemradio"><span class="sw sw-byakuya"></span>白夜<span class="lock" role="img" aria-label="期間パス限定">🔒</span></button>
