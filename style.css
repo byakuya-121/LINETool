@@ -1394,6 +1394,8 @@ textarea { resize: vertical; }
 }
 .hero-row > pre { min-width: 0; flex: 0 1 auto; }
 .deco-mid { justify-content: center; }
+.deco-line { display: inline-flex; align-items: center; justify-content: center; width: 96px; height: 96px; border-radius: 24px; background: rgba(6, 199, 85, 0.12); border: 1px solid rgba(6, 199, 85, 0.5); box-shadow: 0 0 18px rgba(6, 199, 85, 0.4); }
+.deco-line img { width: 58px; height: 58px; display: block; }
 .deco-col { display: flex; flex-direction: column; align-items: center; gap: 10px; flex: 0 0 auto; }
 .deco {
   width: 110px;
