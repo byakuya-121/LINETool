@@ -4285,7 +4285,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     qr: "LINEのアプリで\nQRを読み取ってね！",
   };
   function wallTalk() {
-    say.textContent = GUIDE[stage] ?? "見てないよ！";
+    put(say, GUIDE[stage] ?? "見てないよ！");
     mascot.classList.toggle("guide", !!GUIDE[stage]);
   }
 
@@ -4363,7 +4363,6 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   const say = mascot.querySelector(".mc-say");
   const touch = mascot.querySelector(".mc-float");
   const body = mascot.querySelector(".mc-body");
-  let talkTimer = 0;
   function pickLine(list) {
     const fresh = list.filter((t) => !recent.includes(t));
     const line = fresh[Math.floor(Math.random() * fresh.length)];
@@ -4412,8 +4411,25 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     if (kind === "angry" && !calm.matches) body.animate([-5, 5, -5, 5, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 320 });
   }
   const isUpset = () => mood === "angry" || mood === "sulk" || heat >= 10;
+  // ふきだし。続きがあるときは「>」を出し、押すと待たずに次へ進む
+  function put(el, text, next = null) {
+    el.textContent = text;
+    el.classList.toggle("more", !!next);
+    el.onclick = next && ((e) => { e.stopPropagation(); next(); });
+  }
+  function tell(el, line, done) {
+    const parts = [line].flat();
+    (function next() {
+      clearTimeout(el.talkTimer);
+      const text = parts.shift();
+      const more = parts.length > 0;
+      put(el, text, more ? next : null);
+      el.talkTimer = setTimeout(more ? next : done, more ? 1900 : 2400);
+    })();
+  }
   function hush() {
-    clearTimeout(talkTimer);
+    clearTimeout(say.talkTimer);
+    put(say, say.textContent);
     mascot.classList.remove("talk", "happy", "yawn", "dance", "guide");
   }
   // 鳴き声。音声ファイルは使わず、その場で合成する。触ったときだけ鳴らす
@@ -4561,19 +4577,13 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
       line = greeting();
       greeted = true;
     }
-    const parts = [line].flat();
     mascot.classList.remove("guide");
     mascot.classList.add("talk");
     mascot.classList.toggle("happy", happy && !turned);
-    clearTimeout(talkTimer);
-    (function next() {
-      say.textContent = parts.shift();
-      talkTimer = setTimeout(() => {
-        if (parts.length) return next();
-        hush();
-        if (mascot.classList.contains("turned")) wallTalk();
-      }, parts.length ? 1700 : 2400);
-    })();
+    tell(say, line, () => {
+      hush();
+      if (mascot.classList.contains("turned")) wallTalk();
+    });
   }
   function hearts() {
     if (calm.matches) return;
@@ -4683,22 +4693,13 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   // 開発者アイコン：触ると特別なセリフ。ハクたんが見えない所にいるときは、小さいハクたんがアイコンから顔を出す
   const devBtn = $("devAvatar");
   const devTalk = $("devTalk");
-  let devTimer = 0;
   let devAt = 0;
   function peek() {
     const bot = front.cloneNode(true);
     bot.querySelectorAll("[style]").forEach((el) => el.removeAttribute("style"));
     devTalk.querySelector(".dev-bot").replaceChildren(bot);
-    const parts = [pickLine(LINES.dev)].flat();
     devTalk.hidden = false;
-    clearTimeout(devTimer);
-    (function next() {
-      devTalk.querySelector(".dev-say").textContent = parts.shift();
-      devTimer = setTimeout(() => {
-        if (parts.length) next();
-        else devTalk.hidden = true;
-      }, parts.length ? 1700 : 2400);
-    })();
+    tell(devTalk.querySelector(".dev-say"), pickLine(LINES.dev), () => { devTalk.hidden = true; });
   }
   function aboutDev() {
     devAt = Date.now();
@@ -4761,7 +4762,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
       hush();
       setMood("");
       look(0, 0.3);
-      say.textContent = "Zzz…";
+      put(say, "Zzz…");
       mascot.classList.add("sleep");
     } else if (now < nextAt) {
       return;

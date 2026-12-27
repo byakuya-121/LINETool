@@ -2847,3 +2847,10 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 .order-list p { margin: 0; grid-column: 1; }
 .order-list .btn { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 .order-sub { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+
+/* セリフに続きがある印。押すと次へ */
+:is(.mc-say, .dev-say).more { cursor: pointer; }
+:is(.mc-say, .dev-say).more::after { content: ">"; display: inline-block; margin-left: 8px; color: var(--neon); font-size: 17px; line-height: 1; font-weight: 900; animation: sayMore 0.8s ease-in-out infinite alternate; }
+.mascot.talk .mc-say.more, .dev-say.more { pointer-events: auto; }
+@keyframes sayMore { from { transform: translateX(-2px); opacity: 0.8; } to { transform: translateX(3px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { :is(.mc-say, .dev-say).more::after { animation: none; } }
