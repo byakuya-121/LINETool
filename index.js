@@ -2981,3 +2981,27 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   visualViewport?.addEventListener("resize", syncDevice, { passive: true });
 })();
 // --- byakuyaMobileResetV2:end ---
+
+// --- 同意ページの AA アートを画面幅に合わせて縮小（モバイルで右側が見切れないように） ---
+(function () {
+  const pre = document.getElementById("aaArt");
+  if (!pre) return;
+  function fitAaArt() {
+    // いったん等倍に戻してから自然な幅を測る
+    pre.style.transform = "none";
+    pre.style.marginBottom = "";
+    if (!window.matchMedia("(max-width: 600px)").matches) return;
+    const avail = pre.parentElement ? pre.parentElement.clientWidth : 0;
+    const content = pre.scrollWidth;
+    if (avail > 0 && content > avail + 1) {
+      const scale = avail / content;
+      pre.style.transform = `scale(${scale})`;
+      const gap = pre.offsetHeight * (1 - scale);
+      pre.style.marginBottom = `${14 - gap}px`;
+    }
+  }
+  fitAaArt();
+  addEventListener("load", fitAaArt);
+  addEventListener("resize", fitAaArt, { passive: true });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitAaArt);
+})();

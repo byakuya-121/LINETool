@@ -1866,7 +1866,7 @@ html.auth-pending #app-view,html.auth-pending #appSection,html.auth-pending #mai
   .drawer { width: 100vw; }
   .nav-drawer { width: 92vw; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
 
-  .aa-wide { font-size: 5.2px; overflow-x: auto; max-width: 100%; }
+  .aa-wide { font-size: 5.2px; }
 }
 
 @media (hover: none) {
@@ -1942,13 +1942,12 @@ html.auth-pending .mobile-nav {
 @media (max-width: 600px) {
   html, body { max-width: 100%; overflow-x: hidden; }
   .hero { max-width: 100%; overflow: hidden; }
-  .hero-row { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .hero-row { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; max-width: 100%; min-width: 0; }
   .hero-row .deco-col { display: none; }
   .aa-wide {
-    max-width: 100%;
-    overflow-x: auto;
     font-size: 5.2px;
-    -webkit-overflow-scrolling: touch;
+    transform-origin: left top;
+    align-self: flex-start;
   }
   .wrap > *, .card, .workspace > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
 }
