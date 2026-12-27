@@ -343,6 +343,7 @@
 
   <!-- ログイン -->
   <section class="card narrow hidden" id="loginCard">
+    <span class="lc-plate" aria-hidden="true"></span><span class="lc-plate" aria-hidden="true"></span><span class="lc-plate" aria-hidden="true"></span><span class="lc-plate" aria-hidden="true"></span>
     <span class="lc-fx" id="loginFx" aria-hidden="true"></span>
         <h2>ログイン</h2>
     <div class="tabs" role="tablist">
@@ -1220,7 +1221,10 @@
 
 <footer class="site-footer">
   <div class="footer-dev">
-    <img class="footer-avatar" src="/img/logo.jpg" alt="開発者アイコン" width="56" height="56">
+    <button id="devAvatar" class="dev-avatar" type="button" aria-label="開発者アイコン（押すとハクたんがひとこと）">
+      <img class="footer-avatar" src="/img/logo.jpg" alt="" width="56" height="56">
+      <span id="devTalk" class="dev-talk" aria-hidden="true" hidden><span class="dev-say"></span><span class="dev-bot"></span></span>
+    </button>
     <div class="footer-dev-text">
       <span class="footer-dev-label">開発・運営</span>
       <span class="footer-dev-name grad">Byakuya</span>

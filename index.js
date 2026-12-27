@@ -4220,6 +4220,16 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     forgive: [["…もう", "しょうがないなあ", "ゆるしてあげる"], ["やさしくしてね？", "約束だよ"], "仲直りしよっか", ["ちょっとだけ", "さみしかった"], "もう怒ってないよ"],
     shy: ["て、照れるよ〜", "そんなに撫でたら…", "はわわわ…", "は、はずかしい…", "ほっぺ熱い…", ["す、好きとかじゃ", "ないんだからね"]],
     fail: [["あれれ…", "できなかったみたい", "もう一回やってみて"], ["うーん、だめだった", "入力、合ってるかな？"]],
+    dev: [ // 開発者アイコンに触ったとき
+      "ぼくを作った人だよ！", "作者さんだ〜！", "ご主人〜！", "この人、すごいんだよ",
+      ["この人がね", "ぼくを作ったの！"],
+      ["Byakuya さん", "いつもありがと！"],
+      ["ハクたんって名前", "付けてくれたんだ", "お気に入り！"],
+      ["X もやってるよ", "となりのボタン！"],
+      ["ひみつだけど…", "大好きなんだ", "ないしょだよ？"],
+      ["作者さ〜ん！", "撫でて〜！"],
+      ["応援してくれると", "ぼくもうれしい！"],
+    ],
     yawn: ["ふぁ〜…", "ねむい…", "ふにゃぁ…", "おふとん…", ["ふぁ〜…", "寝てないよ？"]],
     dance: ["♪〜♪〜", "おどっちゃお♪", "ノリノリ♪", "ピッピッピッ♪", "しっぽフリフリ♪"],
     wake: ["はっ！起きてるよ！", "ね、寝てないよ！？", "おかえり！", "むにゃ…あっ！", "待ってたよ〜！", ["いい夢みてた…", "おさかなの夢"]],
@@ -4236,6 +4246,13 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   const touch = mascot.querySelector(".mc-float");
   const body = mascot.querySelector(".mc-body");
   let talkTimer = 0;
+  function pickLine(list) {
+    const fresh = list.filter((t) => !recent.includes(t));
+    const line = fresh[Math.floor(Math.random() * fresh.length)];
+    recent.push(line);
+    if (recent.length > 4) recent.shift();
+    return line;
+  }
   let greeted = false;
   const recent = []; // 最近のセリフ。しばらく繰り返さない
   // 気分。[表情を続ける時間, 声]。怒りとすねは、放っておくと仲直りする
@@ -4421,15 +4438,11 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     mascot.classList.remove("yawn", "dance");
     const turned = mascot.classList.contains("turned");
     setMood(turned ? "" : MOOD_OF[kind] ?? "");
-    const list = LINES[turned ? "wall" : kind];
-    const fresh = list.filter((t) => !recent.includes(t));
-    let line = fresh[Math.floor(Math.random() * fresh.length)];
+    let line = pickLine(LINES[turned ? "wall" : kind]);
     if (kind === "tap" && !turned && !greeted) { // 最初のタップは、時間に合わせたあいさつ
       line = greeting();
       greeted = true;
     }
-    recent.push(line);
-    if (recent.length > 4) recent.shift();
     const parts = [line].flat();
     mascot.classList.remove("guide");
     mascot.classList.add("talk");
@@ -4548,6 +4561,48 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   document.addEventListener("focusout", () => setTimeout(updateTurn));
   $("loginCard").addEventListener("input", updateTurn);
   $("loginCard").addEventListener("click", () => setTimeout(updateTurn));
+
+  // 開発者アイコン：触ると特別なセリフ。ハクたんが見えない所にいるときは、小さいハクたんがアイコンから顔を出す
+  const devBtn = $("devAvatar");
+  const devTalk = $("devTalk");
+  let devTimer = 0;
+  let devAt = 0;
+  function peek() {
+    const bot = front.cloneNode(true);
+    bot.querySelectorAll("[style]").forEach((el) => el.removeAttribute("style"));
+    devTalk.querySelector(".dev-bot").replaceChildren(bot);
+    const parts = [pickLine(LINES.dev)].flat();
+    devTalk.hidden = false;
+    clearTimeout(devTimer);
+    (function next() {
+      devTalk.querySelector(".dev-say").textContent = parts.shift();
+      devTimer = setTimeout(() => {
+        if (parts.length) next();
+        else devTalk.hidden = true;
+      }, parts.length ? 1700 : 2400);
+    })();
+  }
+  function aboutDev() {
+    devAt = Date.now();
+    const r = front.getBoundingClientRect();
+    const inView = mascot.offsetParent && r.top > -30 && r.bottom < innerHeight + 30;
+    if (!inView || mascot.classList.contains("turned")) { // 壁を向いている間は、ログインの案内をさえぎらない
+      peek();
+      return;
+    }
+    devTalk.hidden = true;
+    mascot.classList.remove("sleep");
+    speak("dev", true);
+    hearts();
+  }
+  devBtn.addEventListener("pointerenter", (e) => {
+    if (e.pointerType === "mouse" && Date.now() - devAt > 2500) aboutDev();
+  });
+  devBtn.addEventListener("click", () => {
+    if (Date.now() - devAt < 400) return; // カーソルを乗せた直後のクリックで、二重に話さない
+    aboutDev();
+    cry("pet");
+  });
 
   // 放っておかれたときの行動。8秒で何かし始め、45秒で居眠りする
   const IDLE_MS = 8000;
@@ -4694,13 +4749,45 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     fx.append(wave);
     setTimeout(() => wave.remove(), 900);
     if (e.target.closest("select, .hold-btn")) return; // 動くと、選択肢の位置や長押しの判定がずれる
-    const tiltX = (0.5 - y / r.height) * 5;
-    const tiltY = (x / r.width - 0.5) * 5;
-    loginCard.animate([
-      { transform: "perspective(900px)" },
-      { transform: `perspective(900px) rotateX(${tiltX}deg) rotateY(${tiltY}deg) scale(0.988)`, offset: 0.3 },
-      { transform: `perspective(900px) rotateX(${-tiltX * 0.25}deg) rotateY(${-tiltY * 0.25}deg) scale(1.004)`, offset: 0.65 },
-      { transform: "perspective(900px)" },
-    ], { duration: 480, easing: "ease-out" });
+    pressed = true;
+    follow(e);
+    raise();
+    loginCard.animate({ scale: ["1", "0.982", "1.008", "1"] }, { duration: 460, easing: "ease-out" });
   });
+
+  // 立体化：押すか入力を始めると板が重なって浮き上がり、カーソルに合わせて傾く
+  let pressed = false;
+  let flatTimer = 0;
+  const holding = () => !!loginCard.querySelector(".hold-btn:active");
+  function raise() {
+    if (holding()) return; // 長押し中に動くと、ボタンから外れてしまう
+    const up = pc.matches && (pressed || loginBtn.disabled || loginCard.contains(document.activeElement));
+    if (up === loginCard.classList.contains("up")) return;
+    clearTimeout(flatTimer);
+    if (up) {
+      loginCard.classList.add("solid");
+      loginCard.offsetWidth; // 立体にしてから浮かせる
+      loginCard.classList.add("up");
+    } else {
+      loginCard.classList.remove("up");
+      flatTimer = setTimeout(() => loginCard.classList.remove("solid"), 520);
+    }
+  }
+  function follow(e) {
+    if (holding()) return;
+    const r = loginCard.getBoundingClientRect();
+    const x = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
+    const y = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
+    loginCard.style.setProperty("--ry", `${(-5 + x * 8).toFixed(2)}deg`);
+    loginCard.style.setProperty("--rx", `${(4 - y * 6).toFixed(2)}deg`);
+  }
+  addEventListener("pointermove", (e) => {
+    if (e.pointerType === "mouse" && loginCard.classList.contains("up")) follow(e);
+  }, { passive: true });
+  loginCard.addEventListener("pointerleave", () => { pressed = false; raise(); });
+  loginCard.addEventListener("focusin", raise);
+  loginCard.addEventListener("focusout", () => setTimeout(raise));
+  addEventListener("pointerup", () => setTimeout(raise));
+  new MutationObserver(raise).observe(loginBtn, { attributes: true, attributeFilter: ["disabled"] });
+  pc.addEventListener("change", raise);
 })();
