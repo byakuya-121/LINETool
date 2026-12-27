@@ -2789,13 +2789,13 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
     content: ""; position: absolute; inset: 0; padding: 2px; border-radius: inherit; opacity: 0; transition: opacity 0.35s ease;
     background: conic-gradient(from var(--lc-turn), transparent 0 60deg, rgba(var(--neon-rgb), 0.25) 90deg, var(--neon) 118deg, #fff 122deg, transparent 126deg 240deg, rgba(var(--neon-rgb), 0.2) 270deg, var(--neon-2) 298deg, #fff 302deg, transparent 306deg);
     mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-    animation: lcRun 3.2s linear infinite paused;
+    animation: lcRun 9s linear infinite paused;
   }
-  #loginCard:is(:focus-within, :has(.hold-btn:active, #loginBtn:disabled)) .lc-fx::before { opacity: 1; animation-play-state: running; }
+  #loginCard:is(:focus-within, :has(.hold-btn:active, #loginBtn:disabled)) .lc-fx::before { opacity: 0.7; animation-play-state: running; }
   #loginCard:focus-within { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 38px rgba(var(--neon-rgb), 0.26); }
-  #loginCard:has(.hold-btn:active, #loginBtn:disabled) .lc-fx::before { animation-duration: 0.9s; padding: 3px; }
+  #loginCard:has(.hold-btn:active, #loginBtn:disabled) .lc-fx::before { opacity: 1; padding: 3px; }
   #loginCard:has(.hold-btn:active) { box-shadow: 0 0 0 1px rgba(var(--neon-rgb), 0.5), 0 0 64px rgba(var(--neon-rgb), 0.5); transition-duration: 1s; }
-  .lc-wave { position: absolute; width: 1100px; height: 1100px; margin: -550px 0 0 -550px; border-radius: 50%; background: radial-gradient(circle, transparent 42%, rgba(var(--neon-rgb), 0.16) 58%, rgba(var(--neon-rgb), 0.5) 68%, transparent 70%); animation: lcWave 0.85s ease-out both; }
+  .lc-wave { position: absolute; width: 1100px; height: 1100px; margin: -550px 0 0 -550px; border-radius: 50%; background: radial-gradient(circle, transparent 42%, rgba(var(--neon-rgb), 0.08) 58%, rgba(var(--neon-rgb), 0.24) 68%, transparent 70%); animation: lcWave 0.85s ease-out both; }
 }
 @keyframes lcRun { to { --lc-turn: 360deg; } }
 @keyframes lcWave { from { transform: scale(0); opacity: 1; } to { transform: scale(1); opacity: 0; } }
@@ -2813,25 +2813,17 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 .dev-talk .mc-blink { display: none; }
 @keyframes devPop { from { opacity: 0; transform: translateX(-50%) translateY(26px) scale(0.6); } }
 
-/* ログイン枠の立体化（PC だけ） */
+/* ログイン枠の立体化（PC だけ）。動くのは後ろの板だけで、入力する面は動かない */
 .lc-plate { display: none; }
 @media (hover: hover) and (pointer: fine) and (min-width: 961px) and (prefers-reduced-motion: no-preference) {
-  #loginCard { animation-fill-mode: backwards; transform: perspective(1100px) rotateX(0deg) rotateY(0deg) translateZ(0); transition: transform 0.4s cubic-bezier(.2, .9, .3, 1.15), box-shadow 0.35s ease; }
+  #loginCard { animation-fill-mode: backwards; }
   #loginCard.solid { transform-style: preserve-3d; backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--sheet, #0b1016); }
-  #loginCard.up { transform: perspective(1100px) rotateX(var(--rx, 4deg)) rotateY(var(--ry, -5deg)) translateZ(18px); transition: transform 0.22s ease-out, box-shadow 0.35s ease; }
-  #loginCard .lc-fx { transform: translateZ(1px); }
-  #loginCard.solid > .lc-plate { display: block; position: absolute; inset: 0; border: 1px solid rgba(var(--neon-rgb), 0.55); border-radius: inherit; background: color-mix(in srgb, var(--neon) 9%, var(--sheet, #0b1016)); opacity: 0; pointer-events: none; transition: transform 0.45s cubic-bezier(.2, .9, .3, 1.2), opacity 0.3s; }
+  #loginCard.solid > .lc-plate { display: block; position: absolute; inset: 0; border: 1px solid rgba(var(--neon-rgb), 0.45); border-radius: inherit; background: color-mix(in srgb, var(--neon) 9%, var(--sheet, #0b1016)); opacity: 0; pointer-events: none; transform: translateZ(calc(var(--i) * -1px)); transition: transform 0.45s ease-out, opacity 0.35s; }
   #loginCard > .lc-plate:nth-child(1) { --i: 4; }
   #loginCard > .lc-plate:nth-child(2) { --i: 3; }
   #loginCard > .lc-plate:nth-child(3) { --i: 2; }
   #loginCard > .lc-plate:nth-child(4) { --i: 1; }
-  #loginCard.up > .lc-plate { opacity: calc(1.05 - var(--i) * 0.17); transform: translate3d(calc(var(--i) * 5px), calc(var(--i) * 6px), calc(var(--i) * -13px)); transition-delay: calc(var(--i) * 45ms); }
-  #loginCard.up > .lc-plate:nth-child(1) { border-color: var(--neon-2); box-shadow: 0 26px 60px rgba(var(--neon-rgb), 0.35); }
-  /* 中身も手前に浮かせる */
-  #loginCard.solid :is(form, .tabs) { transform-style: preserve-3d; }
-  #loginCard > :not(.lc-fx, .lc-plate), #loginCard form > * { transition: translate 0.4s cubic-bezier(.2, .9, .3, 1.2); }
-  #loginCard.up > :not(.lc-fx, .lc-plate) { translate: 0 0 20px; }
-  #loginCard.up > h2 { translate: 0 0 38px; }
-  #loginCard.up form > * { translate: 0 0 10px; }
-  #loginCard.up form > .hold-btn { translate: 0 0 24px; }
+  #loginCard.up > .lc-plate { opacity: calc(1.05 - var(--i) * 0.17); transform: translate3d(calc(var(--i) * 5px), calc(var(--i) * 5px), calc(var(--i) * -1px)); }
+  #loginCard.up > .lc-plate:nth-child(1) { border-color: var(--neon-2); box-shadow: 0 20px 44px rgba(var(--neon-rgb), 0.22); }
 }
+#loginCard :is(input, select, .hold-btn):is(:hover, :focus, :active):not(:disabled) { transform: none; }

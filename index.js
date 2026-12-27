@@ -4733,61 +4733,37 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
 })();
 
 // ---------- ログインの枠のアニメーション（PC だけ） ----------
-// ふちを走る光と長押しの充電は CSS。ここでは、押した所から広がる波と、枠の傾きを出す
+// 使い始めると、後ろに板が重なって厚みが出る。入力のじゃまになるので、文字を打つ面は動かさない
 (() => {
   const fx = $("loginFx");
   const pc = matchMedia("(hover: hover) and (pointer: fine) and (min-width: 961px) and (prefers-reduced-motion: no-preference)");
-  loginCard.addEventListener("pointerdown", (e) => {
-    if (!pc.matches || e.pointerType !== "mouse" || e.button !== 0) return;
-    const r = loginCard.getBoundingClientRect();
-    const x = e.clientX - r.left;
-    const y = e.clientY - r.top;
-    const wave = document.createElement("span");
-    wave.className = "lc-wave";
-    wave.style.left = `${x}px`;
-    wave.style.top = `${y}px`;
-    fx.append(wave);
-    setTimeout(() => wave.remove(), 900);
-    if (e.target.closest("select, .hold-btn")) return; // 動くと、選択肢の位置や長押しの判定がずれる
-    pressed = true;
-    follow(e);
-    raise();
-    loginCard.animate({ scale: ["1", "0.982", "1.008", "1"] }, { duration: 460, easing: "ease-out" });
-  });
-
-  // 立体化：押すか入力を始めると板が重なって浮き上がり、カーソルに合わせて傾く
-  let pressed = false;
   let flatTimer = 0;
-  const holding = () => !!loginCard.querySelector(".hold-btn:active");
   function raise() {
-    if (holding()) return; // 長押し中に動くと、ボタンから外れてしまう
-    const up = pc.matches && (pressed || loginBtn.disabled || loginCard.contains(document.activeElement));
+    const up = pc.matches && (loginBtn.disabled || loginCard.contains(document.activeElement));
     if (up === loginCard.classList.contains("up")) return;
     clearTimeout(flatTimer);
     if (up) {
       loginCard.classList.add("solid");
-      loginCard.offsetWidth; // 立体にしてから浮かせる
+      loginCard.offsetWidth; // 板を出してから、ずらす
       loginCard.classList.add("up");
     } else {
       loginCard.classList.remove("up");
       flatTimer = setTimeout(() => loginCard.classList.remove("solid"), 520);
     }
   }
-  function follow(e) {
-    if (holding()) return;
+  loginCard.addEventListener("pointerdown", (e) => {
+    if (!pc.matches || e.pointerType !== "mouse" || e.button !== 0) return;
+    if (loginCard.classList.contains("up")) return; // 波は使い始めの1回だけ
     const r = loginCard.getBoundingClientRect();
-    const x = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
-    const y = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
-    loginCard.style.setProperty("--ry", `${(-5 + x * 8).toFixed(2)}deg`);
-    loginCard.style.setProperty("--rx", `${(4 - y * 6).toFixed(2)}deg`);
-  }
-  addEventListener("pointermove", (e) => {
-    if (e.pointerType === "mouse" && loginCard.classList.contains("up")) follow(e);
-  }, { passive: true });
-  loginCard.addEventListener("pointerleave", () => { pressed = false; raise(); });
+    const wave = document.createElement("span");
+    wave.className = "lc-wave";
+    wave.style.left = `${e.clientX - r.left}px`;
+    wave.style.top = `${e.clientY - r.top}px`;
+    fx.append(wave);
+    setTimeout(() => wave.remove(), 900);
+  });
   loginCard.addEventListener("focusin", raise);
-  loginCard.addEventListener("focusout", () => setTimeout(raise));
-  addEventListener("pointerup", () => setTimeout(raise));
+  loginCard.addEventListener("focusout", () => setTimeout(raise, 150)); // 欄を移る間に上下させない
   new MutationObserver(raise).observe(loginBtn, { attributes: true, attributeFilter: ["disabled"] });
   pc.addEventListener("change", raise);
 })();
