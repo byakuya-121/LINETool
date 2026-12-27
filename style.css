@@ -908,7 +908,7 @@ body {
 .check input:disabled { opacity: 0.35; cursor: not-allowed; }
 .check:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
 .terms {
-  max-height: 240px;
+  max-height: 300px;
   overflow: auto;
   padding: 14px 16px;
   border-radius: 12px;
@@ -919,6 +919,21 @@ body {
   color: var(--muted);
 }
 .terms ul { padding-left: 1.2em; margin: 8px 0 0; }
+.terms ul li { margin: 0 0 6px; }
+.terms ul li:last-child { margin-bottom: 0; }
+.terms strong { color: var(--ink); font-weight: 700; }
+.terms code { padding: 1px 5px; border-radius: 5px; background: rgba(var(--neon-rgb), 0.12); color: var(--neon); font-size: 12px; }
+.terms-lead { margin: 0 0 6px; color: var(--ink); }
+.terms-sec {
+  margin: 16px 0 6px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(var(--neon2-rgb), 0.14);
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--neon);
+  letter-spacing: .2px;
+}
+.terms-sec + ul { margin-top: 4px; }
 
 .check {
   display: flex;

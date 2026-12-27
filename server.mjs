@@ -45,7 +45,37 @@ function newSession(id) {
     linkHandle: null, // 発行済みアクセスリンクのハンドル
     deviceHandle: null, // 端末内自動ログインのハンドル
     bulkNote: null, // 全管理OCノート一括投稿の確認（1回限り・期限つき）
+    loginAttempts: 0, // 直近ウィンドウ内のログイン試行回数（BAN対策の上限）
+    loginWindowStart: 0, // そのウィンドウの開始時刻
   };
+}
+
+// ログイン試行の上限（繰り返しログインによるアカウント制限/BANを防ぐ）
+const LOGIN_MAX_ATTEMPTS = 6;
+const LOGIN_WINDOW_MS = 60 * 60 * 1000; // 1 時間あたり 6 回まで
+// 試行を 1 回分消費する。上限超過なら { blocked:true, mins } を返す。
+function loginGate(s) {
+  const now = Date.now();
+  if (!s.loginWindowStart || now - s.loginWindowStart > LOGIN_WINDOW_MS) {
+    s.loginWindowStart = now;
+    s.loginAttempts = 0;
+  }
+  if (s.loginAttempts >= LOGIN_MAX_ATTEMPTS) {
+    const mins = Math.max(1, Math.ceil((s.loginWindowStart + LOGIN_WINDOW_MS - now) / 60000));
+    return { blocked: true, mins };
+  }
+  s.loginAttempts++;
+  return { blocked: false };
+}
+// ログイン成功時に呼ぶ。カウンタをリセットする。
+function loginGateReset(s) {
+  s.loginAttempts = 0;
+  s.loginWindowStart = 0;
+}
+function loginBlockedJson(res, g) {
+  return sendJson(res, 429, {
+    error: `アカウント保護のため、ログインの試行は1時間に${LOGIN_MAX_ATTEMPTS}回までです。約${g.mins}分後にもう一度お試しください。`,
+  });
 }
 
 const ACCESS_TTL_MS = 24 * 60 * 60 * 1000; // アクセスリンク/端末ログインの有効期限（24時間）
@@ -653,6 +683,9 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: "メールアドレスとパスワードを入力してください" });
       }
 
+      const g = loginGate(s);
+      if (g.blocked) return loginBlockedJson(res, g);
+
       s.state = { status: "logging_in", pincode: null, error: null };
       s.loginPromise = loginWithPassword(
         {
@@ -667,6 +700,7 @@ const server = http.createServer(async (req, res) => {
         .then((c) => {
           s.client = c;
           s.state = { status: "ok", pincode: null, error: null };
+          loginGateReset(s);
         })
         .catch((e) => {
           s.state = { status: "error", pincode: null, error: String(e?.message ?? e) };
@@ -685,10 +719,13 @@ const server = http.createServer(async (req, res) => {
       if (!token || token.length > 4096) {
         return sendJson(res, 400, { error: "認証トークンを入力してください" });
       }
+      const gt = loginGate(s);
+      if (gt.blocked) return loginBlockedJson(res, gt);
       s.state = { status: "logging_in", pincode: null, error: null };
       try {
         s.client = await loginWithAuthToken(token, { device: "IOSIPAD" });
         s.state = { status: "ok", pincode: null, error: null };
+        loginGateReset(s);
         return sendJson(res, 200, { status: "ok" });
       } catch (e) {
         s.state = { status: "error", pincode: null, error: String(e?.message ?? e) };
@@ -699,6 +736,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/login-qr") {
       if (s.client) return sendJson(res, 200, { status: "ok" });
       if (s.loginPromise) return sendJson(res, 202, { status: "started" });
+      const gq = loginGate(s);
+      if (gq.blocked) return loginBlockedJson(res, gq);
       s.state = { status: "logging_in", pincode: null, error: null, qrSvg: null, qrUrl: null };
       s.loginPromise = loginWithQR(
         {
@@ -719,6 +758,7 @@ const server = http.createServer(async (req, res) => {
         .then((c) => {
           s.client = c;
           s.state = { status: "ok", pincode: null, error: null, qrSvg: null, qrUrl: null };
+          loginGateReset(s);
         })
         .catch((e) => {
           s.state = { status: "error", pincode: null, error: String(e?.message ?? e), qrSvg: null, qrUrl: null };
@@ -750,10 +790,13 @@ const server = http.createServer(async (req, res) => {
       const v = handle && accessHandles.get(handle);
       if (!v) return sendJson(res, 404, { error: "リンクが無効か、期限切れです" });
       if (s.client) return sendJson(res, 200, { status: "ok" });
+      const ga = loginGate(s);
+      if (ga.blocked) return loginBlockedJson(res, ga);
       s.state = { status: "logging_in", pincode: null, error: null };
       try {
         s.client = await loginWithAuthToken(v.authToken, { device: "IOSIPAD" });
         s.state = { status: "ok", pincode: null, error: null };
+        loginGateReset(s);
         return sendJson(res, 200, { status: "ok" });
       } catch (e) {
         accessHandles.delete(handle); // 失敗したトークンは捨てる
