@@ -4139,12 +4139,34 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     const shown = (id) => !!$(id).offsetParent;
     const waiting = shown("loginCard") && (loginBtn.disabled || shown("qrForm") || shown("pincodeBox")); // ログイン処理中・QR・認証番号
     const turned = typing || filled || waiting;
+    const next = !waiting ? "" : shown("pincodeBox") ? "pin" : loginBtn.disabled ? "wait" : "qr";
+    if (next !== stage) {
+      const failed = stage && !next && shown("loginCard") && loginMsg.classList.contains("err");
+      stage = next;
+      if (failed && !turned) {
+        setTimeout(() => speak("fail", false)); // 正面に向き直ってから
+      } else if (turned && mascot.classList.contains("turned")) {
+        hush();
+        wallTalk();
+      }
+    }
     if (turned === mascot.classList.contains("turned")) return;
     mascot.classList.remove("sleep");
     mascot.classList.toggle("turned", turned);
     hush();
     setMood("");
-    if (turned) say.textContent = "見てないよ！";
+    if (turned) wallTalk();
+  }
+  // ログインの進み具合に合わせた案内。壁を向いたまま話す
+  let stage = "";
+  const GUIDE = {
+    wait: "ログイン中だよ！\nちょっと待ってね",
+    pin: "LINEのアプリで\n認証コード打ってねー！",
+    qr: "LINEのアプリで\nQRを読み取ってね！",
+  };
+  function wallTalk() {
+    say.textContent = GUIDE[stage] ?? "見てないよ！";
+    mascot.classList.toggle("guide", !!GUIDE[stage]);
   }
 
   // タップや撫でると、しゃべる
@@ -4195,6 +4217,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     sulk: ["ふんっ", "ぷいっ", "しらないっ", "もう話さないもん", "……", "つーん"],
     forgive: [["…もう", "しょうがないなあ", "ゆるしてあげる"], ["やさしくしてね？", "約束だよ"], "仲直りしよっか", ["ちょっとだけ", "さみしかった"], "もう怒ってないよ"],
     shy: ["て、照れるよ〜", "そんなに撫でたら…", "はわわわ…", "は、はずかしい…", "ほっぺ熱い…", ["す、好きとかじゃ", "ないんだからね"]],
+    fail: [["あれれ…", "できなかったみたい", "もう一回やってみて"], ["うーん、だめだった", "入力、合ってるかな？"]],
     yawn: ["ふぁ〜…", "ねむい…", "ふにゃぁ…", "おふとん…", ["ふぁ〜…", "寝てないよ？"]],
     dance: ["♪〜♪〜", "おどっちゃお♪", "ノリノリ♪", "ピッピッピッ♪", "しっぽフリフリ♪"],
     wake: ["はっ！起きてるよ！", "ね、寝てないよ！？", "おかえり！", "むにゃ…あっ！", "待ってたよ〜！", ["いい夢みてた…", "おさかなの夢"]],
@@ -4215,7 +4238,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   const recent = []; // 最近のセリフ。しばらく繰り返さない
   // 気分。[表情を続ける時間, 声]。怒りとすねは、放っておくと仲直りする
   const MOODS = { angry: 6000, sulk: 7000, shy: 3000, sad: 4000, surprise: 1300, dizzy: 2400 };
-  const MOOD_OF = { angry: "angry", sulk: "sulk", shy: "shy", miss: "sad", wake: "surprise", many: "dizzy" };
+  const MOOD_OF = { angry: "angry", sulk: "sulk", shy: "shy", miss: "sad", fail: "sad", wake: "surprise", many: "dizzy" };
   let mood = "";
   let moodTimer = 0;
   function setMood(name) {
@@ -4254,7 +4277,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   const isUpset = () => mood === "angry" || mood === "sulk" || heat >= 10;
   function hush() {
     clearTimeout(talkTimer);
-    mascot.classList.remove("talk", "happy", "yawn", "dance");
+    mascot.classList.remove("talk", "happy", "yawn", "dance", "guide");
   }
   // 鳴き声。音声ファイルは使わず、その場で合成する。触ったときだけ鳴らす
   const SOUND_KEY = "lt_mascot_sound";
@@ -4406,6 +4429,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     recent.push(line);
     if (recent.length > 4) recent.shift();
     const parts = [line].flat();
+    mascot.classList.remove("guide");
     mascot.classList.add("talk");
     mascot.classList.toggle("happy", happy && !turned);
     clearTimeout(talkTimer);
@@ -4414,7 +4438,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
       talkTimer = setTimeout(() => {
         if (parts.length) return next();
         hush();
-        if (mascot.classList.contains("turned")) say.textContent = "見てないよ！";
+        if (mascot.classList.contains("turned")) wallTalk();
       }, parts.length ? 1700 : 2400);
     })();
   }

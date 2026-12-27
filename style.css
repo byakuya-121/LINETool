@@ -2769,3 +2769,8 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 @keyframes mcVein { from { transform: scale(0.85); } to { transform: scale(1.15); } }
 @keyframes mcTear { 0% { transform: translateY(-3px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(12px); opacity: 0; } }
 @keyframes mcSway { from { transform: rotate(-6deg); } to { transform: rotate(6deg); } }
+
+/* ログイン中の案内（2行） */
+.mascot.guide .mc-say { padding: 7px 14px; border-radius: 14px; white-space: pre; text-align: center; line-height: 1.45; }
+@media (min-width: 961px) { .mascot.guide .mc-say { top: -34px; } }
+@media (max-width: 960px) { .mascot.guide .mc-say { top: 24px; } }
