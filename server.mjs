@@ -45,36 +45,47 @@ function newSession(id) {
     linkHandle: null, // 発行済みアクセスリンクのハンドル
     deviceHandle: null, // 端末内自動ログインのハンドル
     bulkNote: null, // 全管理OCノート一括投稿の確認（1回限り・期限つき）
-    loginAttempts: 0, // 直近ウィンドウ内のログイン試行回数（BAN対策の上限）
-    loginWindowStart: 0, // そのウィンドウの開始時刻
   };
 }
 
-// ログイン試行の上限（繰り返しログインによるアカウント制限/BANを防ぐ）
+// ログイン試行の上限（繰り返しログインによるアカウント制限/BANを防ぐ）。IP 単位で数える。
 const LOGIN_MAX_ATTEMPTS = 6;
-const LOGIN_WINDOW_MS = 60 * 60 * 1000; // 1 時間あたり 6 回まで
+const LOGIN_WINDOW_MS = 12 * 60 * 60 * 1000; // 12 時間あたり 6 回まで
+const loginAttemptsByIp = new Map(); // ip → { attempts, windowStart }
+
+function clientIp(req) {
+  const xff = req.headers["x-forwarded-for"];
+  if (xff) return String(xff).split(",")[0].trim();
+  return (req.socket && req.socket.remoteAddress) || "unknown";
+}
 // 試行を 1 回分消費する。上限超過なら { blocked:true, mins } を返す。
-function loginGate(s) {
+function loginGate(req) {
+  const ip = clientIp(req);
   const now = Date.now();
-  if (!s.loginWindowStart || now - s.loginWindowStart > LOGIN_WINDOW_MS) {
-    s.loginWindowStart = now;
-    s.loginAttempts = 0;
+  if (loginAttemptsByIp.size > 5000) { // 期限切れエントリの掃除
+    for (const [k, v] of loginAttemptsByIp) if (now - v.windowStart > LOGIN_WINDOW_MS) loginAttemptsByIp.delete(k);
   }
-  if (s.loginAttempts >= LOGIN_MAX_ATTEMPTS) {
-    const mins = Math.max(1, Math.ceil((s.loginWindowStart + LOGIN_WINDOW_MS - now) / 60000));
+  let e = loginAttemptsByIp.get(ip);
+  if (!e || now - e.windowStart > LOGIN_WINDOW_MS) {
+    e = { attempts: 0, windowStart: now };
+    loginAttemptsByIp.set(ip, e);
+  }
+  if (e.attempts >= LOGIN_MAX_ATTEMPTS) {
+    const mins = Math.max(1, Math.ceil((e.windowStart + LOGIN_WINDOW_MS - now) / 60000));
     return { blocked: true, mins };
   }
-  s.loginAttempts++;
+  e.attempts++;
   return { blocked: false };
 }
-// ログイン成功時に呼ぶ。カウンタをリセットする。
-function loginGateReset(s) {
-  s.loginAttempts = 0;
-  s.loginWindowStart = 0;
+// ログイン成功時に呼ぶ。その IP のカウンタをリセットする。
+function loginGateReset(req) {
+  loginAttemptsByIp.delete(clientIp(req));
 }
 function loginBlockedJson(res, g) {
+  const h = Math.floor(g.mins / 60), m = g.mins % 60;
+  const wait = h > 0 ? `約${h}時間${m > 0 ? m + "分" : ""}` : `約${g.mins}分`;
   return sendJson(res, 429, {
-    error: `アカウント保護のため、ログインの試行は1時間に${LOGIN_MAX_ATTEMPTS}回までです。約${g.mins}分後にもう一度お試しください。`,
+    error: `アカウント保護のため、ログインの試行は12時間に${LOGIN_MAX_ATTEMPTS}回までです。${wait}後にもう一度お試しください。`,
   });
 }
 
@@ -683,7 +694,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: "メールアドレスとパスワードを入力してください" });
       }
 
-      const g = loginGate(s);
+      const g = loginGate(req);
       if (g.blocked) return loginBlockedJson(res, g);
 
       s.state = { status: "logging_in", pincode: null, error: null };
@@ -700,7 +711,7 @@ const server = http.createServer(async (req, res) => {
         .then((c) => {
           s.client = c;
           s.state = { status: "ok", pincode: null, error: null };
-          loginGateReset(s);
+          loginGateReset(req);
         })
         .catch((e) => {
           s.state = { status: "error", pincode: null, error: String(e?.message ?? e) };
@@ -719,13 +730,13 @@ const server = http.createServer(async (req, res) => {
       if (!token || token.length > 4096) {
         return sendJson(res, 400, { error: "認証トークンを入力してください" });
       }
-      const gt = loginGate(s);
+      const gt = loginGate(req);
       if (gt.blocked) return loginBlockedJson(res, gt);
       s.state = { status: "logging_in", pincode: null, error: null };
       try {
         s.client = await loginWithAuthToken(token, { device: "IOSIPAD" });
         s.state = { status: "ok", pincode: null, error: null };
-        loginGateReset(s);
+        loginGateReset(req);
         return sendJson(res, 200, { status: "ok" });
       } catch (e) {
         s.state = { status: "error", pincode: null, error: String(e?.message ?? e) };
@@ -736,7 +747,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/login-qr") {
       if (s.client) return sendJson(res, 200, { status: "ok" });
       if (s.loginPromise) return sendJson(res, 202, { status: "started" });
-      const gq = loginGate(s);
+      const gq = loginGate(req);
       if (gq.blocked) return loginBlockedJson(res, gq);
       s.state = { status: "logging_in", pincode: null, error: null, qrSvg: null, qrUrl: null };
       s.loginPromise = loginWithQR(
@@ -758,7 +769,7 @@ const server = http.createServer(async (req, res) => {
         .then((c) => {
           s.client = c;
           s.state = { status: "ok", pincode: null, error: null, qrSvg: null, qrUrl: null };
-          loginGateReset(s);
+          loginGateReset(req);
         })
         .catch((e) => {
           s.state = { status: "error", pincode: null, error: String(e?.message ?? e), qrSvg: null, qrUrl: null };
@@ -790,13 +801,13 @@ const server = http.createServer(async (req, res) => {
       const v = handle && accessHandles.get(handle);
       if (!v) return sendJson(res, 404, { error: "リンクが無効か、期限切れです" });
       if (s.client) return sendJson(res, 200, { status: "ok" });
-      const ga = loginGate(s);
+      const ga = loginGate(req);
       if (ga.blocked) return loginBlockedJson(res, ga);
       s.state = { status: "logging_in", pincode: null, error: null };
       try {
         s.client = await loginWithAuthToken(v.authToken, { device: "IOSIPAD" });
         s.state = { status: "ok", pincode: null, error: null };
-        loginGateReset(s);
+        loginGateReset(req);
         return sendJson(res, 200, { status: "ok" });
       } catch (e) {
         accessHandles.delete(handle); // 失敗したトークンは捨てる
