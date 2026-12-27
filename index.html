@@ -326,6 +326,11 @@
             <span class="tile-name">管理者ツール</span>
             <span class="tile-sub">管理・副管理OCの専用管理</span>
           </button>
+          <button class="tile" type="button" data-panel="overview">
+            <span class="tile-ico">🗂️</span>
+            <span class="tile-name">全OC横断ビュー</span>
+            <span class="tile-sub">参加中OCの人数・未読・最新を一覧</span>
+          </button>
           <button class="tile" type="button" data-panel="readcheck">
             <span class="tile-ico">👾</span>
             <span class="tile-name">OC既読チェック</span>
@@ -701,12 +706,41 @@
       </div>
       </section>
 
+<section class="panel" data-panel="overview">
+  <div class="card">
+    <div class="side-head"><h2>全OC横断ビュー</h2><button id="overviewReload" class="btn ghost small" type="button">更新</button></div>
+    <p class="step-help">参加中のオープンチャットの「人数・未読数・最新メッセージ」をまとめて表示します。OC が多いと取得に少し時間がかかります。</p>
+    <ul id="overviewList" class="overview-list"></ul>
+    <p id="overviewMsg" class="msg" role="status" aria-live="polite"></p>
+  </div>
+</section>
+
 <section class="panel" data-panel="schedule">
   <div class="card">
-    <div class="step-head"><span class="step-no">⏰</span><div><h3>予約送信</h3><p class="step-help">指定した時刻に、チャットへメッセージを送ります（1 分後〜7 日先まで、最大 20 件）。<b>サーバーが再起動すると予約は消えます。</b>送信は必ず実行されるとは限りません。</p></div></div>
+    <div class="step-head"><span class="step-no">⏰</span><div><h3>予約送信</h3><p class="step-help">チャットへメッセージを送ります。1 回だけ（1 分後〜7 日先）／毎日／毎週（曜日指定）の繰り返しに対応。時刻はこの PC のタイムゾーンで解釈します。<b>サーバーが再起動・ログアウトすると予約は消えます。</b>送信は必ず実行されるとは限りません。</p></div></div>
     <label>チャットの ID<input id="schedChat" type="text" autocomplete="off" placeholder="m で始まる ID"></label>
     <label>メッセージ<textarea id="schedText" rows="4" maxlength="500" placeholder="送る内容（500 文字まで）"></textarea></label>
-    <label>送る日時（この PC の時刻）<input id="schedAt" type="datetime-local"></label>
+    <label>繰り返し
+      <select id="schedRepeat">
+        <option value="none">なし（1 回だけ）</option>
+        <option value="daily">毎日</option>
+        <option value="weekly">毎週（曜日指定）</option>
+      </select>
+    </label>
+    <label id="schedAtRow">送る日時（この PC の時刻）<input id="schedAt" type="datetime-local"></label>
+    <label id="schedTimeRow" class="hidden">時刻（この PC の時刻）<input id="schedTime" type="time" value="09:00"></label>
+    <div id="schedWeekRow" class="hidden">
+      <span class="field-help">送る曜日</span>
+      <div id="schedWeekdays" class="weekday-row">
+        <label class="weekday"><input type="checkbox" value="0"><span>日</span></label>
+        <label class="weekday"><input type="checkbox" value="1"><span>月</span></label>
+        <label class="weekday"><input type="checkbox" value="2"><span>火</span></label>
+        <label class="weekday"><input type="checkbox" value="3"><span>水</span></label>
+        <label class="weekday"><input type="checkbox" value="4"><span>木</span></label>
+        <label class="weekday"><input type="checkbox" value="5"><span>金</span></label>
+        <label class="weekday"><input type="checkbox" value="6"><span>土</span></label>
+      </div>
+    </div>
     <label class="check"><input id="schedSig" type="checkbox"> 署名を付ける</label>
     <button id="schedAddBtn" class="btn" type="button">予約する</button>
     <p id="schedMsg" class="msg" role="status" aria-live="polite"></p>

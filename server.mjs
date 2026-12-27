@@ -366,18 +366,48 @@ function publicSchedule(item) {
   return rest;
 }
 
+// 繰り返し予約の次回発火時刻（ユーザーのタイムゾーンで hh:mm を解釈）。見つからなければ NaN。
+function nextOccurrence(repeat, hh, mm, weekdays, tzOffset, afterMs) {
+  const off = (Number(tzOffset) || 0) * 60000;
+  for (let addDays = 0; addDays <= 14; addDays++) {
+    const localAfter = new Date(afterMs - off);
+    const cand = Date.UTC(localAfter.getUTCFullYear(), localAfter.getUTCMonth(), localAfter.getUTCDate() + addDays, hh, mm) + off;
+    if (cand <= afterMs) continue;
+    if (repeat === "weekly") {
+      const dow = new Date(cand - off).getUTCDay();
+      if (!weekdays.includes(dow)) continue;
+    }
+    return cand;
+  }
+  return NaN;
+}
+
 async function fireScheduled(s, item) {
   item.timer = null;
   if (item.status !== "pending") return;
+  let ok = false;
   try {
     if (!s.client) throw new Error("ログアウトされたため送信できませんでした");
     const chat = await s.client.getSquareChat(item.chatMid);
     await chat.sendMessage(item.text);
-    item.status = "sent";
+    ok = true;
+    item.lastError = "";
   } catch (e) {
-    item.status = "failed";
-    item.error = String(e?.message ?? e);
+    item.lastError = String(e?.message ?? e);
   }
+  item.lastStatus = ok ? "sent" : "failed";
+  item.lastRunAt = Date.now();
+  // 繰り返しなら次回を予約し、pending のまま継続
+  if (item.repeat && item.repeat !== "none") {
+    const next = nextOccurrence(item.repeat, item.hh, item.mm, item.weekdays, item.tzOffset, Date.now());
+    if (Number.isFinite(next)) {
+      item.sendAt = next;
+      item.timer = setTimeout(() => fireScheduled(s, item), next - Date.now());
+      return;
+    }
+  }
+  item.status = ok ? "sent" : "failed";
+  item.error = item.lastError;
   item.doneAt = Date.now();
 }
 
@@ -940,6 +970,40 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // 全OC横断ビュー：人数・未読・最新メッセージをまとめて取得
+    if (req.method === "GET" && url.pathname === "/api/overview") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      try {
+        const chats = await s.client.fetchJoinedSquareChats();
+        const base = chats.map((c) => ({
+          name: c.raw?.name || "(名前なし)",
+          mid: c.raw?.squareChatMid || "",
+        })).filter((c) => c.mid);
+        const rooms = await Promise.all(base.map(async (c) => {
+          try {
+            const st = await s.client.base.square.getSquareChatStatus({ squareChatMid: c.mid });
+            const cs = st?.chatStatus ?? {};
+            const other = cs.otherStatus ?? {};
+            const msg = cs.lastMessage?.message ?? {};
+            return {
+              ...c,
+              memberCount: Number.isFinite(other.memberCount) ? other.memberCount : null,
+              unreadCount: Number.isFinite(other.unreadMessageCount) ? other.unreadMessageCount : null,
+              lastText: typeof msg.text === "string" ? msg.text.slice(0, 120) : "",
+              lastSender: typeof cs.senderDisplayName === "string" ? cs.senderDisplayName : "",
+              lastAt: Number(msg.createdTime) || 0,
+              ok: true,
+            };
+          } catch {
+            return { ...c, memberCount: null, unreadCount: null, lastText: "", lastSender: "", lastAt: 0, ok: false };
+          }
+        }));
+        return sendJson(res, 200, { rooms });
+      } catch (e) {
+        return sendJson(res, 500, { error: `横断ビューの取得に失敗しました: ${e?.message ?? e}` });
+      }
+    }
+
     // 管理・副管理OC一覧取得API
     if (req.method === "GET" && url.pathname === "/api/admin/chats") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
@@ -1232,7 +1296,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "POST" && url.pathname === "/api/schedule") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
-      const { chatMid, text, signature, sendAt } = await readJson(req);
+      const { chatMid, text, signature, sendAt, repeat, time, weekdays, tzOffset } = await readJson(req);
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
       let message = typeof text === "string" ? text.trim() : "";
       if (message.length === 0 || message.length > 500) {
@@ -1243,16 +1307,32 @@ const server = http.createServer(async (req, res) => {
         if (message.length > 500) return sendJson(res, 400, { error: "署名を付けると 500 文字を超えます" });
       }
       const now = Date.now();
-      const at = typeof sendAt === "number" ? sendAt : Date.parse(String(sendAt));
-      if (!Number.isFinite(at) || at < now + 60_000) {
-        return sendJson(res, 400, { error: "送信時刻は 1 分以上先にしてください" });
+      const mode = repeat === "daily" || repeat === "weekly" ? repeat : "none";
+      let at, hh = 0, mm = 0, days = [];
+      const tz = Number.isFinite(tzOffset) ? tzOffset : 0;
+      if (mode === "none") {
+        at = typeof sendAt === "number" ? sendAt : Date.parse(String(sendAt));
+        if (!Number.isFinite(at) || at < now + 60_000) {
+          return sendJson(res, 400, { error: "送信時刻は 1 分以上先にしてください" });
+        }
+        if (at > now + SCHEDULE_MAX_AHEAD_MS) return sendJson(res, 400, { error: "予約は 7 日先までです" });
+      } else {
+        const m = /^(\d{1,2}):(\d{2})$/.exec(String(time ?? ""));
+        if (!m) return sendJson(res, 400, { error: "時刻は HH:MM の形式で入力してください" });
+        hh = Number(m[1]); mm = Number(m[2]);
+        if (hh > 23 || mm > 59) return sendJson(res, 400, { error: "時刻が正しくありません" });
+        if (mode === "weekly") {
+          days = Array.isArray(weekdays) ? [...new Set(weekdays.map(Number).filter((d) => d >= 0 && d <= 6))] : [];
+          if (!days.length) return sendJson(res, 400, { error: "曜日を 1 つ以上選んでください" });
+        }
+        at = nextOccurrence(mode, hh, mm, days, tz, now);
+        if (!Number.isFinite(at)) return sendJson(res, 400, { error: "次回の送信時刻を計算できませんでした" });
       }
-      if (at > now + SCHEDULE_MAX_AHEAD_MS) return sendJson(res, 400, { error: "予約は 7 日先までです" });
       const pending = [...s.scheduled.values()].filter((i) => i.status === "pending").length;
       if (pending >= SCHEDULE_MAX_PENDING) {
         return sendJson(res, 400, { error: `予約は ${SCHEDULE_MAX_PENDING} 件までです` });
       }
-      const item = { id: String(++scheduleSeq), chatMid, text: message, sendAt: at, status: "pending", error: "", doneAt: 0, timer: null };
+      const item = { id: String(++scheduleSeq), chatMid, text: message, sendAt: at, status: "pending", error: "", doneAt: 0, timer: null, repeat: mode, hh, mm, weekdays: days, tzOffset: tz, lastStatus: "", lastError: "", lastRunAt: 0 };
       item.timer = setTimeout(() => fireScheduled(s, item), at - now);
       s.scheduled.set(item.id, item);
       return sendJson(res, 200, { item: publicSchedule(item) });

@@ -1748,6 +1748,7 @@ function openPanel(name) {
     $("schedChat").value = chatMidInput.value.trim();
     loadSchedule();
   }
+  if (name === "overview") loadOverview();
   const targetPanel = document.querySelector(`.panel[data-panel="${name}"]`);
   if (!targetPanel) return;
   sendCard.classList.toggle("admin-mode", name === "admintool");
@@ -2156,6 +2157,11 @@ function schedTime(ms) {
   return new Date(ms).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
+const WEEKDAY_JP = ["日", "月", "火", "水", "木", "金", "土"];
+function schedClock(item) {
+  return `${String(item.hh).padStart(2, "0")}:${String(item.mm).padStart(2, "0")}`;
+}
+
 async function loadSchedule() {
   try {
     const data = await api("/api/schedule");
@@ -2165,10 +2171,27 @@ async function loadSchedule() {
     for (const item of data.items) {
       const li = document.createElement("li");
       const head = document.createElement("div");
-      head.textContent = `${schedTime(item.sendAt)} ・ ${STATUS_LABEL[item.status] || item.status}`;
+      const recurring = item.repeat && item.repeat !== "none";
+      let label;
+      const recurTail = item.status === "pending" ? `次回 ${schedTime(item.sendAt)}` : (item.status === "cancelled" ? "停止中" : (STATUS_LABEL[item.status] || item.status));
+      if (item.repeat === "daily") {
+        label = `毎日 ${schedClock(item)} ・ ${recurTail}`;
+      } else if (item.repeat === "weekly") {
+        const days = (item.weekdays || []).slice().sort().map((d) => WEEKDAY_JP[d]).join("");
+        label = `毎週(${days}) ${schedClock(item)} ・ ${recurTail}`;
+      } else {
+        label = `${schedTime(item.sendAt)} ・ ${STATUS_LABEL[item.status] || item.status}`;
+      }
+      head.textContent = label;
       const body = document.createElement("div");
       body.textContent = item.text;
       li.append(head, body);
+      if (recurring && item.lastRunAt) {
+        const lr = document.createElement("div");
+        lr.className = "msg sub";
+        lr.textContent = `前回: ${schedTime(item.lastRunAt)} ${item.lastStatus === "sent" ? "✓ 送信" : "✕ 失敗"}${item.lastStatus === "failed" && item.lastError ? `（${item.lastError}）` : ""}`;
+        li.append(lr);
+      }
       if (item.status === "failed" && item.error) {
         const err = document.createElement("div");
         err.textContent = item.error;
@@ -2178,7 +2201,7 @@ async function loadSchedule() {
         const cancel = document.createElement("button");
         cancel.className = "btn ghost small";
         cancel.type = "button";
-        cancel.textContent = "取り消す";
+        cancel.textContent = recurring ? "停止" : "取り消す";
         cancel.addEventListener("click", async () => {
           try {
             await api("/api/schedule/cancel", { id: item.id });
@@ -2196,18 +2219,43 @@ async function loadSchedule() {
   }
 }
 
+function updateSchedRepeatUI() {
+  const mode = $("schedRepeat").value;
+  $("schedAtRow").classList.toggle("hidden", mode !== "none");
+  $("schedTimeRow").classList.toggle("hidden", mode === "none");
+  $("schedWeekRow").classList.toggle("hidden", mode !== "weekly");
+}
+$("schedRepeat").addEventListener("change", updateSchedRepeatUI);
+updateSchedRepeatUI();
+
 $("schedAddBtn").addEventListener("click", async () => {
   const msgEl = $("schedMsg");
   const chatMid = $("schedChat").value.trim();
   const text = $("schedText").value.trim();
-  const at = $("schedAt").value ? new Date($("schedAt").value).getTime() : NaN;
+  const mode = $("schedRepeat").value;
   if (!isChatMid(chatMid)) return setMsg(msgEl, "チャットの ID（m で始まる）を入力してください", "err");
   if (!text) return setMsg(msgEl, "メッセージを入力してください", "err");
-  if (!Number.isFinite(at)) return setMsg(msgEl, "送る日時を選んでください", "err");
+
+  const payload = { chatMid, text, signature: $("schedSig").checked, repeat: mode, tzOffset: new Date().getTimezoneOffset() };
+  if (mode === "none") {
+    const at = $("schedAt").value ? new Date($("schedAt").value).getTime() : NaN;
+    if (!Number.isFinite(at)) return setMsg(msgEl, "送る日時を選んでください", "err");
+    payload.sendAt = at;
+  } else {
+    const time = $("schedTime").value;
+    if (!time) return setMsg(msgEl, "時刻を選んでください", "err");
+    payload.time = time;
+    if (mode === "weekly") {
+      const days = [...document.querySelectorAll("#schedWeekdays input:checked")].map((c) => Number(c.value));
+      if (!days.length) return setMsg(msgEl, "曜日を 1 つ以上選んでください", "err");
+      payload.weekdays = days;
+    }
+  }
+
   const btn = $("schedAddBtn");
   btn.disabled = true;
   try {
-    await api("/api/schedule", { chatMid, text, signature: $("schedSig").checked, sendAt: at });
+    await api("/api/schedule", payload);
     $("schedText").value = "";
     setMsg(msgEl, "予約しました", "ok");
     loadSchedule();
@@ -2217,6 +2265,95 @@ $("schedAddBtn").addEventListener("click", async () => {
     btn.disabled = false;
   }
 });
+
+// ---------- 全OC横断ビュー ----------
+function overviewRelTime(ms) {
+  if (!ms) return "";
+  const d = Date.now() - ms;
+  if (d < 60_000) return "たった今";
+  if (d < 3_600_000) return `${Math.floor(d / 60_000)}分前`;
+  if (d < 86_400_000) return `${Math.floor(d / 3_600_000)}時間前`;
+  return new Date(ms).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" });
+}
+
+async function loadOverview() {
+  const list = $("overviewList");
+  const msg = $("overviewMsg");
+  list.textContent = "";
+  setMsg(msg, "読み込み中…");
+  try {
+    const data = await api("/api/overview");
+    const rooms = data.rooms || [];
+    if (!rooms.length) {
+      setMsg(msg, "参加中のオープンチャットが見つかりませんでした");
+      return;
+    }
+    // 未読が多い順に並べる
+    rooms.sort((a, b) => (b.unreadCount || 0) - (a.unreadCount || 0));
+    setMsg(msg, "");
+    for (const r of rooms) {
+      const li = document.createElement("li");
+      li.className = "overview-item";
+
+      const head = document.createElement("div");
+      head.className = "ov-head";
+      const name = document.createElement("span");
+      name.className = "ov-name";
+      name.textContent = r.name;
+      head.appendChild(name);
+      const badges = document.createElement("span");
+      badges.className = "ov-badges";
+      if (Number.isFinite(r.memberCount)) {
+        const m = document.createElement("span");
+        m.className = "ov-badge";
+        m.textContent = `👥 ${r.memberCount}`;
+        m.title = "メンバー数";
+        badges.appendChild(m);
+      }
+      if (Number.isFinite(r.unreadCount) && r.unreadCount > 0) {
+        const u = document.createElement("span");
+        u.className = "ov-badge unread";
+        u.textContent = `未読 ${r.unreadCount}`;
+        badges.appendChild(u);
+      }
+      head.appendChild(badges);
+      li.appendChild(head);
+
+      const last = document.createElement("div");
+      last.className = "ov-last";
+      if (r.ok) {
+        const who = r.lastSender ? `${r.lastSender}: ` : "";
+        last.textContent = r.lastText ? `${who}${r.lastText}` : "（メッセージなし）";
+      } else {
+        last.textContent = "（情報を取得できませんでした）";
+        last.classList.add("err");
+      }
+      li.appendChild(last);
+
+      const foot = document.createElement("div");
+      foot.className = "ov-foot";
+      const when = document.createElement("span");
+      when.textContent = overviewRelTime(r.lastAt);
+      foot.appendChild(when);
+      const open = document.createElement("button");
+      open.className = "btn ghost small";
+      open.type = "button";
+      open.textContent = "この部屋を選ぶ";
+      open.addEventListener("click", () => {
+        selectChat({ mid: r.mid, name: r.name });
+        showToast(`「${r.name}」を選択しました`);
+      });
+      foot.appendChild(open);
+      li.appendChild(foot);
+
+      list.appendChild(li);
+    }
+  } catch (err) {
+    setMsg(msg, err.message, "err");
+  }
+}
+
+$("overviewReload").addEventListener("click", loadOverview);
 
 // ---------- 文字数カウンター ----------
 $("countInput").addEventListener("input", (e) => {

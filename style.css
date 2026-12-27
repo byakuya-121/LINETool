@@ -2123,3 +2123,22 @@ html.auth-pending .mobile-nav{display:none!important;}
   .admin-ops .step-help { display: none; }
   .admin-ops .admin-actions { grid-template-columns: 1fr 1fr; }
 }
+
+/* 全OC横断ビュー */
+.overview-list { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.overview-item { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(0, 0, 0, 0.4); animation: rise 0.3s ease both; }
+.ov-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ov-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-badges { display: flex; gap: 6px; flex: none; }
+.ov-badge { font-size: 12px; color: var(--neon); background: rgba(57, 255, 136, 0.12); border: 1px solid rgba(57, 255, 136, 0.35); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.ov-badge.unread { color: var(--neon-2); background: rgba(0, 229, 255, 0.12); border-color: rgba(0, 229, 255, 0.4); }
+.ov-last { margin-top: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-last.err { color: var(--danger); }
+.ov-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* 予約送信の繰り返し（曜日チップ） */
+.weekday-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.weekday { position: relative; margin: 0; cursor: pointer; }
+.weekday input { position: absolute; opacity: 0; pointer-events: none; }
+.weekday span { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 34px; border: 1px solid var(--line); border-radius: 9px; font-size: 14px; font-weight: 700; color: var(--muted); }
+.weekday input:checked + span { color: var(--neon); border-color: var(--neon); background: rgba(57, 255, 136, 0.12); }
