@@ -162,6 +162,8 @@ function showCard(card) {
 function revealArt(art) {
   const lines = art.textContent.split("\n");
   art.textContent = "";
+  let latest = -1;
+  let lastSpan = null;
   lines.forEach((line, i) => {
     [...line].forEach((ch, j) => {
       if (ch === " ") {
@@ -170,12 +172,16 @@ function revealArt(art) {
       }
       const span = document.createElement("span");
       span.className = "aa-ch";
-      span.style.animationDelay = `${(i * 0.1 + j * 0.012).toFixed(3)}s`;
+      const delay = i * 0.1 + j * 0.012;
+      span.style.animationDelay = `${delay.toFixed(3)}s`;
+      if (delay > latest) { latest = delay; lastSpan = span; }
       span.textContent = ch;
       art.appendChild(span);
     });
     if (i < lines.length - 1) art.appendChild(document.createTextNode("\n"));
   });
+  // 出し終えたらアニメを外す。約1000文字ぶんが残り続けると、画面全体の動きが重くなる
+  lastSpan?.addEventListener("animationend", () => art.classList.add("aa-done"));
 }
 
 document.querySelectorAll(".aa-art").forEach(revealArt);
@@ -3303,4 +3309,306 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
       if (e.key === "Enter") { e.preventDefault(); loginBtn.focus(); }
     });
   }
+})();
+
+// ---------- 背景：左右の余白の電子回路 ----------
+// IC チップの足から、45度で曲がる配線をぶつからないように自動で引き、その上に信号を流す。
+// 基板（動かない）と信号（動く）を別の canvas に分け、毎回描き直すのは信号だけにしている。
+// 余白がない画面・スマホ・「動きを減らす」設定・タブが裏にある間は動かさない。
+(function () {
+  const holder = document.querySelector(".bg-blobs");
+  const main = document.querySelector("main.wrap");
+  if (!holder || !main) return;
+  const G = 20;            // 配線の間隔（px）
+  const TOP = 84;          // ヘッダーの下から描く
+  const MIN_WIDTH = 120;   // これより狭い余白には描かない
+  const FRAME_MS = 1000 / 30;
+  const DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const wide = matchMedia("(min-width: 1100px)");
+  const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+
+  let boards = [];
+  let layout = "";
+  let colors = ["57, 255, 136", "0, 229, 255"];
+  let raf = 0;
+  let last = 0;
+  let lastCheck = 0;
+
+  function makeCanvas(x, w, h) {
+    const c = document.createElement("canvas");
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    c.className = "circuit-bg";
+    c.width = w * dpr;
+    c.height = h * dpr;
+    c.style.cssText = `left:${x}px;top:${TOP}px;width:${w}px;height:${h}px`;
+    holder.appendChild(c);
+    const ctx = c.getContext("2d");
+    ctx.scale(dpr, dpr);
+    ctx.lineCap = ctx.lineJoin = "round";
+    return { c, ctx };
+  }
+
+  // チップを縦に並べ、足と空いた場所から配線を引く
+  function buildBoard(x, w, h) {
+    const nx = Math.floor(w / G);
+    const ny = Math.floor(h / G);
+    const used = new Set();
+    const diagonals = new Set(); // 斜めの配線どうしが X 字に交わるのを防ぐ
+    const key = (i, j) => j * 1000 + i;
+    const free = (i, j) => i >= 0 && j >= 0 && i < nx && j < ny && !used.has(key(i, j));
+    const chips = [];
+    const traces = [];
+
+    const slots = Math.max(1, Math.round(ny / 15));
+    const slotH = Math.floor(ny / slots);
+    for (let s = 0; s < slots; s++) {
+      const cw = Math.max(1, Math.min(rand(4, 6), nx - 5));
+      const ch = Math.min(rand(3, 6), slotH - 5);
+      if (ch < 2) continue;
+      const ci = rand(2, Math.max(2, nx - cw - 3));
+      const cj = s * slotH + rand(2, Math.max(2, slotH - ch - 3));
+      for (let j = cj; j <= cj + ch; j++) for (let i = ci; i <= ci + cw; i++) used.add(key(i, j));
+      chips.push({ ci, cj, cw, ch, flash: 0 });
+    }
+
+    function route(i, j, dir, chip) {
+      if (!free(i, j)) return;
+      const pts = [[i, j]];
+      const taken = [key(i, j)];
+      const cuts = [];
+      used.add(taken[0]);
+      let d = dir;
+      let run = 0;
+      const len = rand(7, 26);
+      while (pts.length < len) {
+        const [ci, cj] = pts[pts.length - 1];
+        const turn = Math.random() < 0.5 ? 1 : 7;
+        // 斜めは短め、まっすぐは長めにすると基板らしい形になる
+        const wantTurn = d % 2 ? run >= 2 && Math.random() < 0.45 : run >= 3 && Math.random() < 0.22;
+        const options = wantTurn ? [(d + turn) % 8, d, (d + 8 - turn) % 8] : [d, (d + turn) % 8, (d + 8 - turn) % 8];
+        const next = options.find((o) => {
+          const [dx, dy] = DIRS[o];
+          return free(ci + dx, cj + dy) && !(dx && dy && diagonals.has(`${2 * ci + dx},${2 * cj + dy}`));
+        });
+        if (next === undefined) break;
+        const [dx, dy] = DIRS[next];
+        if (dx && dy) { const cut = `${2 * ci + dx},${2 * cj + dy}`; diagonals.add(cut); cuts.push(cut); }
+        run = next === d ? run + 1 : 1;
+        d = next;
+        pts.push([ci + dx, cj + dy]);
+        taken.push(key(ci + dx, cj + dy));
+        used.add(taken[taken.length - 1]);
+      }
+      if (pts.length < 4) { // 短すぎる配線は引かなかったことにする
+        taken.forEach((k) => used.delete(k));
+        cuts.forEach((k) => diagonals.delete(k));
+        return;
+      }
+      const px = pts.map(([a, b]) => [a * G + G / 2, b * G + G / 2]);
+      const dist = [0];
+      for (let k = 1; k < px.length; k++) dist.push(dist[k - 1] + Math.hypot(px[k][0] - px[k - 1][0], px[k][1] - px[k - 1][1]));
+      // 長い配線の一部に、まっすぐな所を選んで小さな部品（抵抗）を載せる
+      let part = null;
+      if (px.length > 9 && Math.random() < 0.45) {
+        const k = rand(3, px.length - 4);
+        const [ax, ay] = px[k - 1];
+        const [bx, by] = px[k + 1];
+        if (ax === bx || ay === by) part = { x: px[k][0], y: px[k][1], upright: ax === bx };
+      }
+      traces.push({ px, dist, total: dist[dist.length - 1], chip, part, flash: 0 });
+    }
+
+    for (const c of chips) {
+      const pins = [];
+      for (let j = c.cj; j <= c.cj + c.ch; j++) { pins.push([c.ci - 1, j, 4], [c.ci + c.cw + 1, j, 0]); }
+      for (let i = c.ci; i <= c.ci + c.cw; i++) { pins.push([i, c.cj - 1, 6], [i, c.cj + c.ch + 1, 2]); }
+      pins.forEach(([i, j, d]) => route(i, j, d, c));
+    }
+    for (let k = 0; k < nx * 3; k++) route(rand(0, nx - 1), rand(0, ny - 1), rand(0, 3) * 2, null);
+
+    return { base: makeCanvas(x, w, h), top: makeCanvas(x, w, h), w, h, chips, traces, signals: [], wait: 0, painted: "" };
+  }
+
+  function line(ctx, pts) {
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.stroke();
+  }
+  function ring(ctx, [x, y], r) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const chipBox = (c) => [c.ci * G + 2, c.cj * G + 2, (c.cw + 1) * G - 4, (c.ch + 1) * G - 4];
+
+  // 動かない部分。テーマの色が変わったときだけ描き直す
+  function paintBase(b) {
+    const { ctx } = b.base;
+    const [c1, c2] = colors;
+    ctx.clearRect(0, 0, b.w, b.h);
+    for (const t of b.traces) {
+      ctx.strokeStyle = `rgba(${c1}, 0.26)`;
+      ctx.lineWidth = 2;
+      line(ctx, t.px);
+      ctx.strokeStyle = `rgba(${c1}, 0.55)`;
+      ring(ctx, t.px[t.px.length - 1], 4);
+      if (!t.chip) ring(ctx, t.px[0], 4);
+      if (t.part) {
+        const { x, y, upright } = t.part;
+        const [pw, ph] = upright ? [10, 18] : [18, 10];
+        ctx.clearRect(x - pw / 2, y - ph / 2, pw, ph);
+        ctx.strokeStyle = `rgba(${c2}, 0.55)`;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x - pw / 2, y - ph / 2, pw, ph);
+      }
+    }
+    for (const c of b.chips) {
+      const [x, y, w, h] = chipBox(c);
+      ctx.strokeStyle = `rgba(${c1}, 0.5)`; // 足
+      ctx.lineWidth = 4;
+      ctx.lineCap = "butt";
+      for (let j = c.cj; j <= c.cj + c.ch; j++) {
+        const py = j * G + G / 2;
+        line(ctx, [[x - 8, py], [x, py]]);
+        line(ctx, [[x + w, py], [x + w + 8, py]]);
+      }
+      for (let i = c.ci; i <= c.ci + c.cw; i++) {
+        const qx = i * G + G / 2;
+        line(ctx, [[qx, y - 8], [qx, y]]);
+        line(ctx, [[qx, y + h], [qx, y + h + 8]]);
+      }
+      ctx.lineCap = "round";
+      ctx.fillStyle = `rgba(${c1}, 0.08)`;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = `rgba(${c1}, 0.6)`;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y, w, h);
+      ring(ctx, [x + 9, y + 9], 3); // 1番ピンの印
+      if (w >= 84) {
+        ctx.fillStyle = `rgba(${c1}, 0.6)`;
+        ctx.font = "700 12px ui-monospace, Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("BYAKUYA", x + w / 2, y + h / 2);
+      }
+    }
+    b.painted = colors.join("|");
+  }
+
+  // 配線の from〜to（px）の部分だけを取り出す
+  function slice(t, from, to) {
+    const at = (s) => {
+      let k = 1;
+      while (k < t.dist.length - 1 && t.dist[k] < s) k++;
+      const r = (s - t.dist[k - 1]) / (t.dist[k] - t.dist[k - 1]);
+      const [ax, ay] = t.px[k - 1];
+      const [bx, by] = t.px[k];
+      return [ax + (bx - ax) * r, ay + (by - ay) * r];
+    };
+    const inside = t.px.filter((_, k) => t.dist[k] > from && t.dist[k] < to);
+    return [at(from), ...inside, at(to)];
+  }
+
+  function step(b, dt) {
+    const { ctx } = b.top;
+    const [c1, c2] = colors;
+    ctx.clearRect(0, 0, b.w, b.h);
+    b.wait -= dt;
+    if (b.wait <= 0 && b.traces.length && b.signals.length < Math.ceil(b.traces.length / 4)) {
+      const t = b.traces[rand(0, b.traces.length - 1)];
+      if (!b.signals.some((s) => s.t === t)) b.signals.push({ t, pos: 0, back: Math.random() < 0.4, speed: rand(110, 210) });
+      b.wait = rand(80, 320);
+    }
+    b.signals = b.signals.filter((s) => {
+      s.pos += (s.speed * dt) / 1000;
+      if (s.pos >= s.t.total) { // 端に着いたら、チップかパッドを光らせる
+        if (s.back && s.t.chip) s.t.chip.flash = 1;
+        else s.t.flash = 1;
+        s.t.flashAt = s.back ? s.t.px[0] : s.t.px[s.t.px.length - 1];
+        return false;
+      }
+      const tail = Math.max(0, s.pos - 46);
+      const [from, to] = s.back ? [s.t.total - s.pos, s.t.total - tail] : [tail, s.pos];
+      const pts = slice(s.t, from, to);
+      // ぼかし（shadowBlur）は重いので、太い半透明の線を重ねて光らせる
+      for (const [width, a] of [[8, 0.16], [4, 0.35], [2, 1]]) {
+        ctx.strokeStyle = `rgba(${c1}, ${a})`;
+        ctx.lineWidth = width;
+        line(ctx, pts);
+      }
+      const [hx, hy] = s.back ? pts[0] : pts[pts.length - 1];
+      ctx.fillStyle = `rgb(${c2})`;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 3, 0, Math.PI * 2);
+      ctx.fill();
+      return true;
+    });
+    for (const t of b.traces) {
+      if (t.flash <= 0) continue;
+      ctx.strokeStyle = `rgba(${c2}, ${t.flash})`;
+      ctx.lineWidth = 2;
+      ring(ctx, t.flashAt, 4 + (1 - t.flash) * 9);
+      t.flash -= dt / 600;
+    }
+    for (const c of b.chips) {
+      if (c.flash <= 0) continue;
+      const [x, y, w, h] = chipBox(c);
+      ctx.fillStyle = `rgba(${c1}, ${c.flash * 0.16})`;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = `rgba(${c1}, ${c.flash * 0.9})`;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, w, h);
+      c.flash -= dt / 800;
+    }
+  }
+
+  // 画面の中身が使っていない左右の幅を測り、変わったら基板を作り直す
+  function measure() {
+    const w = document.documentElement.clientWidth;
+    const h = window.innerHeight - TOP;
+    let left = w;
+    let right = 0;
+    for (const el of main.children) {
+      const r = el.getBoundingClientRect();
+      if (!r.width) continue;
+      left = Math.min(left, r.left);
+      right = Math.max(right, r.right);
+    }
+    const sides = [[0, Math.floor(left - 14)], [Math.ceil(right + 14), Math.floor(w - right - 14)]];
+    const key = [w, h, ...sides.flat()].join();
+    if (key === layout) return;
+    layout = key;
+    holder.querySelectorAll(".circuit-bg").forEach((c) => c.remove());
+    boards = sides.filter(([, sw]) => sw >= MIN_WIDTH && h >= 240).map(([x, sw]) => buildBoard(x, sw, h));
+  }
+
+  function check() {
+    const cs = getComputedStyle(document.documentElement);
+    colors = ["--neon-rgb", "--neon2-rgb"].map((k, i) => cs.getPropertyValue(k).trim() || colors[i]);
+    measure();
+    const now = colors.join("|");
+    boards.forEach((b) => { if (b.painted !== now) paintBase(b); });
+  }
+
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    const dt = now - last;
+    if (dt < FRAME_MS - 2) return;
+    last = now;
+    if (now - lastCheck > 400) { lastCheck = now; check(); }
+    boards.forEach((b) => step(b, Math.min(dt, 100)));
+  }
+
+  function update() {
+    const show = wide.matches && !calm.matches;
+    if (!show) { holder.querySelectorAll(".circuit-bg").forEach((c) => c.remove()); boards = []; layout = ""; }
+    const run = show && !document.hidden;
+    if (run && !raf) { last = performance.now(); lastCheck = 0; raf = requestAnimationFrame(frame); }
+    if (!run && raf) { cancelAnimationFrame(raf); raf = 0; }
+  }
+  wide.addEventListener("change", update);
+  calm.addEventListener("change", update);
+  document.addEventListener("visibilitychange", update);
+  update();
 })();

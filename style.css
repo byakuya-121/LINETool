@@ -1716,6 +1716,7 @@ textarea { resize: vertical; }
   opacity: 0;
   animation: aa-char 0.45s steps(3, end) forwards;
 }
+.aa-done .aa-ch { opacity: 1; animation: none; }
 @keyframes aa-char {
   0% { opacity: 0; transform: translateY(-5px); filter: blur(2px) brightness(2.2); }
   50% { opacity: 1; filter: brightness(1.6); }
@@ -2383,3 +2384,6 @@ html.auth-pending .mobile-nav{display:none!important;}
 .trial-bar b { color: var(--neon); font-variant-numeric: tabular-nums; }
 .trial-bar button { padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 @media (max-width: 768px) { .trial-bar { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); } }
+
+/* 背景の電子回路（PC の左右の余白だけ） */
+.circuit-bg { position: absolute; pointer-events: none; }
