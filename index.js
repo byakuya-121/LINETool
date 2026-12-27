@@ -3049,14 +3049,17 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
   applyTheme(current());
 })();
 
-// --- フッターの X（未設定の仮リンク） ---
+// --- フッターの仮リンク（X・寄付：URL 未設定なら準備中トースト） ---
 (function () {
-  const x = document.getElementById("footerX");
-  if (!x) return;
-  x.addEventListener("click", (e) => {
-    if (x.getAttribute("href") === "#") {
-      e.preventDefault();
-      if (typeof showToast === "function") showToast("X のアカウントは準備中です");
-    }
-  });
+  const guard = (el, msg) => {
+    if (!el) return;
+    el.addEventListener("click", (e) => {
+      if (el.getAttribute("href") === "#") {
+        e.preventDefault();
+        if (typeof showToast === "function") showToast(msg);
+      }
+    });
+  };
+  guard(document.getElementById("footerX"), "X のアカウントは準備中です");
+  guard(document.getElementById("footerDonate"), "寄付リンクは準備中です");
 })();
