@@ -2741,3 +2741,9 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 .mc-sound:focus-visible { outline: 3px solid var(--neon-2); outline-offset: 2px; }
 .mc-sound[aria-pressed="false"] { opacity: 0.65; }
 @media (max-width: 960px) { .mc-sound { right: 192px; top: auto; bottom: -2px; } }
+
+/* 裏表の切り替えは、回転だけに頼らない（3D の裏面を隠せないブラウザでも、壁向きのときに顔を見せない） */
+.mc-turn .mc-front { opacity: 1; transition: opacity 0s 0.22s; }
+.mc-turn .mc-back { opacity: 0; transition: opacity 0s 0.22s; }
+.mascot.turned .mc-front { opacity: 0; }
+.mascot.turned .mc-back { opacity: 1; }

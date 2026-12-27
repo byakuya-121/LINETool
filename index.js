@@ -4133,9 +4133,12 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
 
   const secrets = [...document.querySelectorAll("#loginCard .pw-wrap")];
   function updateTurn() {
-    const using = secrets.some((w) => w.contains(document.activeElement));
-    const showing = secrets.some((w) => w.offsetParent && w.querySelector("input").type === "text" && w.querySelector("input").value);
-    const turned = using || showing;
+    // ログインの入力を始めたら、終わるまで見ない。欄から離れても、パスワードやトークンが入っている間は壁を向く
+    const typing = !!document.activeElement?.closest("#loginForm, #tokenForm");
+    const filled = secrets.some((w) => w.offsetParent && w.querySelector("input").value);
+    const shown = (id) => !!$(id).offsetParent;
+    const waiting = shown("loginCard") && (loginBtn.disabled || shown("qrForm") || shown("pincodeBox")); // ログイン処理中・QR・認証番号
+    const turned = typing || filled || waiting;
     if (turned === mascot.classList.contains("turned")) return;
     mascot.classList.remove("sleep");
     mascot.classList.toggle("turned", turned);
@@ -4454,6 +4457,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     ACTIONS[i]();
   }
   setInterval(() => {
+    updateTurn(); // 自動入力など、イベントが届かない変化も拾う
     const now = Date.now();
     if (document.hidden || !mascot.offsetParent || document.querySelector("dialog[open]")) return;
     if (["turned", "sleep", "talk"].some((c) => mascot.classList.contains(c))) return;
