@@ -1920,7 +1920,12 @@ async function openGuardPanel() {
   await loadGuardRooms();
   pollGuard();
 }
-const GD_RULES = { flood: "連投", repeat: "同じ文", newLink: "新人のリンク", allLinks: "全員のリンク" };
+const GD_RULES = {
+  flood: ["連投", "10秒に7件以上"],
+  repeat: ["同じ文", "2分に3回以上、または3人以上が同じ長文"],
+  newLink: ["新人のリンク", "参加から24時間以内の人"],
+  allLinks: ["全員のリンク", "一般メンバーのリンクすべて"],
+};
 const GD_DEFAULT = { flood: true, repeat: true, newLink: true, allLinks: false };
 const gdTime = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? "" : `${new Date(ms).getMonth() + 1}/${new Date(ms).getDate()} `) + fmtClock(ms);
 const gdCards = new Map(); // chatMid → 部屋のカード。3秒ごとの更新で押しかけのボタンが消えないよう、作り直さず中身だけ変える
@@ -1960,21 +1965,22 @@ function gdEl(tag, className, text) {
 function makeGuardCard({ chatMid, name }) {
   const card = { rules: { ...GD_DEFAULT }, status: "stopped", busy: false, logKey: "", chips: {} };
   card.el = gdEl("div", "gd-room");
-  card.name = gdEl("b", "", name);
+  card.name = gdEl("h4", "", name);
   card.state = gdEl("span", "gd-state");
-  card.sw = gdEl("input", "gd-switch");
-  card.sw.type = "checkbox";
-  card.sw.setAttribute("role", "switch");
-  card.sw.setAttribute("aria-label", `${name} の保護`);
-  const head = gdEl("label", "gd-room-head");
-  const text = gdEl("span", "gd-room-text");
+  card.power = gdEl("button", "gd-power");
+  card.power.type = "button";
+  const head = gdEl("div", "gd-room-head");
+  const text = gdEl("div", "gd-room-text");
   text.append(card.name, card.state);
-  head.append(text, card.sw);
+  head.append(text, card.power);
   const chips = gdEl("div", "gd-chips");
   chips.setAttribute("role", "group");
   chips.setAttribute("aria-label", "消す対象");
-  for (const [rule, label] of Object.entries(GD_RULES)) {
-    const b = gdEl("button", "gd-chip", label);
+  for (const [rule, [label, help]] of Object.entries(GD_RULES)) {
+    const b = gdEl("button", "gd-chip");
+    const words = gdEl("span");
+    words.append(gdEl("b", "", label), gdEl("small", "", help));
+    b.append(gdEl("i", "gd-tick"), words);
     b.type = "button";
     b.addEventListener("click", () => {
       const rules = { ...card.rules, [rule]: !card.rules[rule] };
@@ -1988,9 +1994,12 @@ function makeGuardCard({ chatMid, name }) {
     card.chips[rule] = b;
     chips.append(b);
   }
-  card.sw.addEventListener("change", () => guardAction(card, card.sw.checked ? "/api/guard/start" : "/api/guard/stop", { chatMid, rules: card.rules }));
+  card.power.addEventListener("click", () => guardAction(card, card.status === "stopped" ? "/api/guard/start" : "/api/guard/stop", { chatMid, rules: card.rules }));
+  card.ruleDet = gdEl("details");
+  card.ruleSum = gdEl("summary");
+  card.ruleDet.append(card.ruleSum, chips);
   card.reason = gdEl("p", "gd-reason");
-  card.stat = gdEl("p", "gd-stat");
+  card.stat = gdEl("dl", "gd-stat");
   card.det = gdEl("details");
   card.det.hidden = true;
   card.log = gdEl("ul", "gd-log");
@@ -2000,7 +2009,7 @@ function makeGuardCard({ chatMid, name }) {
   card.permSum = gdEl("summary");
   card.perms = gdEl("ul", "gd-log");
   card.permDet.append(card.permSum, card.perms);
-  card.el.append(head, chips, card.reason, card.stat, card.permDet, card.det);
+  card.el.append(head, card.reason, card.stat, card.ruleDet, card.permDet, card.det);
   paintGuardCard(card);
   return card;
 }
@@ -2024,7 +2033,11 @@ async function guardAction(card, path, body) {
 function paintGuardCard(card) {
   const on = card.status !== "stopped";
   card.el.dataset.status = card.paused ? "waiting" : card.status;
-  card.sw.disabled = !!card.busy;
+  card.ruleSum.textContent = `消す対象：${Object.keys(GD_RULES).filter((k) => card.rules[k]).map((k) => GD_RULES[k][0]).join("・")}`;
+  if (card.shownOn !== on) card.ruleDet.open = card.shownOn = on; // オンの部屋だけ広げる。あとから本人が開け閉めした状態は変えない
+  card.power.disabled = !!card.busy;
+  card.power.textContent = on ? "■ 保護を止める" : "▶ 保護を始める";
+  card.power.setAttribute("aria-label", `${card.name.textContent}：${on ? "保護を止める" : "保護を始める"}`);
   for (const [rule, b] of Object.entries(card.chips)) {
     b.setAttribute("aria-pressed", String(!!card.rules[rule]));
     b.disabled = !!card.busy;
@@ -2032,7 +2045,6 @@ function paintGuardCard(card) {
   if (card.busy === "/api/guard/start") card.state.textContent = "権限を確認しています…";
   else if (card.busy === "/api/guard/stop") card.state.textContent = "止めています…";
   else {
-    card.sw.checked = on;
     card.state.textContent = card.paused ? "一時停止中" : card.status === "running" ? "保護中" : on ? "再開を待っています" : "オフ";
   }
 }
@@ -2083,10 +2095,15 @@ function renderGuard({ rooms, resume, nextTryAt }) {
     card.reason.textContent = g.status === "waiting"
       ? `${g.reason}。${nextTryAt > Date.now() ? `約${wait}分以内に` : "いま"}つなぎ直します。`
       : g.status === "stopped" && g.reason !== "手動でオフにしました" ? g.reason
-      : card.paused ? "コマンドで一時停止しています。部屋で $再開 と送るか、スイッチを入れ直すと戻ります。"
+      : card.paused ? "コマンドで一時停止しています。部屋で $再開 と送るか、止めてから始め直すと戻ります。"
       : g.status === "running" && g.replyError ? g.replyError
       : g.status === "running" && g.resumedAt ? `${gdTime(g.resumedAt)} に自動で再開しました` : "";
-    card.stat.textContent = g.startedAt ? `${gdTime(g.startedAt)} から　確認 ${g.checked} 件 ／ 削除 ${g.deleted} 件${g.failed ? ` ／ 削除できず ${g.failed} 件` : ""}${g.status === "running" ? ` ／ 最後に受け取った発言 ${g.lastAt ? gdTime(g.lastAt) : "まだなし"}` : ""}` : "";
+    const nums = g.startedAt ? [["確認", `${g.checked}件`], ["削除", `${g.deleted}件`], ...(g.failed ? [["失敗", `${g.failed}件`]] : []), ["最後の受信", g.lastAt ? gdTime(g.lastAt) : "まだなし"]] : [];
+    card.stat.replaceChildren(...nums.map(([k, v]) => {
+      const cell = gdEl("div");
+      cell.append(gdEl("dt", "", k), gdEl("dd", "", v));
+      return cell;
+    }));
     card.det.hidden = !g.log.length;
     renderPerms(card, g);
     const key = JSON.stringify(g.log);
@@ -2150,6 +2167,15 @@ $("gdIdForm").addEventListener("submit", async (e) => {
     btn.disabled = false;
   }
 });
+document.querySelectorAll(".gd-cmd").forEach((b) => b.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(b.dataset.copy);
+    showToast(`「${b.dataset.copy}」をコピーしました`);
+  } catch {
+    showToast("コピーできませんでした", true);
+  }
+}));
+if (matchMedia("(min-width: 1200px)").matches) $("gdCmdHelp").open = true;
 $("gdReload").addEventListener("click", loadGuardRooms);
 $("gdSearch").addEventListener("input", filterGuardRooms);
 $("gdResume").addEventListener("change", async () => {

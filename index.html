@@ -613,77 +613,97 @@
         <button id="gdShop" class="btn send" type="button">料金を見る</button>
         <p id="gdLockedMsg" class="msg" role="status" aria-live="polite"></p>
       </div>
-      <div class="card" id="gdMain" hidden>
+      <div id="gdMain" hidden>
         <div class="gd-hero" id="gdHero">
           <span class="gd-shield" aria-hidden="true">🛡️</span>
           <div class="gd-hero-text">
             <h2 id="gdHeadline">OpenChat保護Bot</h2>
+            <p id="gdHint" class="gd-hint" hidden>部屋の「保護を始める」を押すと動きます。止まっている間は、$起動 にも返信しません。</p>
             <p id="gdUntil"></p>
-            <p id="gdHint" class="gd-hint" hidden>いまは動いていません。部屋の保護をオンにするまで、$起動 にも返信しません。</p>
           </div>
           <p class="gd-total"><b id="gdTotal">0</b><span>件を削除</span></p>
         </div>
 
-        <label class="gd-auto" id="gdAuto">
-          <span class="gd-auto-text"><b>止まっても自動で再開</b><small id="gdAutoHelp"></small></span>
-          <input id="gdResume" class="gd-switch" type="checkbox" role="switch">
-        </label>
+        <div class="gd-cols">
+          <section class="gd-box gd-main-col">
+            <div class="gd-bar">
+              <h3>守る部屋</h3>
+              <button id="gdReload" class="btn ghost small" type="button">更新</button>
+            </div>
+            <input id="gdSearch" type="search" placeholder="部屋の名前で絞り込み" aria-label="部屋の名前で絞り込み" autocomplete="off" hidden>
+            <p id="gdMsg" class="msg" role="status" aria-live="polite"></p>
+            <div id="gdRooms" class="gd-rooms"></div>
+            <form id="gdIdForm" class="gd-id" autocomplete="off">
+              <label for="gdId">部屋の ID で指定する</label>
+              <div>
+                <input id="gdId" type="text" placeholder="m..." spellcheck="false">
+                <button id="gdIdBtn" class="btn" type="submit">保護する</button>
+              </div>
+              <small>「参加中のオープンチャット」で部屋を選ぶと、ID が入ります。管理者・副管理者の部屋だけ保護できます。</small>
+            </form>
+          </section>
 
-        <div class="gd-bar">
-          <h3>守る部屋</h3>
-          <button id="gdReload" class="btn ghost small" type="button">更新</button>
+          <div class="gd-side-col">
+            <section class="gd-box">
+              <label class="gd-auto" id="gdAuto">
+                <span><b>止まっても自動で再開</b></span>
+                <input id="gdResume" class="gd-switch" type="checkbox" role="switch">
+              </label>
+              <p id="gdAutoHelp"></p>
+            </section>
+
+            <details class="gd-box gd-help" id="gdCmdHelp">
+              <summary>部屋で使えるコマンド</summary>
+              <p>保護中の部屋に送ると、あなたのアカウントでリプライします。押すとコピーできます。</p>
+              <h4>確かめる・動かす</h4>
+              <ul class="gd-cmds">
+              <li><button type="button" class="gd-cmd" data-copy="$起動"><code>$起動</code></button><span>動いているか確認 <em>Root だけ</em></span></li>
+              <li><button type="button" class="gd-cmd" data-copy="$状態"><code>$状態</code></button><span>保護の状態と件数</span></li>
+              <li><button type="button" class="gd-cmd" data-copy="$記録"><code>$記録</code></button><span>最近消した発言5件</span></li>
+              <li><button type="button" class="gd-cmd" data-copy="$停止"><code>$停止</code></button><span>一時停止</span></li>
+              <li><button type="button" class="gd-cmd" data-copy="$再開"><code>$再開</code></button><span>一時停止から戻す</span></li>
+              <li><button type="button" class="gd-cmd" data-copy="$設定 連投 オフ"><code>$設定 連投 オフ</code></button><span>消す対象の切り替え</span></li>
+              <li><button type="button" class="gd-cmd" data-copy="$logset"><code>$logset</code></button><span>Bot の返信を全部消す <em>Root だけ</em></span></li>
+              <li><button type="button" class="gd-cmd" data-copy="$ヘルプ"><code>$ヘルプ</code></button><span>使えるコマンドを見る</span></li>
+              </ul>
+              <h4>権限を付ける・外す</h4>
+              <ul class="gd-cmds">
+              <li><button type="button" class="gd-cmd" data-copy="$権限一覧"><code>$権限一覧</code></button><span>権限のある人を見る</span></li>
+              <li><button type="button" class="gd-cmd" data-copy="$権限 @名前 最高"><code>$権限 @名前 最高</code></button><span>最高権限を付ける <em>Root だけ</em></span></li>
+              <li><button type="button" class="gd-cmd" data-copy="$権限 @名前 個別 状態,記録"><code>$権限 @名前 個別 状態,記録</code></button><span>選んだコマンドだけ許可 <em>Root だけ</em></span></li>
+              <li><button type="button" class="gd-cmd" data-copy="$TMP @名前 30分 状態,停止"><code>$TMP @名前 30分 状態,停止</code></button><span>時間が来るまで許可（最長24時間）</span></li>
+              <li><button type="button" class="gd-cmd" data-copy="$ホワイト @名前"><code>$ホワイト @名前</code></button><span>発言を消さない人にする <em>Root だけ</em></span></li>
+              <li><button type="button" class="gd-cmd" data-copy="$禁止 @名前"><code>$禁止 @名前</code></button><span>コマンドを使えなくする <em>Root だけ</em></span></li>
+              <li><button type="button" class="gd-cmd" data-copy="$解除 @名前"><code>$解除 @名前</code></button><span>付けた権限を外す</span></li>
+              </ul>
+              <p>@名前 は、LINE でメンションとして入れ直してください。</p>
+            </details>
+
+            <details class="gd-box gd-help">
+              <summary>権限の種類</summary>
+              <dl>
+                <dt>👑 Root</dt><dd>Bot を動かしているあなた本人。全部使えます。</dd>
+                <dt>🔱 最高権限</dt><dd>状態・記録・停止・設定・一覧と、TMP の付け外し。発言は消されません。</dd>
+                <dt>🎫 個別権限</dt><dd>許可されたコマンドだけ。</dd>
+                <dt>⏳ TMP</dt><dd>時間が来るまで、許可されたコマンドだけ。</dd>
+                <dt>🤍 ホワイト</dt><dd>コマンドは使えませんが、発言は消されません。</dd>
+                <dt>⛔ コマンド禁止</dt><dd>ほかの権限があっても使えません。</dd>
+              </dl>
+              <p>権限は部屋ごとです。LINE の管理者・副管理者にも、自動では付きません。</p>
+            </details>
+
+            <details class="gd-box gd-help">
+              <summary>使う前の注意</summary>
+              <ul>
+                <li><strong>削除した発言は元に戻せません。</strong></li>
+                <li>あなたのアカウントで削除します。強制退会はしません。</li>
+                <li>管理者・副管理者の発言は消しません。</li>
+                <li>止まっていた間の発言は、再開しても消しません。</li>
+                <li>ログアウトすると、保護が止まり、付けた権限も消えます。自動で再開がオフのときは、サーバーの再起動でも消えます。</li>
+              </ul>
+            </details>
+          </div>
         </div>
-        <p class="gd-note">スイッチを押すか、部屋の ID を入れて「保護する」を押すと始まります。左の一覧で部屋を選ぶと、ID が入ります。</p>
-        <form id="gdIdForm" class="gd-id" autocomplete="off">
-          <input id="gdId" type="text" placeholder="m... （守りたい部屋の ID）" aria-label="守りたい部屋の ID" spellcheck="false">
-          <button id="gdIdBtn" class="btn" type="submit">保護する</button>
-        </form>
-        <input id="gdSearch" type="search" placeholder="部屋の名前で絞り込み" aria-label="部屋の名前で絞り込み" autocomplete="off" hidden>
-        <p id="gdMsg" class="msg" role="status" aria-live="polite"></p>
-        <div id="gdRooms" class="gd-rooms"></div>
-
-        <details class="gd-help">
-          <summary>部屋で使えるコマンドと権限</summary>
-          <p>保護中の部屋で送ると、あなたのアカウントでリプライします。動いているか確かめるには <code>$起動</code> を送ってください。</p>
-          <dl class="gd-cmds">
-            <dt><code>$起動</code></dt><dd>起動しているか確認（Root だけ、30秒に1回まで）</dd>
-            <dt><code>$状態</code></dt><dd>保護の状態と件数</dd>
-            <dt><code>$記録</code></dt><dd>最近消した発言5件</dd>
-            <dt><code>$停止</code> <code>$再開</code></dt><dd>保護の一時停止と再開</dd>
-            <dt><code>$設定 連投 オフ</code></dt><dd>消す対象の切り替え</dd>
-            <dt><code>$権限一覧</code></dt><dd>権限のある人を見る</dd>
-            <dt><code>$権限 @名前 最高</code></dt><dd>最高権限を付ける（Root だけ）</dd>
-            <dt><code>$権限 @名前 個別 状態,記録</code></dt><dd>選んだコマンドだけ使えるようにする（Root だけ）</dd>
-            <dt><code>$TMP @名前 30分 状態,停止</code></dt><dd>時間が来るまで使えるようにする（1分〜24時間）</dd>
-            <dt><code>$ホワイト @名前</code></dt><dd>発言を消さない人にする（Root だけ）</dd>
-            <dt><code>$禁止 @名前</code></dt><dd>コマンドを使えなくする（Root だけ）</dd>
-            <dt><code>$解除 @名前</code></dt><dd>付けた権限を外す</dd>
-            <dt><code>$logset</code></dt><dd>この部屋で Bot が送った返信を全部消す（Root だけ。あなたが自分で打った発言は消しません）</dd>
-            <dt><code>$ヘルプ</code></dt><dd>自分が使えるコマンドを見る</dd>
-          </dl>
-          <ul>
-            <li><b>👑 Root</b>：Bot を動かしているあなた本人。全部使えます。</li>
-            <li><b>🔱 最高権限</b>：状態・記録・停止・設定・一覧と、TMP を付け外しできます。発言は消されません。</li>
-            <li><b>🎫 個別権限</b>・<b>⏳ TMP</b>：許可されたコマンドだけ使えます。</li>
-            <li>LINE の管理者・副管理者にも、自動では権限を付けません。権限は部屋ごとです。</li>
-            <li>「止まっても自動で再開」がオフのときは、サーバーが再起動すると権限が消えます。ログアウトしたときも消えます。</li>
-          </ul>
-        </details>
-        <details class="gd-help">
-          <summary>消す対象と注意</summary>
-          <dl>
-            <dt>連投</dt><dd>10秒に7件以上の投稿</dd>
-            <dt>同じ文</dt><dd>同じ人が2分に3回以上、または3人以上が同じ長文を投稿</dd>
-            <dt>新人のリンク</dt><dd>参加して24時間以内の人が貼ったリンク</dd>
-            <dt>全員のリンク</dt><dd>一般メンバーが貼ったリンクすべて</dd>
-          </dl>
-          <ul>
-            <li>管理者・副管理者の発言は消しません。強制退会もしません。</li>
-            <li>あなたのアカウントで削除します。<strong>削除した発言は元に戻せません。</strong></li>
-            <li>止まっていた間の発言は、再開しても消しません。</li>
-            <li>ログアウトすると、すべての部屋の保護が止まります。</li>
-          </ul>
-        </details>
       </div>
       </section>
 
