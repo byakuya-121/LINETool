@@ -1904,6 +1904,7 @@ function syncTileSeal(pass) {
 async function loadPass() {
   const pass = await api("/api/pass");
   showPlan(pass.kind, pass.until);
+  $("planWrap").hidden = sendCard.classList.contains("hidden"); // バッジはログイン中だけ
   $("gdTileLock").textContent = pass.root ? "👑 ROOT" : pass.active ? "期間パス利用中" : pass.open ? "期間パス限定" : "準備中";
   if (pass.guarding) $("gdTileLock").textContent = `🛡️ ${pass.guarding}部屋を保護中`;
   syncTileSeal(pass);
@@ -3298,6 +3299,7 @@ logoutBtn.addEventListener("click", async () => {
   selectedMid = "";
   mentionCache.clear();
   resetAdminTool();
+  $("planWrap").hidden = true;
   showPlan("local");
   clearTimeout(gdTimer);
   gdCards.clear();

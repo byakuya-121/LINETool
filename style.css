@@ -2774,3 +2774,6 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 .mascot.guide .mc-say { padding: 7px 14px; border-radius: 14px; white-space: pre; text-align: center; line-height: 1.45; }
 @media (min-width: 961px) { .mascot.guide .mc-say { top: -34px; } }
 @media (max-width: 960px) { .mascot.guide .mc-say { top: 24px; } }
+
+.plan-wrap[hidden] { display: none; }
+.ping-badge:has(+ .plan-wrap[hidden]) { margin-right: auto; }
