@@ -212,11 +212,13 @@ async function requirePass(s) {
 }
 
 // ---------- OpenChat保護Bot（期間パス限定） ----------
+const envValue = (name) => (process.env[name] || "").trim().replace(/^(["'])(.*)\1$/, "$2"); // 貼り付けで混ざりやすい空白と引用符を除く
+const GUARD_DIR = envValue("GUARD_DIR");
 // サーバーの再起動後も続けるには、環境変数 GUARD_DIR（消えない保存先。Render なら Disk の Mount Path）と
 // GUARD_KEY（32文字以上のランダムな文字列。保存するログイン情報の暗号化に使う）の両方が要る。
 const guardHost = await createGuardHost({
-  dir: process.env.GUARD_DIR,
-  secret: process.env.GUARD_KEY,
+  dir: GUARD_DIR,
+  secret: envValue("GUARD_KEY"),
   passOf: passOfMid,
   openRoom: (client, chatMid) => requireAdmin({ client }, chatMid),
   async getMember(client, pid) {
@@ -241,7 +243,7 @@ async function guardMidOf(s) {
 // ---------- アクセスリンクの発行回数（無課金は合計2回まで） ----------
 // LINE アカウントごとに数える。GUARD_DIR があればファイルに残し、再起動しても回数が戻らないようにする。
 const LINK_FREE_MAX = 2;
-const LINK_FILE = process.env.GUARD_DIR ? join(process.env.GUARD_DIR, "link-counts.json") : "";
+const LINK_FILE = GUARD_DIR ? join(GUARD_DIR, "link-counts.json") : "";
 const linkCounts = new Map(); // ユーザーID のハッシュ → 発行した回数
 if (LINK_FILE) {
   try {
@@ -256,7 +258,7 @@ function countLink(mid) {
   linkCounts.set(linkKey(mid), (linkCounts.get(linkKey(mid)) ?? 0) + 1);
   if (!LINK_FILE) return linkSaving;
   linkSaving = linkSaving.then(async () => {
-    await mkdir(process.env.GUARD_DIR, { recursive: true });
+    await mkdir(GUARD_DIR, { recursive: true });
     await writeFile(`${LINK_FILE}.tmp`, JSON.stringify(Object.fromEntries(linkCounts)));
     await rename(`${LINK_FILE}.tmp`, LINK_FILE);
   }).catch((e) => console.warn(`アクセスリンクの回数を保存できませんでした: ${e.code ?? e.message}`));
@@ -1648,7 +1650,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/pass") {
       const { kind, until } = passOfMid(await guardMidOf(s));
       const root = kind === "root";
-      const on = guardHost.view(s.guardMid).rooms.filter((r) => r.status !== "stopped").length;
+      const on = guardHost.view(s.guardMid).rooms.filter((r) => r.status !== "stopped" && !r.paused).length;
       return sendJson(res, 200, { active: kind !== "local", kind, root, open: PASS_OPEN, until: root ? null : until, guarding: on });
     }
 
@@ -1662,6 +1664,13 @@ const server = http.createServer(async (req, res) => {
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
       if (url.pathname === "/api/guard/start") await guardHost.start(s.client, mid, chatMid, readRules(rules));
       else await guardHost.setRules(mid, chatMid, readRules(rules));
+      return sendJson(res, 200, guardHost.view(mid));
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/guard/perms/remove") {
+      const mid = await requirePass(s);
+      const { chatMid, pid } = await readJson(req);
+      await guardHost.removePerm(mid, chatMid, pid);
       return sendJson(res, 200, guardHost.view(mid));
     }
 

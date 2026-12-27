@@ -776,6 +776,7 @@ function selectChat(chat) {
   selectedMid = chat.mid;
   chatMidInput.value = chat.mid;
   $("schedChat").value = chat.mid;
+  $("gdId").value = chat.mid;
   targetName.textContent = chat.name;
   if ($("mentionPoolInfo")) {
     const cached = mentionCache.get(chat.mid);
@@ -1994,7 +1995,12 @@ function makeGuardCard({ chatMid, name }) {
   card.det.hidden = true;
   card.log = gdEl("ul", "gd-log");
   card.det.append(gdEl("summary", "", "消した発言の記録"), card.log);
-  card.el.append(head, chips, card.reason, card.stat, card.det);
+  card.permDet = gdEl("details");
+  card.permDet.hidden = true;
+  card.permSum = gdEl("summary");
+  card.perms = gdEl("ul", "gd-log");
+  card.permDet.append(card.permSum, card.perms);
+  card.el.append(head, chips, card.reason, card.stat, card.permDet, card.det);
   paintGuardCard(card);
   return card;
 }
@@ -2017,7 +2023,7 @@ async function guardAction(card, path, body) {
 }
 function paintGuardCard(card) {
   const on = card.status !== "stopped";
-  card.el.dataset.status = card.status;
+  card.el.dataset.status = card.paused ? "waiting" : card.status;
   card.sw.disabled = !!card.busy;
   for (const [rule, b] of Object.entries(card.chips)) {
     b.setAttribute("aria-pressed", String(!!card.rules[rule]));
@@ -2027,8 +2033,42 @@ function paintGuardCard(card) {
   else if (card.busy === "/api/guard/stop") card.state.textContent = "止めています…";
   else {
     card.sw.checked = on;
-    card.state.textContent = card.status === "running" ? "保護中" : on ? "再開を待っています" : "オフ";
+    card.state.textContent = card.paused ? "一時停止中" : card.status === "running" ? "保護中" : on ? "再開を待っています" : "オフ";
   }
+}
+function renderPerms(card, { chatMid, perms }) {
+  const key = JSON.stringify(perms);
+  if (key === card.permKey) return;
+  card.permKey = key;
+  card.permDet.hidden = !perms.length;
+  card.permSum.textContent = `権限のある人（${perms.length}人）`;
+  card.perms.replaceChildren(...perms.map((p) => {
+    const li = gdEl("li", "gd-perm");
+    const tags = gdEl("span", "gd-tags");
+    const tag = (kind, text) => tags.append(gdEl("span", `gd-tag ${kind}`, text));
+    if (p.ban) tag("ban", "⛔ コマンド禁止");
+    if (p.role === "high") tag("high", "🔱 最高権限");
+    if (p.role === "custom") tag("custom", `🎫 個別：${p.cmds.join("・")}`);
+    if (p.tmp) tag("tmp", `⏳ TMP：${p.tmp.cmds.join("・")}（${gdTime(p.tmp.until)} まで）`);
+    if (p.white) tag("white", "🤍 ホワイト");
+    const text = gdEl("div", "gd-perm-text");
+    text.append(gdEl("b", "", p.name), tags, gdEl("span", "gd-time", `${gdTime(p.at)}　${p.by} が設定`));
+    const btn = gdEl("button", "btn ghost small", "外す");
+    btn.type = "button";
+    btn.setAttribute("aria-label", `${p.name} の権限を外す`);
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        renderGuard(await api("/api/guard/perms/remove", { chatMid, pid: p.pid }));
+        showToast(`${p.name} の権限を外しました`);
+      } catch (err) {
+        btn.disabled = false;
+        showToast(err.message, true);
+      }
+    });
+    li.append(text, btn);
+    return li;
+  }));
 }
 function renderGuard({ rooms, resume, nextTryAt }) {
   for (const g of rooms) {
@@ -2036,16 +2076,19 @@ function renderGuard({ rooms, resume, nextTryAt }) {
     if (!card) continue;
     card.known = true;
     card.status = g.status;
+    card.paused = g.paused && g.status === "running";
     card.rules = g.rules;
     card.name.textContent = g.name;
     const wait = Math.max(0, Math.ceil((nextTryAt - Date.now()) / 60000));
     card.reason.textContent = g.status === "waiting"
       ? `${g.reason}。${nextTryAt > Date.now() ? `約${wait}分以内に` : "いま"}つなぎ直します。`
       : g.status === "stopped" && g.reason !== "手動でオフにしました" ? g.reason
-      : g.status === "running" && g.pingError ? g.pingError
+      : card.paused ? "コマンドで一時停止しています。部屋で $再開 と送るか、スイッチを入れ直すと戻ります。"
+      : g.status === "running" && g.replyError ? g.replyError
       : g.status === "running" && g.resumedAt ? `${gdTime(g.resumedAt)} に自動で再開しました` : "";
-    card.stat.textContent = g.startedAt ? `${gdTime(g.startedAt)} から　確認 ${g.checked} 件 ／ 削除 ${g.deleted} 件${g.failed ? ` ／ 削除できず ${g.failed} 件` : ""}` : "";
+    card.stat.textContent = g.startedAt ? `${gdTime(g.startedAt)} から　確認 ${g.checked} 件 ／ 削除 ${g.deleted} 件${g.failed ? ` ／ 削除できず ${g.failed} 件` : ""}${g.status === "running" ? ` ／ 最後に受け取った発言 ${g.lastAt ? gdTime(g.lastAt) : "まだなし"}` : ""}` : "";
     card.det.hidden = !g.log.length;
+    renderPerms(card, g);
     const key = JSON.stringify(g.log);
     if (key !== card.logKey) {
       card.logKey = key;
@@ -2058,17 +2101,21 @@ function renderGuard({ rooms, resume, nextTryAt }) {
     }
     paintGuardCard(card);
   }
-  const running = rooms.filter((g) => g.status === "running").length;
+  const running = rooms.filter((g) => g.status === "running" && !g.paused).length;
   const waiting = rooms.filter((g) => g.status === "waiting").length;
-  $("gdHero").dataset.status = running ? "running" : waiting ? "waiting" : "stopped";
-  $("gdHeadline").textContent = running ? `${running}部屋を保護中` : waiting ? "再開を待っています" : "保護はオフです";
+  const paused = rooms.some((g) => g.status === "running" && g.paused);
+  $("gdHero").dataset.status = running ? "running" : waiting || paused ? "waiting" : "stopped";
+  $("gdHeadline").textContent = running ? `${running}部屋を保護中` : waiting ? "再開を待っています" : paused ? "一時停止中" : "保護はオフです";
+  $("gdHint").hidden = !!(running || waiting || paused);
   $("gdTotal").textContent = rooms.reduce((n, g) => n + g.deleted, 0);
   $("gdResume").checked = resume.on;
   $("gdResume").disabled = !resume.available;
   $("gdAuto").classList.toggle("off", !resume.available);
   $("gdAutoHelp").textContent = resume.available
     ? "サーバーの再起動後や、このページを長く開かないときも続けます。オンの間は、ログイン情報を暗号化してサーバーに保存します。全部の部屋をオフにするか、ログアウトすると消えます。"
-    : "サーバーの準備中のため、まだ使えません。再起動すると保護は止まります。";
+    : resume.problem
+      ? `まだ使えません。${resume.problem}。直すまでは、サーバーが再起動するたびに保護が止まります。`
+      : "サーバーの準備中のため、まだ使えません。再起動すると保護は止まります。";
 }
 async function pollGuard() {
   clearTimeout(gdTimer);
@@ -2082,6 +2129,27 @@ async function pollGuard() {
     loadPass().catch(() => {}); // 期限が切れていたら、案内の画面に切り替わる
   }
 }
+$("gdIdForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const chatMid = /m[0-9A-Za-z]{10,}/.exec($("gdId").value)?.[0];
+  if (!chatMid) return setMsg($("gdMsg"), "部屋の ID（m から始まる文字）を入れてください", "err");
+  const card = gdCards.get(chatMid);
+  if (card && card.status !== "stopped") return setMsg($("gdMsg"), `「${card.name.textContent}」はすでに保護中です`);
+  const btn = $("gdIdBtn");
+  btn.disabled = true;
+  setMsg($("gdMsg"), "権限を確認しています…");
+  try {
+    await api("/api/guard/start", { chatMid, rules: card?.rules ?? GD_DEFAULT });
+    $("gdId").value = "";
+    await loadGuardRooms();
+    setMsg($("gdMsg"), `「${gdCards.get(chatMid)?.name.textContent ?? chatMid}」の保護を始めました。部屋で $起動 と送ると確認できます`, "ok");
+    pollGuard();
+  } catch (err) {
+    setMsg($("gdMsg"), err.message, "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
 $("gdReload").addEventListener("click", loadGuardRooms);
 $("gdSearch").addEventListener("input", filterGuardRooms);
 $("gdResume").addEventListener("change", async () => {
@@ -3177,7 +3245,7 @@ try { if (localStorage.getItem(LOG_HACKER_KEY) === "1") setLogHacker(true); } ca
 // ---------- ログアウト ----------
 logoutBtn.addEventListener("click", async () => {
   const guarding = await api("/api/pass").then((p) => p.guarding, () => 0);
-  if (guarding && !confirm(`${guarding}部屋を保護中です。ログアウトすると保護が止まります。\n続けたいときは、ログアウトせずにページを閉じてください。\n\nログアウトしますか？`)) return;
+  if (guarding && !confirm(`${guarding}部屋を保護中です。ログアウトすると保護が止まり、付けた権限も消えます。\n続けたいときは、ログアウトせずにページを閉じてください。\n\nログアウトしますか？`)) return;
   await pollAdminJob(); // 操作ログに未記録の分を残す
   await api("/api/logout", {}).catch(() => {});
   localStorage.removeItem(DEVICE_KEY);

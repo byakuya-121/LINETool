@@ -2565,3 +2565,25 @@ html.auth-pending .mobile-nav{display:none!important;}
 .acc-upsell[hidden], .acc-soon[hidden] { display: none; }
 .acc-upsell p { margin: 6px 0 14px; font-size: 13px; line-height: 1.7; }
 .acc-upsell .acc-soon { margin: 10px 0 0; color: var(--muted); }
+
+/* 保護Bot の権限とコマンドの説明 */
+.gd-help p { margin: 4px 0 10px; }
+.gd-help code { overflow-wrap: anywhere; color: var(--neon-2); }
+.gd-help + .gd-help { margin-top: 4px; }
+.gd-cmds dt { font-weight: 400; }
+.gd-log .gd-perm { flex-wrap: nowrap; align-items: center; justify-content: space-between; }
+.gd-perm-text { display: grid; gap: 4px; min-width: 0; }
+.gd-perm .btn { flex: 0 0 auto; }
+.gd-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.gd-tag { padding: 2px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.gd-tag.high { border-color: var(--warn, #ffcf6b); }
+.gd-tag.tmp { border-color: var(--neon-2); }
+.gd-tag.ban { border-color: var(--danger); }
+@media (max-width: 600px) { .gd-help .gd-cmds { grid-template-columns: 1fr; gap: 2px; } .gd-cmds dd { margin-bottom: 8px; } }
+
+/* 部屋の ID で保護を始める欄 */
+.gd-id { display: flex; gap: 10px; margin: 0 0 12px; }
+.gd-id input { flex: 1 1 auto; min-width: 0; margin: 0; }
+.gd-id .btn { flex: 0 0 auto; width: auto; margin: 0; }
+.gd-hero .gd-hint { color: var(--warn, #ffcf6b); }
+@media (max-width: 600px) { .gd-id { flex-direction: column; } .gd-id .btn { width: 100%; } }

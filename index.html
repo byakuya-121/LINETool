@@ -619,6 +619,7 @@
           <div class="gd-hero-text">
             <h2 id="gdHeadline">OpenChat保護Bot</h2>
             <p id="gdUntil"></p>
+            <p id="gdHint" class="gd-hint" hidden>いまは動いていません。部屋の保護をオンにするまで、$起動 にも返信しません。</p>
           </div>
           <p class="gd-total"><b id="gdTotal">0</b><span>件を削除</span></p>
         </div>
@@ -632,12 +633,41 @@
           <h3>守る部屋</h3>
           <button id="gdReload" class="btn ghost small" type="button">更新</button>
         </div>
-        <p class="gd-note">スイッチを押すだけで、保護を始めたり止めたりできます。</p>
+        <p class="gd-note">スイッチを押すか、部屋の ID を入れて「保護する」を押すと始まります。左の一覧で部屋を選ぶと、ID が入ります。</p>
+        <form id="gdIdForm" class="gd-id" autocomplete="off">
+          <input id="gdId" type="text" placeholder="m... （守りたい部屋の ID）" aria-label="守りたい部屋の ID" spellcheck="false">
+          <button id="gdIdBtn" class="btn" type="submit">保護する</button>
+        </form>
         <input id="gdSearch" type="search" placeholder="部屋の名前で絞り込み" aria-label="部屋の名前で絞り込み" autocomplete="off" hidden>
         <p id="gdMsg" class="msg" role="status" aria-live="polite"></p>
         <div id="gdRooms" class="gd-rooms"></div>
 
-        <p class="gd-note">動いているか確かめるには、保護中の部屋で <code>$起動</code> と送ってください。使えるのは Root（Bot を動かしているあなた本人）だけで、30秒に1回までリプライします。</p>
+        <details class="gd-help">
+          <summary>部屋で使えるコマンドと権限</summary>
+          <p>保護中の部屋で送ると、あなたのアカウントでリプライします。動いているか確かめるには <code>$起動</code> を送ってください。</p>
+          <dl class="gd-cmds">
+            <dt><code>$起動</code></dt><dd>起動しているか確認（Root だけ、30秒に1回まで）</dd>
+            <dt><code>$状態</code></dt><dd>保護の状態と件数</dd>
+            <dt><code>$記録</code></dt><dd>最近消した発言5件</dd>
+            <dt><code>$停止</code> <code>$再開</code></dt><dd>保護の一時停止と再開</dd>
+            <dt><code>$設定 連投 オフ</code></dt><dd>消す対象の切り替え</dd>
+            <dt><code>$権限一覧</code></dt><dd>権限のある人を見る</dd>
+            <dt><code>$権限 @名前 最高</code></dt><dd>最高権限を付ける（Root だけ）</dd>
+            <dt><code>$権限 @名前 個別 状態,記録</code></dt><dd>選んだコマンドだけ使えるようにする（Root だけ）</dd>
+            <dt><code>$TMP @名前 30分 状態,停止</code></dt><dd>時間が来るまで使えるようにする（1分〜24時間）</dd>
+            <dt><code>$ホワイト @名前</code></dt><dd>発言を消さない人にする（Root だけ）</dd>
+            <dt><code>$禁止 @名前</code></dt><dd>コマンドを使えなくする（Root だけ）</dd>
+            <dt><code>$解除 @名前</code></dt><dd>付けた権限を外す</dd>
+            <dt><code>$ヘルプ</code></dt><dd>自分が使えるコマンドを見る</dd>
+          </dl>
+          <ul>
+            <li><b>👑 Root</b>：Bot を動かしているあなた本人。全部使えます。</li>
+            <li><b>🔱 最高権限</b>：状態・記録・停止・設定・一覧と、TMP を付け外しできます。発言は消されません。</li>
+            <li><b>🎫 個別権限</b>・<b>⏳ TMP</b>：許可されたコマンドだけ使えます。</li>
+            <li>LINE の管理者・副管理者にも、自動では権限を付けません。権限は部屋ごとです。</li>
+            <li>「止まっても自動で再開」がオフのときは、サーバーが再起動すると権限が消えます。ログアウトしたときも消えます。</li>
+          </ul>
+        </details>
         <details class="gd-help">
           <summary>消す対象と注意</summary>
           <dl>

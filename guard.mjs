@@ -1,6 +1,7 @@
 // OpenChat保護Bot：荒らしの判定と自動削除
 // 誤って消した発言は元に戻せないので、迷う場面（役職や参加日が取れない等）では消さない。
 import { createHash } from "node:crypto";
+import { createCommands, isShielded } from "./guardcmd.mjs";
 
 export const GUARD_RULES = { flood: true, repeat: true, newLink: true, allLinks: false };
 
@@ -17,8 +18,6 @@ const MEMBER_CACHE_MS = 10 * 60 * 1000;
 const DELETE_GAP_MS = 250;
 const MAX_FAILS = 5;
 const LOG_MAX = 50;
-const PING_COMMAND = "$起動"; // 動いているかの確認。Root だけが使える
-const PING_GAP_MS = 30 * 1000;
 
 const URL_RE = /https?:\/\/\S+|(?<![\w@.])(?:[a-z0-9-]+\.)+(?:com|net|org|jp|io|me|xyz|top|info|biz|cc|gg|ly|link|click|site|shop|online)(?![\w-])(?:\/\S*)?/i;
 
@@ -26,9 +25,6 @@ export const hasUrl = (text) => URL_RE.test(text.normalize("NFKC"));
 const normalize = (text) => text.normalize("NFKC").replace(/[\u200b-\u200f\u2060\ufeff]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const hash = (text) => createHash("sha256").update(text).digest("base64url");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-const clockJst = (ms) => new Date(ms).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const pingText = (chatMid, launchedAt) => `[*]Byakuya Bot Tool起動開始\n👾保護指定エリア[${chatMid}]\n起動時刻[${clockJst(launchedAt)}]`;
 
 // 1部屋ぶんの判定。発言の本文は持たず、同じ文かどうかを調べるハッシュだけを数分間だけ持つ。
 export function createJudge(rules) {
@@ -79,7 +75,9 @@ export function createJudge(rules) {
 
 // carry は再開前の記録（件数などを引き継ぐ）。onStop(guard, retry) の retry は、つなぎ直せば続けられる止まり方かどうか。
 // 1部屋の保護を始める。getMember(pid) は { name, role, joinedAt } を返す（role: 1=管理者 2=副管理者 10=メンバー）。
-export function startGuard({ client, chat, chatMid, name, myPid, rules, carry, passUntil, getMember, onStop }) {
+// room は { chatMid, name, rules, perms, paused }。コマンドで書き換えたら onChange() を呼ぶ。
+export function startGuard({ client, chat, room, myPid, carry, passUntil, getMember, onStop, onChange }) {
+  const { chatMid, name, rules, perms } = room;
   const ac = new AbortController();
   const judge = createJudge(rules);
   const members = new Map();
@@ -88,12 +86,8 @@ export function startGuard({ client, chat, chatMid, name, myPid, rules, carry, p
   const errors = [];
   let working = false;
   let fails = 0;
-  let lastPing = 0;
-  const launchedAt = Date.now();
-  // コマンドを使える人。Bot 本人（保護に使っているアカウント）を Root とし、管理者・副管理者を含むほかの人は一般として扱う
-  const commandRole = (pid) => (pid === myPid ? "root" : "general");
 
-  const guard = { chatMid, name, rules, startedAt: carry?.startedAt ?? Date.now(), status: "running", stopReason: "", checked: carry?.checked ?? 0, deleted: carry?.deleted ?? 0, failed: carry?.failed ?? 0, pingError: "", log: carry?.log ?? [], stop };
+  const guard = { chatMid, name, rules, startedAt: carry?.startedAt ?? Date.now(), status: "running", stopReason: "", checked: carry?.checked ?? 0, deleted: carry?.deleted ?? 0, failed: carry?.failed ?? 0, lastAt: 0, replyError: "", log: carry?.log ?? [], stop };
 
   function stop(reason = "", retry = false) {
     if (guard.status !== "running") return;
@@ -138,6 +132,10 @@ export function startGuard({ client, chat, chatMid, name, myPid, rules, carry, p
     if (working) return;
     working = true;
     while (queue.length && guard.status === "running" && passOk()) {
+      if (room.paused) {
+        queue.length = 0;
+        break;
+      }
       const { item, entry } = queue.shift();
       const args = { squareChatMid: chatMid, messageId: item.id };
       try {
@@ -155,35 +153,44 @@ export function startGuard({ client, chat, chatMid, name, myPid, rules, carry, p
     working = false;
   }
 
-  async function replyPing(messageId) {
-    if (Date.now() - lastPing < PING_GAP_MS) return;
-    lastPing = Date.now();
-    try {
-      await client.base.square.sendMessage({ squareChatMid: chatMid, relatedMessageId: messageId, text: pingText(chatMid, launchedAt) });
-      guard.pingError = "";
-    } catch {
-      guard.pingError = `${PING_COMMAND} に返信できませんでした。この部屋で発言できるか確認してください`;
-    }
-  }
+  const command = createCommands({
+    room,
+    guard,
+    myPid,
+    launchedAt: Date.now(),
+    getMember,
+    onChange: () => onChange?.(),
+    async reply(messageId, text) {
+      try {
+        await client.base.square.sendMessage({ squareChatMid: chatMid, relatedMessageId: messageId, text });
+        guard.replyError = "";
+      } catch {
+        guard.replyError = "コマンドに返信できませんでした。この部屋で発言できるか確認してください";
+      }
+    },
+  });
 
   async function onMessage(msg) {
     const m = msg.raw?.message;
-    const from = String(msg.from?.id ?? m?.from ?? m?._from ?? "");
+    let from = String(msg.from?.id ?? m?.from ?? m?._from ?? "");
+    if (from && from === client.base.profile?.mid) from = myPid; // 自分の発言が、部屋での ID ではなくアカウントの ID で届いた場合
     if (guard.status !== "running" || !m?.id || !from || !passOk()) return;
+    guard.lastAt = Date.now();
     const text = typeof m.text === "string" ? m.text : "";
     const threadMid = msg.raw?.threadInfo?.threadMid ?? m.threadMid;
-    if (commandRole(from) === "root" && !threadMid && text.normalize("NFKC").trim() === PING_COMMAND) replyPing(String(m.id));
-    if (from === myPid) return;
+    if (!threadMid) command({ id: String(m.id), from, text, metadata: m.contentMetadata }).catch(() => {});
+    if (from === myPid || room.paused) return;
     guard.checked++;
     const hit = judge({ id: String(m.id), from, text, threadMid, at: Date.now() });
     if (!hit) return;
 
+    if (isShielded(perms, from)) return;
     const author = await member(from);
     if (author.role !== 10) return; // 管理者・副管理者の発言は消さない
     if (hit.newOnly && !(author.joinedAt > 0 && Date.now() - author.joinedAt < NEW_MEMBER_MS)) return;
     let entry = null;
     for (const item of hit.targets) {
-      if (queued.has(item.id) || item.from === myPid) continue;
+      if (queued.has(item.id) || item.from === myPid || isShielded(perms, item.from)) continue;
       if (item.from !== from && (await member(item.from)).role !== 10) continue;
       if (queued.has(item.id)) continue; // 上の確認を待つ間に、別の発言の処理が入れた場合
       if (queued.size > 5000) queued.clear();
