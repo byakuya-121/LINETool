@@ -662,6 +662,7 @@ const STATIC_FILES = {
   "/img/logo.jpg": ["img/logo.jpg", "image/jpeg"],
   "/img/ogp.jpg": ["img/ogp.jpg", "image/jpeg"],
   ...Object.fromEntries(["local", "day", "week", "month", "root"].map((k) => [`/img/badge-${k}.svg`, [`img/badge-${k}.svg`, "image/svg+xml"]])),
+  "/img/lock-chain.svg": ["img/lock-chain.svg", "image/svg+xml"],
   "/img/line-logo.svg": ["img/line-logo.svg", "image/svg+xml"],
   "/img/support-qr.png": ["img/support-qr.png", "image/png"],
   "/img/welcome.webp": ["img/welcome.webp", "image/webp"],

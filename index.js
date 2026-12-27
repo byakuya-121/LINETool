@@ -1823,7 +1823,10 @@ async function recheckPlan() {
   const { until } = plan;
   await loadPass().catch(() => {});
   if (Date.now() < until || (plan.kind !== "local" && plan.until !== until)) return;
-  if (plan.kind !== "local") showPlan("local"); // 通信できなくても期限は守る
+  if (plan.kind !== "local") { // 通信できなくても期限は守る
+    showPlan("local");
+    syncTileSeal({ active: false });
+  }
   showToast("期間パスが終わりました");
 }
 function fillPlanTip() {
@@ -1855,10 +1858,45 @@ function fillPlanTip() {
   document.addEventListener("pointerdown", (e) => { if (!wrap.contains(e.target)) open(false); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") open(false); });
 })();
+// 保護Bot のタイルの鍵。パスがなければ鎖をかけ、パスが有効になったら一度だけ解除のアニメを見せる
+const UNLOCK_KEY = "lt_unlock_seen";
+const UNLOCK_MS = 2100;
+const guardTile = document.querySelector('.tile[data-panel="guard"]');
+let sealWatch = null;
+let sealTimer = 0;
+function syncTileSeal(pass) {
+  sealWatch?.disconnect();
+  sealWatch = null;
+  const id = `${pass.kind}:${pass.until}`;
+  let seen = null;
+  try {
+    if (pass.active) seen = localStorage.getItem(UNLOCK_KEY);
+    else localStorage.removeItem(UNLOCK_KEY);
+  } catch {}
+  if (pass.active && seen === id) {
+    if (!guardTile.classList.contains("unsealing")) guardTile.classList.remove("sealed");
+    return;
+  }
+  clearTimeout(sealTimer);
+  guardTile.classList.remove("unsealing");
+  guardTile.classList.add("sealed");
+  if (!pass.active) return;
+  // 見えていない間に終わらないよう、タイルが画面に入ってから始める
+  sealWatch = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.intersectionRatio >= 0.6)) return;
+    sealWatch.disconnect();
+    sealWatch = null;
+    try { localStorage.setItem(UNLOCK_KEY, id); } catch {}
+    guardTile.classList.add("unsealing");
+    sealTimer = setTimeout(() => guardTile.classList.remove("sealed", "unsealing"), UNLOCK_MS);
+  }, { threshold: 0.6 });
+  sealWatch.observe(guardTile);
+}
 async function loadPass() {
   const pass = await api("/api/pass");
   showPlan(pass.kind, pass.until);
-  $("gdTileLock").textContent = pass.root ? "👑 ROOT" : pass.active ? "期間パス利用中" : pass.open ? "🔒 期間パス限定" : "🔒 準備中";
+  $("gdTileLock").textContent = pass.root ? "👑 ROOT" : pass.active ? "期間パス利用中" : pass.open ? "期間パス限定" : "準備中";
+  syncTileSeal(pass);
   $("gdSoon").hidden = pass.open;
   $("gdLocked").hidden = pass.active;
   $("gdMain").hidden = !pass.active;

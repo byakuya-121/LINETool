@@ -2465,3 +2465,52 @@ html.auth-pending .mobile-nav{display:none!important;}
 .gd-rules .check input { flex: 0 0 auto; }
 @media (max-width: 600px) { .plan-badge { gap: 4px; padding: 0 9px 0 7px; font-size: 11px; letter-spacing: 0.05em; } }
 .theme-menu.unlocked .lock { display: none; }
+
+/* 保護Bot のタイルにかける鍵と鎖。--seal は鍵の色（解除の途中で赤から緑に変わる） */
+.tile-seal { --seal: #ff4672; display: none; position: absolute; inset: 0; overflow: hidden; border-radius: inherit; color: var(--seal); pointer-events: none; }
+.tile.sealed .tile-seal { display: block; }
+.tile.sealed { border-color: rgba(255, 70, 114, 0.5); }
+.tile.sealed > :is(.tile-ico, .tile-name, .tile-sub, .tile-lock) { position: relative; z-index: 1; }
+.tile.sealed > :is(.tile-ico, .tile-name, .tile-sub) { opacity: 0.7; }
+.tile-seal::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 35%, rgba(var(--well-rgb, 6, 4, 10), 0.72) 75%), repeating-linear-gradient(135deg, rgba(255, 70, 114, 0.07) 0 10px, transparent 10px 20px); }
+.tile-seal > * { position: absolute; }
+/* 鎖は鍵の中心で交わるように、鍵の位置を軸に傾ける */
+.seal-chain { --tilt: 24deg; right: -60px; top: calc(50% - 7px); width: calc(100% + 120px); height: 14px; background: currentColor; opacity: 0.55; -webkit-mask: url(/img/lock-chain.svg) 0 0 / 28px 14px repeat-x; mask: url(/img/lock-chain.svg) 0 0 / 28px 14px repeat-x; transform-origin: calc(100% - 112px) 50%; }
+.seal-chain.a { transform: rotate(calc(var(--tilt) * -1)); }
+.seal-chain.b { transform: rotate(var(--tilt)); }
+.seal-lock { right: 20px; top: calc(50% - 36px); width: 64px; height: 72px; overflow: visible; }
+.seal-body { fill: #0b070d; }
+.seal-ring { right: 12px; top: calc(50% - 40px); width: 80px; height: 80px; border: 2px solid currentColor; border-radius: 50%; opacity: 0; }
+.seal-shine { inset: 0 auto 0 0; width: 45%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.35), transparent); transform: translateX(-120%); }
+.tile.sealed:hover .seal-lock { animation: sealShake 0.4s ease; }
+
+.tile.unsealing { border-color: #39ff9c; box-shadow: 0 0 34px rgba(57, 255, 156, 0.35); transition-delay: 0.7s; }
+.tile.unsealing .tile-seal { animation: sealColor 2.1s steps(1) both; }
+.tile.unsealing .tile-seal::before { animation: sealFade 0.7s ease 0.9s both; }
+.tile.unsealing > :is(.tile-ico, .tile-name, .tile-sub) { animation: sealReveal 0.6s ease 1s both; }
+.tile.unsealing .seal-lock { animation: sealShake 0.45s ease 0.25s, sealDrop 0.6s cubic-bezier(.5, -0.4, .8, 1) 1.2s both; }
+.tile.unsealing .seal-shackle { transform-origin: 45px 33px; animation: sealOpen 0.3s cubic-bezier(.2, 1.6, .4, 1) 0.72s both; }
+.tile.unsealing .seal-ring { animation: sealRing 0.6s ease-out 0.76s both; }
+.tile.unsealing .seal-chain.a { animation: sealChainA 0.6s cubic-bezier(.6, 0, .9, .4) 0.85s both; }
+.tile.unsealing .seal-chain.b { animation: sealChainB 0.6s cubic-bezier(.6, 0, .9, .4) 0.95s both; }
+.tile.unsealing .seal-shine { animation: sealShine 0.7s ease-out 1.35s both; }
+@keyframes sealColor { 0% { color: #ff4672; } 34%, 100% { color: #39ff9c; } }
+@keyframes sealFade { to { opacity: 0; } }
+@keyframes sealReveal { from { opacity: 0.7; } to { opacity: 1; } }
+@keyframes sealShake { 0%, 100% { transform: none; } 20% { transform: translateX(-4px) rotate(-5deg); } 45% { transform: translateX(4px) rotate(5deg); } 70% { transform: translateX(-3px) rotate(-3deg); } 85% { transform: translateX(2px) rotate(2deg); } }
+@keyframes sealOpen { to { transform: translateY(-7px) rotate(24deg); } }
+@keyframes sealRing { 0% { opacity: 0.9; transform: scale(0.4); } 100% { opacity: 0; transform: scale(2); } }
+@keyframes sealChainA { from { transform: rotate(calc(var(--tilt) * -1)); } to { transform: rotate(calc(var(--tilt) * -1)) translateX(-130%); opacity: 0; } }
+@keyframes sealChainB { from { transform: rotate(var(--tilt)); } to { transform: rotate(var(--tilt)) translateX(130%); opacity: 0; } }
+@keyframes sealDrop { to { transform: translateY(70px) rotate(14deg) scale(0.8); opacity: 0; } }
+@keyframes sealShine { to { transform: translateX(330%); } }
+@media (max-width: 600px) {
+  .seal-lock { right: 16px; top: calc(50% - 27px); width: 48px; height: 54px; }
+  .seal-ring { right: 10px; top: calc(50% - 30px); width: 60px; height: 60px; }
+  .seal-chain { --tilt: 12deg; transform-origin: calc(100% - 100px) 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile.sealed:hover .seal-lock { animation: none; }
+  .tile.unsealing .tile-seal { display: none; }
+  .tile.unsealing > * { animation: none !important; opacity: 1 !important; }
+}
