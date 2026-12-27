@@ -1,8 +1,8 @@
 // Byakuya Bot Tool サーバー（管理者ツール対応完全版）
 import http from "node:http";
-import { createHash, randomUUID, randomBytes } from "node:crypto";
+import { createHash, randomUUID, randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import QRCode from "qrcode";
-import { readFile, appendFile, mkdir } from "node:fs/promises";
+import { readFile, appendFile, mkdir, rm } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loginWithPassword, loginWithAuthToken, loginWithQR } from "@evex-dev/linejs";
@@ -10,7 +10,8 @@ import { loginWithPassword, loginWithAuthToken, loginWithQR } from "@evex-dev/li
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || (process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
 const PORT = Number(process.env.PORT) || 3000;
-const COOKIE_SECURE = process.env.COOKIE_SECURE === "1" ? "; Secure" : "";
+const ON_RENDER = !!process.env.RENDER;
+const COOKIE_SECURE = ON_RENDER || process.env.COOKIE_SECURE === "1" ? "; Secure" : "";
 
 const ALLOWED_HOSTS = new Set([
   `127.0.0.1:${PORT}`,
@@ -24,6 +25,8 @@ const SHORTENER_HISTORY_LIMIT = 100;
 
 const SESSION_COOKIE = "lt_sid";
 const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;
+const SESSION_ANON_IDLE_MS = 30 * 60 * 1000; // 未ログインのまま放置されたセッションは早めに捨てる
+const SESSION_MAX = Number(process.env.SESSION_MAX) || 5000;
 const sessions = new Map();
 
 function newSession(id) {
@@ -31,6 +34,7 @@ function newSession(id) {
     id,
     lastSeen: Date.now(),
     client: null,
+    recordKey: randomBytes(32), // 発言の記録を暗号化する鍵（メモリ上だけに置く）
     loginPromise: null,
     state: { status: "idle", pincode: null, error: null, qrSvg: null },
     recorders: new Map(),
@@ -54,8 +58,14 @@ const LOGIN_WINDOW_MS = 12 * 60 * 60 * 1000; // 12 時間あたり 6 回まで
 const loginAttemptsByIp = new Map(); // ip → { attempts, windowStart }
 
 function clientIp(req) {
-  const xff = req.headers["x-forwarded-for"];
-  if (xff) return String(xff).split(",")[0].trim();
+  // これらのヘッダーは誰でも付けられるので、前段のプロキシが上書きする Render 上でだけ使う。
+  // cf-connecting-ip は Cloudflare が付け直す値。x-forwarded-for の先頭は利用者が偽装できる。
+  if (ON_RENDER) {
+    const cf = req.headers["cf-connecting-ip"];
+    if (cf) return String(cf).trim();
+    const xff = req.headers["x-forwarded-for"];
+    if (xff) return String(xff).split(",")[0].trim();
+  }
   return (req.socket && req.socket.remoteAddress) || "unknown";
 }
 // 試行を 1 回分消費する。上限超過なら { blocked:true, mins } を返す。
@@ -110,10 +120,29 @@ function originOf(req) {
   return `${proto}://${host}`;
 }
 
-function getSession(req, res) {
+const isAnon = (s) => !s.client && !s.loginPromise;
+
+// 既存のセッションだけを探す（新しくは作らない）
+function findSession(req) {
   const m = /(?:^|;\s*)lt_sid=([0-9a-f-]{36})/.exec(req.headers.cookie || "");
-  let s = m ? sessions.get(m[1]) : undefined;
+  const s = m ? sessions.get(m[1]) : undefined;
+  if (s) s.lastSeen = Date.now();
+  return s;
+}
+
+// 上限に達したら、いちばん長く使われていない未ログインのセッションを捨てる。ログイン中のものは消さない。
+function makeRoomForSession() {
+  if (sessions.size < SESSION_MAX) return;
+  let oldest = null;
+  for (const s of sessions.values()) if (isAnon(s) && (!oldest || s.lastSeen < oldest.lastSeen)) oldest = s;
+  if (!oldest) throw httpError(503, "ただいま混み合っています。しばらくしてからお試しください");
+  destroySession(oldest);
+}
+
+function getSession(req, res) {
+  let s = findSession(req);
   if (!s) {
+    makeRoomForSession();
     s = newSession(randomUUID());
     sessions.set(s.id, s);
     res.setHeader(
@@ -135,12 +164,13 @@ function destroySession(s) {
   s.recorders.clear();
   s.client = null;
   sessions.delete(s.id);
+  rm(recordDirFor(s), { recursive: true, force: true }).catch(() => {});
 }
 
 setInterval(() => {
   const now = Date.now();
   for (const s of [...sessions.values()]) {
-    if (now - s.lastSeen > SESSION_IDLE_MS) destroySession(s);
+    if (now - s.lastSeen > (isAnon(s) ? SESSION_ANON_IDLE_MS : SESSION_IDLE_MS)) destroySession(s);
   }
 }, 10 * 60 * 1000).unref();
 
@@ -464,7 +494,24 @@ function validateShortenerInput(body) {
   return { originalUrl, title, customCode };
 }
 
-const RECORD_DIR = join(__dirname, "records");
+// 発言の記録はセッションごとの鍵で暗号化し、セッションが終わったら消す。
+// 鍵はメモリ上にしかないため、前回の起動で残ったファイルは読めない。起動時にまとめて消す。
+const RECORD_DIR = join(__dirname, "records", "sessions");
+await rm(RECORD_DIR, { recursive: true, force: true }).catch(() => {});
+
+function sealRecord(key, text) {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", key, iv);
+  const body = Buffer.concat([c.update(text, "utf8"), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), body]).toString("base64");
+}
+
+function openRecord(key, line) {
+  const b = Buffer.from(line, "base64");
+  const d = createDecipheriv("aes-256-gcm", key, b.subarray(0, 12), { authTagLength: 16 });
+  d.setAuthTag(b.subarray(12, 28));
+  return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString("utf8");
+}
 
 function recordDirFor(s) {
   return join(RECORD_DIR, createHash("sha256").update(s.id).digest("hex").slice(0, 32));
@@ -484,7 +531,7 @@ async function startRecording(s, chatMid) {
       fromMid: msg.from?.id || m._from || m.from || "",
       text: m.text,
     };
-    appendFile(join(dir, `${chatMid}.jsonl`), JSON.stringify(rec) + "\n", "utf8").catch(() => {});
+    appendFile(join(dir, `${chatMid}.enc`), sealRecord(s.recordKey, JSON.stringify(rec)) + "\n", "utf8").catch(() => {});
   });
   chat.listen({ signal: ac.signal, onError: () => {} }).catch(() => {});
   s.recorders.set(chatMid, { ac });
@@ -546,11 +593,11 @@ async function listAllNotePostIds(s, squareMid) {
 async function readRecords(s, chatMid, pid) {
   let raw = "";
   try {
-    raw = await readFile(join(recordDirFor(s), `${chatMid}.jsonl`), "utf8");
+    raw = await readFile(join(recordDirFor(s), `${chatMid}.enc`), "utf8");
   } catch {
     return [];
   }
-  const all = raw.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  const all = raw.split("\n").filter(Boolean).map((line) => JSON.parse(openRecord(s.recordKey, line)));
   return all.filter((r) => r.fromMid === pid).slice(-200).reverse();
 }
 
@@ -569,8 +616,33 @@ const STATIC_FILES = {
   "/img/deco-photo.webp": ["img/deco-photo.webp", "image/webp"],
 };
 
+// どの応答にも付ける防御用ヘッダー
+function setSecurityHeaders(res) {
+  res.setHeader("x-content-type-options", "nosniff");
+  res.setHeader("x-frame-options", "DENY");
+  res.setHeader("referrer-policy", "no-referrer"); // アクセスリンクの鍵を外部サイトに渡さない
+  res.setHeader("permissions-policy", "camera=(), microphone=(), geolocation=()");
+  if (ON_RENDER) res.setHeader("strict-transport-security", "max-age=31536000");
+}
+
+// 実行できるスクリプトを index.js と、index.html に直接書いたものだけに絞る
+function cspFor(html) {
+  const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .map((m) => `'sha256-${createHash("sha256").update(m[1].replace(/\r\n/g, "\n")).digest("base64")}'`);
+  return [
+    "default-src 'none'",
+    `script-src 'self' ${hashes.join(" ")}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https://profile.line-scdn.net",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
 function sendJson(res, code, body) {
-  res.writeHead(code, { "content-type": "application/json; charset=utf-8" });
+  res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   res.end(JSON.stringify(body));
 }
 
@@ -612,6 +684,7 @@ function isChatMid(value) {
 
 const server = http.createServer(async (req, res) => {
   try {
+    setSecurityHeaders(res);
     if (!ALLOWED_HOSTS.has(req.headers.host ?? "")) {
       return sendJson(res, 403, { error: "許可されていないホストです" });
     }
@@ -623,8 +696,11 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    const s = getSession(req, res);
     const url = new URL(req.url, `http://localhost:${PORT}`);
+    // セッションを新しく作るのはトップページと API だけ。画像・ping・お知らせ・404 では作らない。
+    const needsSession = url.pathname === "/" || url.pathname === "/index.html"
+      || (url.pathname.startsWith("/api/") && url.pathname !== "/api/ping" && url.pathname !== "/api/announcements");
+    const s = needsSession ? getSession(req, res) : findSession(req);
 
     if (req.method === "GET" && url.pathname === "/api/shortener/history") {
       return sendJson(res, 200, { history: s.shortenerHistory });
@@ -1593,6 +1669,7 @@ const server = http.createServer(async (req, res) => {
     const file = STATIC_FILES[url.pathname];
     if (req.method === "GET" && file) {
       const body = await readFile(join(__dirname, file[0]));
+      if (file[0] === "index.html") res.setHeader("content-security-policy", cspFor(body.toString("utf8")));
       res.writeHead(200, { "content-type": file[1] });
       return res.end(body);
     }
