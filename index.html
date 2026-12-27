@@ -1084,6 +1084,23 @@
     </div>
   </div>
 </div>
+<!-- コマンドパレット（Ctrl+K でツール検索・切替） -->
+<div id="cmdPalette" class="cmdp-overlay" hidden>
+  <div role="dialog" aria-modal="true" aria-label="ツールを検索して開く" class="cmdp-dialog">
+    <div class="cmdp-search">
+      <span class="cmdp-search-ico" aria-hidden="true">🔍</span>
+      <input id="cmdpInput" type="text" placeholder="ツールを検索（例: 送信、通報、ノート）" autocomplete="off" spellcheck="false" aria-controls="cmdpList">
+      <kbd class="cmdp-kbd">Esc</kbd>
+    </div>
+    <ul id="cmdpList" class="cmdp-list" role="listbox" aria-label="ツール一覧"></ul>
+    <p id="cmdpEmpty" class="cmdp-empty" hidden>一致するツールがありません</p>
+    <div class="cmdp-foot">
+      <span><kbd>↑</kbd><kbd>↓</kbd> 移動</span>
+      <span><kbd>Enter</kbd> 開く</span>
+      <span><kbd>Esc</kbd> 閉じる</span>
+    </div>
+  </div>
+</div>
 <!-- 管理者ツール：実行前の確認 -->
 <dialog id="adminConfirm" class="admin-dialog" aria-labelledby="acTitle">
   <form id="acForm" autocomplete="off">

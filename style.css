@@ -2253,3 +2253,27 @@ html.auth-pending .mobile-nav{display:none!important;}
 .weekday input { position: absolute; opacity: 0; pointer-events: none; }
 .weekday span { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 34px; border: 1px solid var(--line); border-radius: 9px; font-size: 14px; font-weight: 700; color: var(--muted); }
 .weekday input:checked + span { color: var(--neon); border-color: var(--neon); background: rgba(var(--neon-rgb), 0.12); }
+
+/* ---------- コマンドパレット（Ctrl+K でツール検索・切替） ---------- */
+.cmdp-overlay { position: fixed; inset: 0; z-index: 950; display: flex; align-items: flex-start; justify-content: center; padding: 12vh 16px 16px; background: rgba(5, 8, 12, 0.72); backdrop-filter: blur(4px); animation: cmdpFade 0.16s ease-out; }
+.cmdp-overlay[hidden] { display: none; }
+.cmdp-dialog { width: 100%; max-width: 560px; background: var(--card, #0b0f14); border: 1px solid rgba(var(--neon-rgb), 0.4); border-radius: 16px; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(var(--neon-rgb), 0.08); overflow: hidden; animation: cmdpPop 0.2s cubic-bezier(.2,.8,.2,1); }
+.cmdp-search { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.cmdp-search-ico { font-size: 16px; opacity: 0.8; flex: none; }
+.cmdp-search input { flex: 1; min-width: 0; background: transparent; border: none; outline: none; color: var(--ink); font-size: 16px; }
+.cmdp-search input::placeholder { color: var(--muted); }
+.cmdp-kbd, .cmdp-foot kbd { font-family: inherit; font-size: 11px; color: var(--muted); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; flex: none; }
+.cmdp-list { list-style: none; margin: 0; padding: 6px; max-height: 52vh; overflow: auto; }
+.cmdp-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; cursor: pointer; }
+.cmdp-item.active { background: rgba(var(--neon-rgb), 0.14); box-shadow: inset 0 0 0 1px rgba(var(--neon-rgb), 0.35); }
+.cmdp-item-ico { font-size: 18px; width: 26px; text-align: center; flex: none; }
+.cmdp-item-txt { display: flex; flex-direction: column; min-width: 0; }
+.cmdp-item-name { font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmdp-item.active .cmdp-item-name { color: var(--neon); }
+.cmdp-item-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmdp-empty { margin: 0; padding: 22px 16px; text-align: center; color: var(--muted); }
+.cmdp-foot { display: flex; gap: 16px; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.cmdp-foot span { display: inline-flex; align-items: center; gap: 5px; }
+@keyframes cmdpFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cmdpPop { from { opacity: 0; transform: translateY(-8px) scale(0.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .cmdp-overlay, .cmdp-dialog { animation: none; } }

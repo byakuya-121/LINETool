@@ -3121,3 +3121,141 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
     });
   }
 })();
+
+// ---------- コマンドパレット（Ctrl+K でツール検索・切替） ----------
+(function () {
+  const overlay = $("cmdPalette");
+  const input = $("cmdpInput");
+  const list = $("cmdpList");
+  const empty = $("cmdpEmpty");
+  if (!overlay || !input || !list) return;
+
+  const items = Array.from(document.querySelectorAll(".tiles .tile"))
+    .map((tile) => ({
+      panel: tile.dataset.panel,
+      ico: (tile.querySelector(".tile-ico")?.textContent || "").trim(),
+      name: (tile.querySelector(".tile-name")?.textContent || "").trim(),
+      sub: (tile.querySelector(".tile-sub")?.textContent || "").trim(),
+    }))
+    .filter((it) => it.panel);
+
+  let filtered = items.slice();
+  let active = 0;
+
+  const appReady = () => sendCard && !sendCard.classList.contains("hidden");
+
+  function paintActive() {
+    const lis = list.children;
+    for (let i = 0; i < lis.length; i++) {
+      const on = i === active;
+      lis[i].classList.toggle("active", on);
+      lis[i].setAttribute("aria-selected", on ? "true" : "false");
+    }
+    if (lis[active]) lis[active].scrollIntoView({ block: "nearest" });
+  }
+
+  function render() {
+    list.replaceChildren();
+    filtered.forEach((it, i) => {
+      const li = document.createElement("li");
+      li.className = "cmdp-item";
+      li.setAttribute("role", "option");
+      li.dataset.panel = it.panel;
+      const ico = document.createElement("span");
+      ico.className = "cmdp-item-ico";
+      ico.textContent = it.ico;
+      const txt = document.createElement("span");
+      txt.className = "cmdp-item-txt";
+      const nm = document.createElement("span");
+      nm.className = "cmdp-item-name";
+      nm.textContent = it.name;
+      const sb = document.createElement("span");
+      sb.className = "cmdp-item-sub";
+      sb.textContent = it.sub;
+      txt.append(nm, sb);
+      li.append(ico, txt);
+      li.addEventListener("mousemove", () => { if (active !== i) { active = i; paintActive(); } });
+      li.addEventListener("click", () => choose(i));
+      list.appendChild(li);
+    });
+    empty.hidden = filtered.length > 0;
+    paintActive();
+  }
+
+  function doFilter() {
+    const q = input.value.trim().toLowerCase();
+    filtered = q
+      ? items.filter((it) => (it.name + " " + it.sub).toLowerCase().includes(q))
+      : items.slice();
+    active = 0;
+    render();
+  }
+
+  function openPalette() {
+    if (!appReady()) return;
+    overlay.hidden = false;
+    input.value = "";
+    filtered = items.slice();
+    active = 0;
+    render();
+    requestAnimationFrame(() => input.focus());
+  }
+
+  function closePalette() {
+    overlay.hidden = true;
+  }
+
+  function choose(i) {
+    const it = filtered[i];
+    if (!it) return;
+    closePalette();
+    openPanel(it.panel);
+  }
+
+  input.addEventListener("input", doFilter);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (filtered.length) { active = (active + 1) % filtered.length; paintActive(); }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (filtered.length) { active = (active - 1 + filtered.length) % filtered.length; paintActive(); }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      choose(active);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closePalette();
+    }
+  });
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) closePalette(); });
+
+  document.addEventListener("keydown", (e) => {
+    // Ctrl/Cmd+K でパレットを開閉
+    if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
+      if (!appReady()) return;
+      e.preventDefault();
+      if (overlay.hidden) openPalette(); else closePalette();
+      return;
+    }
+    // Esc：パネルを開いていればダッシュボードへ戻る
+    if (e.key === "Escape") {
+      if (!overlay.hidden) return;        // パレットは自前で処理
+      if (!appReady()) return;
+      if (!document.querySelector(".panel.on")) return;
+      const noticeOpen2 = $("noticeOverlay") && $("noticeOverlay").style.display === "flex";
+      const shopOpen2 = $("shopOverlay") && $("shopOverlay").style.display === "flex";
+      if (noticeOpen2 || shopOpen2) return;
+      if (document.querySelector("dialog[open]")) return;
+      showDashboard();
+    }
+  });
+
+  // ログイン画面：パスワードで Enter → ログインボタンへフォーカス（長押しで確定）
+  const pw = $("password");
+  if (pw) {
+    pw.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); loginBtn.focus(); }
+    });
+  }
+})();
