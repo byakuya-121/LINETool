@@ -1159,7 +1159,7 @@ const stopBtn = $("stopBtn");
 const MIN_INTERVAL = 4;
 const NOTE_MIN_INTERVAL = 0.5;
 const NOTE_DEFAULT_INTERVAL = 4;
-const MAX_COUNT = 12;
+const MAX_COUNT = 100;
 let stopRequested = false;
 
 function readBurst() {
