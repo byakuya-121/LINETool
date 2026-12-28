@@ -439,7 +439,7 @@
 
     <aside class="card side">
       <div class="side-head">
-        <h2>参加中のオープンチャット</h2>
+        <h2>参加中のオープンチャット<small id="chatTotal" class="chat-total"></small></h2>
         <button id="reloadChatsBtn" class="btn ghost small" type="button">更新</button>
       </div>
       <input id="chatFilter" type="search" placeholder="名前で絞り込み" autocomplete="off">
@@ -777,7 +777,11 @@
           <p class="rc-target-line">選択中: <b id="rcTarget">未選択</b></p>
         </div>
         <div class="step">
-          <div class="step-head"><span class="step-no">2</span><div><h3>既読チェック</h3><p class="step-help">その部屋に <code id="rcProbe">$byakuyaTool👾</code> を送って、約60秒間だけ既読した人を集めます。送ったメッセージは残ります。</p></div></div>
+          <div class="step-head"><span class="step-no">2</span><div><h3>既読チェック</h3><p class="step-help">その部屋に <code id="rcProbe">$byakuyaTool👾</code> を送って、「終了する」を押すまで既読した人を集めます（最長30分）。</p></div></div>
+          <div class="rc-modes" role="radiogroup" aria-label="目印の送り方">
+            <label class="rc-mode"><input type="radio" name="rcMode" value="text" checked><span><b>文字だけ</b><small>メンションなしで送ります</small></span></label>
+            <label class="rc-mode"><input type="radio" name="rcMode" value="mention"><span><b>メンション付き</b><small>@All で部屋の全員に通知します</small></span></label>
+          </div>
           <label class="check rc-del-check">
             <input type="checkbox" id="rcDelMarker" checked>
             <span>終了したら目印メッセージ（$byakuyaTool👾）を消す</span>

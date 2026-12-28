@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { loginWithPassword, loginWithAuthToken, loginWithQR } from "@evex-dev/linejs";
 import { GUARD_RULES } from "./guard.mjs";
 import { createGuardHost } from "./guardhost.mjs";
+import { fetchJoined, mapPool } from "./joined.mjs";
 import { createShop } from "./shop.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -468,7 +469,9 @@ function msgIdGte(a, b) {
 // OC既読チェック：指定 OC に目印メッセージを送り、一定時間だけ
 // NOTIFIED_MARK_AS_READ イベントを拾って、その目印を既読した人を集める。
 const READCHECK_MS = 30 * 60 * 1000; // 停止ボタンまで計測。暴走防止の上限だけ設ける。
-async function runReadCheck(s, chatMid, probeText, deleteMarker) {
+const MENTION_ALL = "@All";
+async function runReadCheck(s, chatMid, marker, deleteMarker, mention) {
+  const probeText = mention ? `${MENTION_ALL} ${marker}` : marker;
   const rc = {
     id: randomUUID(), chatMid, probeText, probeId: null, myPid: "",
     startedAt: Date.now(), durationMs: READCHECK_MS,
@@ -495,7 +498,12 @@ async function runReadCheck(s, chatMid, probeText, deleteMarker) {
         syncToken = next;
       }
       // 目印メッセージを送る
-      await chat.sendMessage(probeText);
+      if (mention) {
+        const MENTION = JSON.stringify({ MENTIONEES: [{ S: "0", E: String(MENTION_ALL.length), A: "1" }] });
+        await s.client.base.square.sendMessage({ squareChatMid: chatMid, text: probeText, contentMetadata: { MENTION } });
+      } else {
+        await chat.sendMessage(probeText);
+      }
       // 既読イベントを集める
       while (!rc.ac.signal.aborted && Date.now() - rc.startedAt < rc.durationMs) {
         let r;
@@ -671,10 +679,27 @@ function stopRecording(s, chatMid) {
 
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// 部屋ごとの自分の役職。{ roles: squareMid → 役職（取れなければ null）, failed }
+async function myRolesIn(s, chats) {
+  const mids = [...new Set(chats.map((c) => String(c.raw?.squareMid ?? "")).filter(Boolean))];
+  const roles = new Map();
+  let failed = 0;
+  await mapPool(mids, 8, async (squareMid) => {
+    try {
+      const { myMembership } = await s.client.base.square.getSquare({ squareMid });
+      roles.set(squareMid, normalizeRole(myMembership?.role));
+    } catch {
+      roles.set(squareMid, null);
+      failed++;
+    }
+  });
+  return { roles, failed };
+}
+
 async function resolveSquareMidOf(s, chatMid) {
   // 参加中一覧から squareMid を引く（getSquareChat が NOT_FOUND を返す部屋でも取得できる）
   try {
-    const chats = await s.client.fetchJoinedSquareChats();
+    const { chats } = await fetchJoined(s.client);
     const hit = chats.find((c) => c.raw?.squareChatMid === chatMid);
     const mid = String(hit?.raw?.squareMid ?? "");
     if (mid.startsWith("s")) return mid;
@@ -1217,13 +1242,13 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/chats") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       try {
-        const chats = await s.client.fetchJoinedSquareChats();
+        const { chats, partial } = await fetchJoined(s.client);
         const base = chats.map((c) => ({
           name: c.raw?.name || "(名前なし)",
           mid: c.raw?.squareChatMid || "",
         })).filter((c) => c.mid);
         // 各OCの現在のメンバー数を並列取得（取れなければ null）
-        const list = await Promise.all(base.map(async (c) => {
+        const list = await mapPool(base, 20, async (c) => {
           try {
             const st = await s.client.base.square.getSquareChatStatus({ squareChatMid: c.mid });
             const count = st?.chatStatus?.otherStatus?.memberCount;
@@ -1231,8 +1256,8 @@ const server = http.createServer(async (req, res) => {
           } catch {
             return { ...c, count: null };
           }
-        }));
-        return sendJson(res, 200, { chats: list });
+        });
+        return sendJson(res, 200, { chats: list, partial });
       } catch (e) {
         return sendJson(res, 500, { error: `一覧の取得に失敗しました: ${e?.message ?? e}` });
       }
@@ -1242,12 +1267,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/overview") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       try {
-        const chats = await s.client.fetchJoinedSquareChats();
+        const { chats } = await fetchJoined(s.client);
         const base = chats.map((c) => ({
           name: c.raw?.name || "(名前なし)",
           mid: c.raw?.squareChatMid || "",
         })).filter((c) => c.mid);
-        const rooms = await Promise.all(base.map(async (c) => {
+        const rooms = await mapPool(base, 20, async (c) => {
           try {
             const st = await s.client.base.square.getSquareChatStatus({ squareChatMid: c.mid });
             const cs = st?.chatStatus ?? {};
@@ -1265,7 +1290,7 @@ const server = http.createServer(async (req, res) => {
           } catch {
             return { ...c, memberCount: null, unreadCount: null, lastText: "", lastSender: "", lastAt: 0, ok: false };
           }
-        }));
+        });
         return sendJson(res, 200, { rooms });
       } catch (e) {
         return sendJson(res, 500, { error: `横断ビューの取得に失敗しました: ${e?.message ?? e}` });
@@ -1276,23 +1301,13 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/admin/chats") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       try {
-        const chats = await s.client.fetchJoinedSquareChats();
-        const roles = new Map();
+        const { chats } = await fetchJoined(s.client);
+        const { roles, failed } = await myRolesIn(s, chats);
         const adminChats = [];
-        let failed = 0;
         for (const c of chats) {
           const mid = c.raw?.squareChatMid;
           const squareMid = c.raw?.squareMid;
           if (!mid || !squareMid) continue;
-          if (!roles.has(squareMid)) {
-            try {
-              const { myMembership } = await s.client.base.square.getSquare({ squareMid });
-              roles.set(squareMid, normalizeRole(myMembership?.role));
-            } catch {
-              roles.set(squareMid, null);
-              failed++;
-            }
-          }
           const role = roles.get(squareMid);
           if (role === 1 || role === 2) adminChats.push({ name: c.raw?.name || "(名前なし)", mid, role });
         }
@@ -1430,20 +1445,13 @@ const server = http.createServer(async (req, res) => {
         if (body.length > 500) return sendJson(res, 400, { error: "署名を付けると 500 文字を超えます" });
       }
       try {
-        const chats = await s.client.fetchJoinedSquareChats();
-        const roles = new Map();
+        const { chats } = await fetchJoined(s.client);
+        const { roles, failed } = await myRolesIn(s, chats);
         const seen = new Set();
         const targets = [];
-        let failed = 0;
         for (const c of chats) {
           const squareMid = c.raw?.squareMid;
           if (!squareMid || !String(squareMid).startsWith("s")) continue;
-          if (!roles.has(squareMid)) {
-            try {
-              const { myMembership } = await s.client.base.square.getSquare({ squareMid });
-              roles.set(squareMid, normalizeRole(myMembership?.role));
-            } catch { roles.set(squareMid, null); failed++; }
-          }
           const role = roles.get(squareMid);
           if ((role === 1 || role === 2) && !seen.has(squareMid)) {
             seen.add(squareMid);
@@ -1654,8 +1662,8 @@ const server = http.createServer(async (req, res) => {
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
       if (s.readcheck && !s.readcheck.done) return sendJson(res, 409, { error: "既読チェックの実行中です" });
       const probeText = typeof body?.text === "string" && body.text.trim() ? body.text.slice(0, 100) : "$byakuyaTool👾";
-      const rc = await runReadCheck(s, chatMid, probeText, body?.deleteMarker !== false);
-      return sendJson(res, 200, { id: rc.id, probeText });
+      const rc = await runReadCheck(s, chatMid, probeText, body?.deleteMarker !== false, body?.mention === true);
+      return sendJson(res, 200, { id: rc.id, probeText: rc.probeText });
     }
 
     if (req.method === "GET" && url.pathname === "/api/readcheck/status") {

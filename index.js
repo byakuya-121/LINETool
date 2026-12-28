@@ -1107,6 +1107,7 @@ async function loadChats() {
     const data = await api("/api/chats");
     chats = data.chats;
     renderChats();
+    $("chatTotal").textContent = chats.length ? `全 ${chats.length} 件${data.partial ? "（一部を取得できませんでした。「更新」を押してください）" : ""}` : "";
   } catch (err) {
     setMsg(chatListMsg, err.message, "err");
   }
@@ -2650,14 +2651,29 @@ function fmtClock(ms) {
   const p = (n) => String(n).padStart(2, "0");
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
+const RC_MODE_KEY = "lt_readcheck_mode";
+const rcModes = [...document.querySelectorAll('input[name="rcMode"]')];
+const rcMention = () => rcModes.some((r) => r.checked && r.value === "mention");
+const rcProbeText = () => `${rcMention() ? "@All " : ""}$byakuyaTool👾`;
+function showProbe() { $("rcProbe").textContent = rcProbeText(); }
+try {
+  const saved = rcModes.find((r) => r.value === localStorage.getItem(RC_MODE_KEY));
+  if (saved) saved.checked = true;
+} catch {}
+showProbe();
+for (const r of rcModes) r.addEventListener("change", () => {
+  try { localStorage.setItem(RC_MODE_KEY, r.value); } catch {}
+  showProbe();
+});
 $("rcRunBtn").addEventListener("click", async () => {
   if (!isChatMid(selectedMid)) return;
   const name = (chats.find((c) => c.mid === selectedMid) || {}).name || selectedMid;
-  if (!confirm(`「${name}」に $byakuyaTool👾 を送って既読チェックします。よろしいですか？`)) return;
+  const mention = rcMention();
+  if (!confirm(`「${name}」に ${rcProbeText()} を送って既読チェックします。${mention ? "部屋の全員に通知が飛びます。" : ""}よろしいですか？`)) return;
   $("rcRunBtn").disabled = true;
   setMsg($("rcMsg"), "");
   try {
-    await api("/api/readcheck/start", { chatMid: selectedMid, deleteMarker: $("rcDelMarker").checked });
+    await api("/api/readcheck/start", { chatMid: selectedMid, deleteMarker: $("rcDelMarker").checked, mention });
     setReadCheckRunning(true);
     pollReadCheck();
   } catch (err) {
