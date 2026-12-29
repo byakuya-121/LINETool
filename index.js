@@ -2457,6 +2457,7 @@ const DEVICE_KEY = "lt_device_key";
 async function keepLogin() {
   const r = await api("/api/access/issue", { purpose: "device" });
   localStorage.setItem(DEVICE_KEY, r.handle);
+  if (inLine && (await api("/api/liff/keep", {})).saved) showToast("30日間、LINE のリンクだけで入れます");
 }
 function fmtExpire(ms) { try { return new Date(ms).toLocaleString(); } catch { return ""; } }
 function openAccessPanel() {
@@ -2510,12 +2511,13 @@ $("accRemember").addEventListener("change", async (e) => {
   const on = e.currentTarget.checked;
   try {
     if (on) {
-      await keepLogin();
       showToast("この端末で自動ログインを有効にしました");
+      await keepLogin();
     } else {
       const handle = localStorage.getItem(DEVICE_KEY);
       localStorage.removeItem(DEVICE_KEY);
       if (handle) await api("/api/access/forget", { handle }).catch(() => {});
+      await api("/api/liff/forget", {});
       showToast("自動ログインを解除しました");
     }
   } catch (err) {

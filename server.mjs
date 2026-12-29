@@ -7,9 +7,9 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loginWithPassword, loginWithAuthToken, loginWithQR } from "@evex-dev/linejs";
 import { GUARD_RULES } from "./guard.mjs";
-import { createGuardHost } from "./guardhost.mjs";
+import { createGuardHost, credOf } from "./guardhost.mjs";
 import { fetchJoined, mapPool } from "./joined.mjs";
-import { isLiffId, liffPage } from "./liff.mjs";
+import { createLiffStore, isLiffId, liffPage, verifyIdToken } from "./liff.mjs";
 import { createShop } from "./shop.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -54,6 +54,7 @@ function newSession(id) {
     readcheck: null, // OC既読チェックの進行状況
     linkHandle: null, // 発行済みアクセスリンクのハンドル
     deviceHandle: null, // 端末内自動ログインのハンドル
+    liffSub: "", // LIFF で開いた人の番号（LINE に確かめたもの）
     bulkNote: null, // 全管理OCノート一括投稿の確認（1回限り・期限つき）
   };
 }
@@ -253,8 +254,37 @@ const guardHost = await createGuardHost({
     return toMember(squareMember);
   },
   login: (cred) => loginWithAuthToken(cred, { device: "IOSIPAD" }),
-  findClient: (mid) => [...sessions.values()].filter((s) => s.client && s.guardMid === mid).sort((x, y) => y.lastSeen - x.lastSeen)[0]?.client ?? null,
+  findClient: (mid) => findLiveClient(mid),
 });
+const findLiveClient = (mid) => [...sessions.values()].filter((s) => s.client && s.guardMid === mid).sort((x, y) => y.lastSeen - x.lastSeen)[0]?.client ?? null;
+
+// ---------- LIFF の自動ログイン（開発者だけ） ----------
+// 保存先と暗号化の鍵は保護Bot と同じ GUARD_DIR と GUARD_KEY を使う。
+const liffStore = await createLiffStore({ dir: GUARD_DIR, secret: envValue("GUARD_KEY"), credOf });
+const LIFF_TRIES = 30; // 10分あたり。ID トークンの確認を LINE に送りすぎない
+const liffTries = new Map(); // ip → { n, at }
+function liffGate(req) {
+  const now = Date.now();
+  for (const [k, v] of liffTries) if (now - v.at > 600000) liffTries.delete(k);
+  const ip = clientIp(req);
+  const e = liffTries.get(ip) ?? { n: 0, at: now };
+  liffTries.set(ip, e);
+  if (++e.n > LIFF_TRIES) throw httpError(429, "少し時間をおいてから開き直してください");
+}
+// 動いている接続があれば使い、なければ保存した情報でログインする
+async function liffClient({ mid, cred }) {
+  const live = findLiveClient(mid) ?? guardHost.clientOf(mid);
+  if (live) {
+    try {
+      await live.base.square.getJoinedSquares({ limit: 1 });
+      return live;
+    } catch { /* 切れていたら、ログインし直す */ }
+  }
+  const client = await loginWithAuthToken(cred, { device: "IOSIPAD" });
+  if (String(client.base.profile?.mid ?? "") !== mid) throw new Error("保存したログイン情報が別のアカウントのものでした");
+  return client;
+}
+
 async function guardMidOf(s) {
   if (!s.client) throw httpError(401, "先にログインしてください");
   if (!s.guardMid) {
@@ -972,6 +1002,49 @@ const server = http.createServer(async (req, res) => {
         s.state = { status: "error", pincode: null, error: String(e?.message ?? e) };
         return sendJson(res, 401, { error: `トークンでのログインに失敗しました: ${s.state.error}` });
       }
+    }
+
+    // LIFF で開いたとき。本人だと確かめ、保存があればログインまで済ませる
+    if (req.method === "POST" && url.pathname === "/api/liff/login") {
+      if (!isLiffId(LIFF_ID)) return sendJson(res, 404, { error: "LIFF は使えません" });
+      liffGate(req);
+      const { idToken } = await readJson(req);
+      const sub = await verifyIdToken(LIFF_ID, idToken);
+      if (!sub) return sendJson(res, 401, { error: "LINE で本人を確認できませんでした" });
+      s.liffSub = sub;
+      if (s.client) return sendJson(res, 200, { status: "ok" });
+      const rec = liffStore.find(sub);
+      if (!rec || !ROOTS.has(rec.mid) || s.loginPromise || s.state.status === "logging_in") return sendJson(res, 200, { status: "none" });
+      s.state = { status: "logging_in", pincode: null, error: null };
+      try {
+        const client = await liffClient(rec);
+        if (liffStore.find(sub) !== rec) { // 待っている間にログアウトした
+          s.state = { status: "idle", pincode: null, error: null };
+          return sendJson(res, 200, { status: "none" });
+        }
+        await liffStore.put(sub, rec.mid, client).catch(() => {}); // 期限を延ばせなくても、ログインはできる
+        s.client = client;
+        s.state = { status: "ok", pincode: null, error: null };
+        return sendJson(res, 200, { status: "ok" });
+      } catch (e) {
+        console.warn(`LIFF の自動ログインに失敗しました: ${e?.message ?? e}`);
+        liffStore.failed(sub);
+        s.state = { status: "idle", pincode: null, error: null };
+        return sendJson(res, 200, { status: "none" });
+      }
+    }
+
+    // 次からは LIFF のリンクだけで入れるようにする。残すのは開発者のログイン情報だけ
+    if (req.method === "POST" && url.pathname === "/api/liff/keep") {
+      const mid = await guardMidOf(s);
+      if (!s.liffSub || !liffStore.ready || !ROOTS.has(mid)) return sendJson(res, 200, { saved: false });
+      await liffStore.put(s.liffSub, mid, s.client);
+      return sendJson(res, 200, { saved: true });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/liff/forget") {
+      await liffStore.forget(await guardMidOf(s));
+      return sendJson(res, 200, { ok: true });
     }
 
     if (req.method === "POST" && url.pathname === "/api/login-qr") {
@@ -1892,6 +1965,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/logout") {
       if (s.linkHandle) accessHandles.delete(s.linkHandle);
       if (s.deviceHandle) accessHandles.delete(s.deviceHandle);
+      if (s.client) await guardMidOf(s).then((mid) => liffStore.forget(mid)).catch((e) => console.warn(`LIFF の自動ログインを消せませんでした: ${e.message}`));
       if (s.guardMid) await guardHost.forget(s.guardMid);
       destroySession(s);
       res.setHeader("set-cookie", `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${COOKIE_SECURE}`);

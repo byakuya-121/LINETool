@@ -14,6 +14,17 @@ const SAVE_DELAY_MS = 1500;
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
+// 次にログインし直すために残す情報
+export async function credOf(client) {
+  const refreshToken = await client.base.storage?.get("refreshToken");
+  const expire = await client.base.storage?.get("expire");
+  return {
+    accessToken: client.authToken,
+    ...(typeof refreshToken === "string" ? { refreshToken } : {}),
+    ...(typeof expire === "number" ? { expire } : {}),
+  };
+}
+
 // passOf(mid) → { until }、openRoom(client, chatMid) → { chat, myPid }（管理権限がなければ status 403 で失敗）、
 // login(cred) → client、findClient(mid) → ログイン中のブラウザの client か null
 export async function createGuardHost({ dir, secret, passOf, openRoom, getMember, login, findClient }) {
@@ -47,15 +58,6 @@ export async function createGuardHost({ dir, secret, passOf, openRoom, getMember
     const d = createDecipheriv("aes-256-gcm", key, b.subarray(0, 12), { authTagLength: 16 });
     d.setAuthTag(b.subarray(12, 28));
     return JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString("utf8"));
-  }
-  async function credOf(client) {
-    const refreshToken = await client.base.storage?.get("refreshToken");
-    const expire = await client.base.storage?.get("expire");
-    return {
-      accessToken: client.authToken,
-      ...(typeof refreshToken === "string" ? { refreshToken } : {}),
-      ...(typeof expire === "number" ? { expire } : {}),
-    };
   }
   // 書き込みはアカウントごとに順番に行う
   function save(owner) {
@@ -293,5 +295,11 @@ export async function createGuardHost({ dir, secret, passOf, openRoom, getMember
     }
   }
 
-  return { start, stop, setRules, removePerm, setResume, view, onLogin, onIdle, forget, restore };
+  // 保護に使っている接続。動いている部屋がなければ null
+  function clientOf(mid) {
+    const owner = owners.get(mid);
+    return owner && [...owner.rooms.values()].some(isRunning) ? owner.client : null;
+  }
+
+  return { clientOf, start, stop, setRules, removePerm, setResume, view, onLogin, onIdle, forget, restore };
 }
