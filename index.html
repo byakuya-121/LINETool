@@ -406,6 +406,10 @@
       <p>LINE アプリで次の番号を入力してください</p>
       <div class="digits" id="pincode"></div>
     </div>
+    <div id="lineKeepBox" class="line-keep" hidden>
+      <label class="check"><input type="checkbox" id="lineKeep"><span>次から自動でログインする</span></label>
+      <p class="msg sub">最後に開いてから24時間以内なら、入力なしで入れます。このスマホを使える人は誰でも入れるので、自分のスマホだけで使ってください。</p>
+    </div>
     <p id="loginMsg" class="msg" role="status" aria-live="polite"></p>
 
     <div class="help-row">
@@ -1097,7 +1101,7 @@
             <input type="checkbox" id="accRemember" />
             <span>この端末で次回から自動ログインする</span>
           </label>
-          <p class="msg sub">この端末のブラウザにだけ保存します。ログアウトすると解除されます。</p>
+          <p class="msg sub">この端末のブラウザにだけ保存します。最後に使ってから24時間、またはログアウトで解除されます。</p>
           <p id="accMsg" class="msg"></p>
         </div>
       </section>

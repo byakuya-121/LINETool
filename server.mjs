@@ -9,6 +9,7 @@ import { loginWithPassword, loginWithAuthToken, loginWithQR } from "@evex-dev/li
 import { GUARD_RULES } from "./guard.mjs";
 import { createGuardHost } from "./guardhost.mjs";
 import { fetchJoined, mapPool } from "./joined.mjs";
+import { isLiffId, liffPage } from "./liff.mjs";
 import { createShop } from "./shop.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -105,15 +106,15 @@ function loginBlockedJson(res, g) {
 }
 
 const ACCESS_TTL_MS = 24 * 60 * 60 * 1000; // アクセスリンク/端末ログインの有効期限（24時間）
-const accessHandles = new Map(); // handle → { authToken, expiresAt }
+const accessHandles = new Map(); // handle → { authToken, expiresAt, device }
 function pruneAccess() {
   const now = Date.now();
   for (const [h, v] of accessHandles) if (v.expiresAt <= now) accessHandles.delete(h);
 }
-function issueAccess(authToken) {
+function issueAccess(authToken, device) {
   pruneAccess();
   const handle = randomBytes(24).toString("base64url");
-  accessHandles.set(handle, { authToken, expiresAt: Date.now() + ACCESS_TTL_MS });
+  accessHandles.set(handle, { authToken, expiresAt: Date.now() + ACCESS_TTL_MS, device });
   return handle;
 }
 function originOf(req) {
@@ -198,6 +199,8 @@ for (const part of (process.env.PASS_MIDS || "").split(/[\s,]+/).filter(Boolean)
 }
 
 const envValue = (name) => (process.env[name] || "").trim().replace(/^(["'])(.*)\1$/, "$2"); // 貼り付けで混ざりやすい空白と引用符を除く
+const LIFF_ID = envValue("LIFF_ID");
+if (LIFF_ID && !isLiffId(LIFF_ID)) console.warn("LIFF_ID の形が正しくないため、LINE 内で開く入口は止めています");
 const GUARD_DIR = envValue("GUARD_DIR");
 // ---------- 期間パスの販売（PayPay） ----------
 // 必要な環境変数: PAYPAY_API_KEY、PAYPAY_API_SECRET、PAYPAY_MERCHANT_ID、SHOP_CONTACT（画面に出す問い合わせ先）、GUARD_DIR、GUARD_KEY。
@@ -1023,7 +1026,7 @@ const server = http.createServer(async (req, res) => {
       }
       const prev = kind === "device" ? s.deviceHandle : s.linkHandle;
       if (prev) accessHandles.delete(prev); // 再発行で前のものを無効化
-      const handle = issueAccess(token);
+      const handle = issueAccess(token, kind === "device");
       if (kind === "device") s.deviceHandle = handle; else s.linkHandle = handle;
       const v = accessHandles.get(handle);
       if (kind === "device") return sendJson(res, 200, { handle, expiresAt: v.expiresAt });
@@ -1045,6 +1048,10 @@ const server = http.createServer(async (req, res) => {
         s.client = await loginWithAuthToken(v.authToken, { device: "IOSIPAD" });
         s.state = { status: "ok", pincode: null, error: null };
         loginGateReset(req);
+        if (v.device) { // 自動ログインは、使っている間は延ばす。ログアウトで消せるように覚えておく
+          v.expiresAt = Date.now() + ACCESS_TTL_MS;
+          s.deviceHandle = handle;
+        }
         return sendJson(res, 200, { status: "ok" });
       } catch (e) {
         accessHandles.delete(handle); // 失敗したトークンは捨てる
@@ -1889,6 +1896,16 @@ const server = http.createServer(async (req, res) => {
       destroySession(s);
       res.setHeader("set-cookie", `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${COOKIE_SECURE}`);
       return sendJson(res, 200, { status: "idle" });
+    }
+
+    if (req.method === "GET" && url.pathname === "/liff") {
+      if (!isLiffId(LIFF_ID)) {
+        res.writeHead(302, { location: "/", "cache-control": "no-store" });
+        return res.end();
+      }
+      const page = liffPage(LIFF_ID);
+      res.writeHead(200, page.headers);
+      return res.end(page.html);
     }
 
     const file = STATIC_FILES[url.pathname];

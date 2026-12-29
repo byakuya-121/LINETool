@@ -742,6 +742,11 @@ loginForm.addEventListener("submit", async (e) => {
   }
 });
 
+// LINE の中で開いたとき（/liff から来たとき）だけ、自動ログインをログイン画面で選べるようにする
+let inLine = false;
+try { inLine = sessionStorage.getItem("lt_in_line") === "1"; } catch {}
+$("lineKeepBox").hidden = !inLine;
+
 function startPolling() {
   clearInterval(pollTimer);
   pollTimer = setInterval(checkStatus, 1500);
@@ -774,6 +779,7 @@ async function checkStatus() {
       showCard(sendCard);
       setStatus("ok", "ログイン中");
       showToast("ログインしました");
+      if (inLine && $("lineKeep").checked) keepLogin().catch((err) => showToast(`自動ログインを設定できませんでした: ${err.message}`, true));
       return;
     }
     if (s.status === "error") {
@@ -2448,6 +2454,10 @@ $("bnStopBtn").addEventListener("click", async () => {
 
 // ---------- アクセスリンク / 端末内自動ログイン ----------
 const DEVICE_KEY = "lt_device_key";
+async function keepLogin() {
+  const r = await api("/api/access/issue", { purpose: "device" });
+  localStorage.setItem(DEVICE_KEY, r.handle);
+}
 function fmtExpire(ms) { try { return new Date(ms).toLocaleString(); } catch { return ""; } }
 function openAccessPanel() {
   $("accLinkWrap").classList.add("hidden");
@@ -2500,8 +2510,7 @@ $("accRemember").addEventListener("change", async (e) => {
   const on = e.currentTarget.checked;
   try {
     if (on) {
-      const r = await api("/api/access/issue", { purpose: "device" });
-      localStorage.setItem(DEVICE_KEY, r.handle);
+      await keepLogin();
       showToast("この端末で自動ログインを有効にしました");
     } else {
       const handle = localStorage.getItem(DEVICE_KEY);
