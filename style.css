@@ -2876,3 +2876,55 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 /* LINE の中で開いたときの自動ログイン */
 .line-keep { margin-top: 14px; }
 .line-keep[hidden] { display: none; }
+'
+/* ---------- メタデータ解析 ---------- */
+.meta-scan-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 10px 0; }
+.meta-scan-row .burst-field { flex: 1 1 170px; }
+.meta-keys { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-start; text-align: left; margin-top: 8px; }
+.meta-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--neon2-rgb), 0.4);
+  background: rgba(var(--well-rgb, 0, 0, 0), 0.4);
+  font-family: ui-monospace, Consolas, "Courier New", monospace;
+  font-size: 12px;
+  color: var(--neon-2);
+}
+.meta-chip-btn { cursor: pointer; }
+.meta-chip-btn:hover { border-color: var(--neon); color: var(--neon); }
+.meta-list { display: grid; gap: 10px; max-height: 560px; overflow-y: auto; margin-top: 10px; padding-right: 4px; }
+.meta-item {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(var(--neon2-rgb), 0.3);
+  background: rgba(var(--well-rgb, 0, 0, 0), 0.4);
+}
+.meta-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.meta-ct { font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: 12px; color: var(--neon); }
+.meta-body { font-size: 14px; line-height: 1.55; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+.meta-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.meta-details { margin-top: 8px; }
+.meta-details summary { cursor: pointer; color: var(--neon-2); font-size: 13px; }
+.meta-kv { margin-top: 8px; padding: 8px; border-radius: 8px; border: 1px solid rgba(var(--neon-rgb), 0.18); background: rgba(0, 0, 0, 0.25); }
+.meta-key { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: 13px; color: var(--neon); }
+.meta-kind { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid rgba(var(--neon2-rgb), 0.4); color: var(--neon-2); font-family: inherit; }
+.meta-pre {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  font-family: ui-monospace, Consolas, "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 220px;
+  overflow: auto;
+}
+.meta-mentions { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--ink); font-family: ui-monospace, Consolas, "Courier New", monospace; word-break: break-all; }
+.field-label { display: grid; gap: 4px; font-size: 13px; color: var(--neon-2); margin-top: 10px; }
+.meta-test textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, "Courier New", monospace; }
+.meta-test .compose-foot { flex-wrap: wrap; gap: 8px; }
+'META_CSS_EOF

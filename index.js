@@ -1880,6 +1880,7 @@ const isChatMid = (v) => typeof v === "string" && /^m[0-9A-Za-z]{10,}$/.test(v);
 
 function openPanel(name) {
   closeDetail();
+  if (name === "metainspect") openMetaPanel();
   if (name === "notesearch") fillNoteRooms();
   if (name === "admintool") openAdminTool();
   if (name === "readcheck") openReadCheck();
@@ -1896,7 +1897,7 @@ function openPanel(name) {
   sendCard.classList.toggle("admin-mode", name === "admintool");
   dash.classList.add("hidden");
   dashBack.classList.remove("hidden");
-  $("targetBar").classList.toggle("hidden", !(name === "send" || name === "note" || name === "mentionattack" || name === "readcheck"));
+  $("targetBar").classList.toggle("hidden", !(name === "send" || name === "note" || name === "mentionattack" || name === "readcheck" || name === "metainspect"));
   document.querySelectorAll(".panel").forEach((panel) => {
     panel.classList.toggle("on", panel === targetPanel);
   });
@@ -2990,6 +2991,296 @@ $("uniInput").addEventListener("input", (e) => {
   }
   const extra = chars.length > UNI_LIMIT ? `（先頭 ${UNI_LIMIT} 文字のみ表示）` : "";
   $("uniSummary").textContent = chars.length ? `全 ${chars.length} 文字 ${extra}` : "";
+});
+
+// ---------- メタデータ解析 ----------
+let metaLast = null;
+
+function metaTime(ms) {
+  return ms ? fmtTime(ms) : "";
+}
+
+function metaKVBlock(m, kv) {
+  const wrap = document.createElement("div");
+  wrap.className = "meta-kv";
+  const head = document.createElement("div");
+  head.className = "meta-key";
+  const name = document.createElement("b");
+  name.textContent = kv.key;
+  const kind = document.createElement("span");
+  kind.className = "meta-kind";
+  kind.textContent = kv.kind;
+  head.append(name, kind);
+  wrap.appendChild(head);
+
+  const raw = document.createElement("pre");
+  raw.className = "meta-pre";
+  raw.textContent = kv.raw.length > 4000 ? kv.raw.slice(0, 4000) + "…" : kv.raw;
+  wrap.appendChild(raw);
+
+  if (kv.parsed !== null && kv.parsed !== undefined && kv.kind !== "text") {
+    const pretty = document.createElement("pre");
+    pretty.className = "meta-pre meta-pretty";
+    pretty.textContent = typeof kv.parsed === "string" ? kv.parsed : JSON.stringify(kv.parsed, null, 2);
+    if (pretty.textContent !== kv.raw) wrap.appendChild(pretty);
+  }
+
+  let mention = null;
+  if (kv.key === "MENTION") {
+    mention = kv.parsed;
+    if (!mention || typeof mention !== "object") {
+      try { mention = JSON.parse(kv.raw); } catch { mention = null; }
+    }
+  }
+  if (mention && Array.isArray(mention.MENTIONEES)) {
+    const ul = document.createElement("ul");
+    ul.className = "meta-mentions";
+    for (const me of mention.MENTIONEES) {
+      const li = document.createElement("li");
+      const S = Number(me?.S), E = Number(me?.E);
+      const label = Number.isInteger(S) && Number.isInteger(E) && S >= 0 && E >= S
+        ? "「" + m.text.slice(S, E) + "」"
+        : "(範囲不明)";
+      const who = me?.M !== undefined && me?.M !== null && me.M !== "" ? "M=" + me.M : "M=なし（全員）";
+      li.textContent = label + "  S=" + (me?.S ?? "") + " E=" + (me?.E ?? "") + " " + who + " A=" + (me?.A ?? "0");
+      ul.appendChild(li);
+    }
+    if (!mention.MENTIONEES.length) {
+      const li = document.createElement("li");
+      li.textContent = "MENTIONEES は空です";
+      ul.appendChild(li);
+    }
+    wrap.appendChild(ul);
+  }
+  return wrap;
+}
+
+function metaItem(m) {
+  const art = document.createElement("article");
+  art.className = "meta-item";
+
+  const head = document.createElement("div");
+  head.className = "meta-head";
+  const ct = document.createElement("span");
+  ct.className = "meta-ct";
+  ct.textContent = m.contentType === null ? "CT ?" : "CT " + m.contentType;
+  const from = document.createElement("span");
+  from.className = "find-meta";
+  from.textContent = m.mine ? "自分" : (m.from || "(送信者不明)");
+  const time = document.createElement("span");
+  time.className = "find-meta";
+  time.textContent = metaTime(m.createdTime);
+  head.append(ct, from, time);
+  if (m.metadata.length) {
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "btn ghost small";
+    copy.textContent = "コピー";
+    copy.addEventListener("click", async () => {
+      const obj = {};
+      for (const kv of m.metadata) obj[kv.key] = kv.raw;
+      try {
+        await navigator.clipboard.writeText(JSON.stringify(obj, null, 2));
+        showToast("contentMetadata をコピーしました");
+      } catch {
+        showToast("コピーできませんでした", true);
+      }
+    });
+    head.appendChild(copy);
+  }
+  art.appendChild(head);
+
+  const txt = document.createElement("div");
+  txt.className = "meta-body";
+  txt.textContent = m.text || "（本文なし）";
+  art.appendChild(txt);
+
+  if (m.threadMid) {
+    const tr = document.createElement("div");
+    tr.className = "find-meta";
+    tr.textContent = "threadMid: " + m.threadMid;
+    art.appendChild(tr);
+  }
+
+  if (m.metadata.length) {
+    const chips = document.createElement("div");
+    chips.className = "meta-chips";
+    for (const kv of m.metadata) {
+      const chip = document.createElement("span");
+      chip.className = "meta-chip";
+      chip.textContent = kv.kind === "text" ? kv.key : kv.key + " · " + kv.kind;
+      chips.appendChild(chip);
+    }
+    art.appendChild(chips);
+
+    const det = document.createElement("details");
+    det.className = "meta-details";
+    const sum = document.createElement("summary");
+    sum.textContent = "contentMetadata の中身を見る（" + m.metadata.length + " キー）";
+    det.appendChild(sum);
+    for (const kv of m.metadata) det.appendChild(metaKVBlock(m, kv));
+
+    const rawDet = document.createElement("details");
+    const rawSum = document.createElement("summary");
+    rawSum.textContent = "生データ（この発言の message 全体）";
+    const rawPre = document.createElement("pre");
+    rawPre.className = "meta-pre";
+    rawPre.textContent = JSON.stringify(m.raw, null, 2);
+    rawDet.append(rawSum, rawPre);
+    det.appendChild(rawDet);
+    art.appendChild(det);
+  } else {
+    const none = document.createElement("div");
+    none.className = "find-meta";
+    none.textContent = "contentMetadata なし";
+    art.appendChild(none);
+  }
+  return art;
+}
+
+function renderMetaKeys(keys) {
+  const el = $("metaKeys");
+  el.replaceChildren();
+  const parts = Object.entries(keys || {}).sort((a, b) => b[1] - a[1]);
+  if (!parts.length) return;
+  const lead = document.createElement("span");
+  lead.className = "find-meta";
+  lead.textContent = "出てきたキー（押すと下のテスト送信に入る）:";
+  el.appendChild(lead);
+  for (const [key, n] of parts) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "meta-chip meta-chip-btn";
+    b.textContent = key + " ×" + n;
+    b.addEventListener("click", () => metaAddKeyToEditor(key));
+    el.appendChild(b);
+  }
+}
+
+function metaAddKeyToEditor(key) {
+  let obj = {};
+  const cur = $("metaSendJson").value.trim();
+  if (cur) {
+    try {
+      const p = JSON.parse(cur);
+      if (p && typeof p === "object" && !Array.isArray(p)) obj = p;
+    } catch {}
+  }
+  if (!(key in obj)) {
+    obj[key] = key === "MENTION" ? JSON.stringify({ MENTIONEES: [{ S: "0", E: "4", A: "1" }] }) : "";
+    $("metaSendJson").value = JSON.stringify(obj, null, 2);
+  }
+  setMsg($("metaSendMsg"), "テスト送信のメタデータに「" + key + "」を入れました（値は書き換えてください）", "ok");
+}
+
+function renderMetaList() {
+  const listEl = $("metaList");
+  listEl.replaceChildren();
+  if (!metaLast) return;
+  const f = $("metaFilter").value;
+  const items = metaLast.messages.filter((m) => {
+    if (f === "meta" && !m.metadata.length) return false;
+    if (f === "mine" && !m.mine) return false;
+    if (f === "mention" && !m.metadata.some((kv) => kv.key === "MENTION")) return false;
+    return true;
+  }).slice().reverse();
+  if (!items.length) {
+    const p = document.createElement("p");
+    p.className = "msg";
+    p.textContent = "条件に合う発言がありません";
+    listEl.appendChild(p);
+    return;
+  }
+  for (const m of items) listEl.appendChild(metaItem(m));
+}
+
+function openMetaPanel() {
+  const mid = chatMidInput.value.trim();
+  if (!isChatMid(mid)) setMsg($("metaScanMsg"), "左の「参加中のオープンチャット」から m... の部屋を選んでください", "err");
+}
+
+$("metaScanBtn").addEventListener("click", async () => {
+  const chatMid = chatMidInput.value.trim();
+  if (!isChatMid(chatMid)) return setMsg($("metaScanMsg"), "左の「参加中のオープンチャット」から m... の部屋を選んでください", "err");
+  const rawLimit = parseInt($("metaLimit").value, 10);
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 200) : 50;
+  $("metaLimit").value = limit;
+  const btn = $("metaScanBtn");
+  btn.disabled = true;
+  setMsg($("metaScanMsg"), "読み込んでいます…");
+  try {
+    const r = await api("/api/meta/scan?chatMid=" + encodeURIComponent(chatMid) + "&limit=" + limit);
+    metaLast = r;
+    const withMeta = r.messages.filter((m) => m.metadata.length).length;
+    setMsg($("metaScanMsg"), r.scanned + " 件中 新しい " + r.returned + " 件を解析（メタデータあり " + withMeta + " 件）", "ok");
+    renderMetaKeys(r.keys);
+    renderMetaList();
+  } catch (err) {
+    setMsg($("metaScanMsg"), err.message, "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("metaFilter").addEventListener("change", renderMetaList);
+
+$("metaSendBtn").addEventListener("click", async () => {
+  const chatMid = chatMidInput.value.trim();
+  if (!isChatMid(chatMid)) return setMsg($("metaSendMsg"), "左の「参加中のオープンチャット」から m... の部屋を選んでください", "err");
+  const text = $("metaSendText").value;
+  const raw = $("metaSendJson").value.trim();
+  let metadata = {};
+  if (raw) {
+    try {
+      metadata = JSON.parse(raw);
+    } catch (e) {
+      return setMsg($("metaSendMsg"), "メタデータの JSON が読めません: " + e.message, "err");
+    }
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+      return setMsg($("metaSendMsg"), 'メタデータは {"KEY": "値"} の JSON オブジェクトにしてください', "err");
+    }
+  }
+  if (!text && !Object.keys(metadata).length) return setMsg($("metaSendMsg"), "本文かメタデータのどちらかを入れてください", "err");
+  const btn = $("metaSendBtn");
+  btn.disabled = true;
+  setMsg($("metaSendMsg"), "送信して、保存された内容を拾い直しています…");
+  $("metaEcho").replaceChildren();
+  try {
+    const r = await api("/api/meta/send", { chatMid, text, metadata });
+    if (r.echo) {
+      setMsg($("metaSendMsg"), "送信しました。保存された contentMetadata を " + r.echo.metadata.length + " キー読み取れました", "ok");
+      $("metaEcho").appendChild(metaItem(r.echo));
+      addLog("メタデータ送信", text || "(本文なし)", true);
+    } else {
+      setMsg($("metaSendMsg"), "送信しました（保存後の内容は拾えませんでした。「読み込んで解析」を押すと出る場合があります）");
+      addLog("メタデータ送信", text || "(本文なし)", true);
+    }
+  } catch (err) {
+    setMsg($("metaSendMsg"), err.message, "err");
+    addLog("メタデータ送信", text || "(本文なし)", false, err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("metaTplAllBtn").addEventListener("click", () => {
+  const t = $("metaSendText");
+  if (!t.value.includes("@All")) t.value = t.value.trim() ? "@All " + t.value.trim() : "@All";
+  const start = t.value.indexOf("@All");
+  const end = start + "@All".length;
+  let obj = {};
+  try {
+    const cur = JSON.parse($("metaSendJson").value.trim() || "{}");
+    if (cur && typeof cur === "object" && !Array.isArray(cur)) obj = cur;
+  } catch {}
+  obj.MENTION = JSON.stringify({ MENTIONEES: [{ S: String(start), E: String(end), A: "1" }] });
+  $("metaSendJson").value = JSON.stringify(obj, null, 2);
+  setMsg($("metaSendMsg"), "@All の位置に合わせた MENTION を入れました", "ok");
+});
+
+$("metaTplClearBtn").addEventListener("click", () => {
+  $("metaSendJson").value = "";
+  setMsg($("metaSendMsg"), "メタデータを空にしました（contentMetadata なしで送ります）", "ok");
 });
 
 // ---------- ノート検索 ----------

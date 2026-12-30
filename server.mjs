@@ -463,6 +463,113 @@ async function listSquareMessages(s, chatMid) {
   return out;
 }
 
+// ---------- メタデータ解析 ----------
+// contentMetadata の値は JSON 文字列 / Base64 / ただの文字列が混ざる。読める形にほどく。
+const META_VALUE_MAX = 4000;
+function decodeMetaValue(v) {
+  if (v && typeof v === "object") return { kind: "object", parsed: v };
+  const s = String(v ?? "");
+  const t = s.trim();
+  if (!t) return { kind: "text", parsed: null };
+  if (t.startsWith("{") || t.startsWith("[")) {
+    try { return { kind: "json", parsed: JSON.parse(t) }; } catch {}
+  }
+  if (/%[0-9A-Fa-f]{2}/.test(t)) {
+    try {
+      const dec = decodeURIComponent(t);
+      if (dec !== t) {
+        if (dec.trim().startsWith("{") || dec.trim().startsWith("[")) {
+          try { return { kind: "urlencoded-json", parsed: JSON.parse(dec) }; } catch {}
+        }
+        return { kind: "urlencoded-text", parsed: dec };
+      }
+    } catch {}
+  }
+  if (t.length >= 8 && /^[A-Za-z0-9+/=_-]+$/.test(t)) {
+    try {
+      const b64 = t.replace(/-/g, "+").replace(/_/g, "/");
+      const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+      const text = Buffer.from(padded, "base64").toString("utf8");
+      if (text && !text.includes("\uFFFD") && /^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]*$/.test(text)) {
+        const tt = text.trim();
+        if (tt.startsWith("{") || tt.startsWith("[")) {
+          try { return { kind: "base64-json", parsed: JSON.parse(tt) }; } catch {}
+        }
+        return { kind: "base64-text", parsed: text };
+      }
+    } catch {}
+  }
+  return { kind: "text", parsed: null };
+}
+
+function scanMessageEntry(sm, evType) {
+  const m = sm?.message ?? sm;
+  if (!m || m.id === undefined || m.id === null) return null;
+  if (m.text === undefined && m.contentMetadata === undefined && m.contentType === undefined) return null;
+  const metaObj = m.contentMetadata && typeof m.contentMetadata === "object"
+    ? m.contentMetadata
+    : (m.contentMetadata ? { _raw: m.contentMetadata } : {});
+  const metadata = Object.keys(metaObj).map((key) => {
+    const raw = metaObj[key];
+    const dec = decodeMetaValue(raw);
+    return { key, raw: typeof raw === "string" ? raw : JSON.stringify(raw), kind: dec.kind, parsed: dec.parsed ?? null };
+  });
+  const created = Number(m.createdTime ?? m.createdAt ?? 0);
+  return {
+    id: String(m.id),
+    eventType: evType || "",
+    from: String(m.from ?? m._from ?? ""),
+    createdTime: Number.isFinite(created) && created > 0 ? created : null,
+    contentType: m.contentType === undefined || m.contentType === null ? null : (Number.isFinite(Number(m.contentType)) ? Number(m.contentType) : null),
+    contentTypeRaw: m.contentType ?? null,
+    text: String(m.text ?? ""),
+    metadata,
+    threadMid: String(m.threadInfo?.threadMid ?? m.threadMid ?? ""),
+    raw: m,
+  };
+}
+
+// 送信直後の発言を、イベント列から拾い直す
+async function findMetaEcho(base, chatMid, text, wantIds, since) {
+  let best = null;
+  let syncToken;
+  for (let page = 0; page < 12; page++) {
+    let r;
+    try { r = await base.square.fetchSquareChatEvents({ squareChatMid: chatMid, syncToken }); } catch { break; }
+    const events = Array.isArray(r?.events) ? r.events : [];
+    for (const ev of events) {
+      const sm = ev?.payload?.sendMessage?.squareMessage ?? ev?.payload?.receiveMessage?.squareMessage;
+      if (!sm) continue;
+      const entry = scanMessageEntry(sm, ev?.type ?? "");
+      if (!entry) continue;
+      if (wantIds.includes(entry.id)) return entry;
+      if (entry.text === text && (entry.createdTime === null || entry.createdTime >= since - 10000)) {
+        if (!best || (entry.createdTime ?? 0) >= (best.createdTime ?? 0)) best = entry;
+      }
+    }
+    const next = r?.syncToken;
+    if (!events.length || !next || next === syncToken) break;
+    syncToken = next;
+  }
+  return best;
+}
+
+function collectSentIds(result) {
+  const ids = [];
+  const queue = [result];
+  let seen = 0;
+  while (queue.length && seen++ < 300) {
+    const cur = queue.shift();
+    if (!cur || typeof cur !== "object") continue;
+    if (Array.isArray(cur)) { for (const v of cur) queue.push(v); continue; }
+    for (const [k, v] of Object.entries(cur)) {
+      if (v && typeof v === "object") queue.push(v);
+      else if ((k === "id" || k === "messageId") && /^\d{5,}$/.test(String(v))) ids.push(String(v));
+    }
+  }
+  return [...new Set(ids)];
+}
+
 // オールミュート：ミュート中の部屋では、届いた発言を片っ端から削除して使えなくする。
 // 自分（管理アカウント）の発言だけは残すので、解除の連絡などはできる。
 function startMute(s, { chatMid, myPid, myMid }) {
@@ -1343,6 +1450,97 @@ const server = http.createServer(async (req, res) => {
       } catch (e) {
         return sendJson(res, 500, { error: `メンション送信に失敗しました: ${e?.message ?? e}` });
       }
+    }
+
+    // メタデータ解析: 直近の発言から contentMetadata を集めて decode して返す
+    if (req.method === "GET" && url.pathname === "/api/meta/scan") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const chatMid = url.searchParams.get("chatMid") ?? "";
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      const n = Number(url.searchParams.get("limit"));
+      const limit = Number.isInteger(n) && n > 0 ? Math.min(n, 200) : 50;
+      try {
+        const base = s.client.base ?? s.client;
+        let myPid = "";
+        try {
+          const chat = await s.client.getSquareChat(chatMid);
+          const squareMid = String(chat.raw?.squareMid ?? "");
+          if (squareMid.startsWith("s")) {
+            const sq = await base.square.getSquare({ squareMid });
+            myPid = String(sq?.myMembership?.squareMemberMid ?? "");
+          }
+        } catch {}
+        const found = new Map();
+        let syncToken;
+        for (let page = 0; page < 60 && found.size < 1500; page++) {
+          let r;
+          try { r = await base.square.fetchSquareChatEvents({ squareChatMid: chatMid, syncToken }); }
+          catch (e) { throw new Error(`メッセージの取得に失敗しました: ${e?.message ?? e}`); }
+          const events = Array.isArray(r?.events) ? r.events : [];
+          for (const ev of events) {
+            const sm = ev?.payload?.sendMessage?.squareMessage ?? ev?.payload?.receiveMessage?.squareMessage;
+            if (!sm) continue;
+            const entry = scanMessageEntry(sm, ev?.type ?? "");
+            if (!entry) continue;
+            entry.mine = !!myPid && entry.from === myPid;
+            if (!found.has(entry.id)) found.set(entry.id, entry);
+          }
+          const next = r?.syncToken;
+          if (!events.length || !next || next === syncToken) break;
+          syncToken = next;
+        }
+        const all = [...found.values()];
+        const messages = all.slice(-limit);
+        const keys = {};
+        for (const m of messages) for (const kv of m.metadata) keys[kv.key] = (keys[kv.key] ?? 0) + 1;
+        return sendJson(res, 200, { chatMid, myPid, scanned: all.length, returned: messages.length, keys, messages });
+      } catch (e) {
+        return sendJson(res, 500, { error: e?.message ?? String(e) });
+      }
+    }
+
+    // メタデータ自由入力で1通送り、サーバーが保存した形をそのまま拾い直す
+    if (req.method === "POST" && url.pathname === "/api/meta/send") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const body = await readJson(req, 64 * 1024);
+      const chatMid = String(body?.chatMid ?? "");
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      const text = typeof body?.text === "string" ? body.text : "";
+      if (text.length > 500) return sendJson(res, 400, { error: "本文は 500 文字までです" });
+      const src = body?.metadata;
+      if (src !== undefined && src !== null && (typeof src !== "object" || Array.isArray(src))) {
+        return sendJson(res, 400, { error: "メタデータは {\"KEY\": \"値\"} の形で指定してください" });
+      }
+      const entries = Object.entries(src && typeof src === "object" ? src : {});
+      if (entries.length > 30) return sendJson(res, 400, { error: "メタデータのキーは 30 個までです" });
+      const contentMetadata = {};
+      for (const [k, v] of entries) {
+        const key = String(k).trim();
+        if (!key || key.length > 100) return sendJson(res, 400, { error: "メタデータのキー名が正しくありません（1〜100 文字）" });
+        let val;
+        if (typeof v === "string") val = v;
+        else if (v === null || v === undefined) val = "";
+        else val = JSON.stringify(v);
+        if (val.length > META_VALUE_MAX) return sendJson(res, 400, { error: `メタデータ「${key}」の値が長すぎます（${META_VALUE_MAX} 文字まで）` });
+        contentMetadata[key] = val;
+      }
+      if (!text && !entries.length) return sendJson(res, 400, { error: "本文かメタデータのどちらかを入れてください" });
+      const base = s.client.base ?? s.client;
+      const startedAt = Date.now();
+      let sendResult = null;
+      try {
+        if (base?.square?.sendMessage) {
+          sendResult = await base.square.sendMessage({ squareChatMid: chatMid, text, ...(entries.length ? { contentMetadata } : {}) });
+        } else {
+          const chat = await s.client.getSquareChat(chatMid);
+          sendResult = await chat.sendMessage(text);
+        }
+      } catch (e) {
+        return sendJson(res, 500, { error: `送信に失敗しました: ${e?.message ?? e}` });
+      }
+      let echo = null;
+      try { echo = await findMetaEcho(base, chatMid, text, collectSentIds(sendResult), startedAt); } catch {}
+      return sendJson(res, 200, { ok: true, chatMid, sent: { text, contentMetadata }, echo });
     }
 
     if (req.method === "GET" && url.pathname === "/api/chats") {

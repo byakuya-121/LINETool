@@ -548,6 +548,11 @@
             <span class="tile-name">ユニコード解析</span>
             <span class="tile-sub">1文字ずつ、コードと見えない文字を調べる</span>
           </button>
+          <button class="tile" type="button" data-panel="metainspect">
+            <span class="tile-ico">{}</span>
+            <span class="tile-name">メタデータ解析</span>
+            <span class="tile-sub">contentMetadata を復元して中身を見る・送って確かめる</span>
+          </button>
           <button class="tile" type="button" data-panel="notesearch">
             <span class="tile-ico">N</span>
             <span class="tile-name">ノート検索</span>
@@ -1044,6 +1049,47 @@
     <div class="uni-wrap"><table class="uni-table"><thead><tr><th>文字</th><th>コード</th><th>10進</th><th>注意</th></tr></thead><tbody id="uniBody"></tbody></table></div>
   </div>
 </section>
+<section class="panel" data-panel="metainspect">
+  <div class="card">
+    <div class="step-head"><span class="step-no">{}</span><div><h3>メタデータ解析</h3><p class="step-help">選んだ部屋の発言から contentMetadata を集めて、キーごとの中身を表示します。読み込むだけで送信はしません。キーのチップを押すと、下のテスト送信にそのキーを入れられます。</p></div></div>
+    <div class="meta-scan-row">
+      <label class="burst-field">読み込む件数
+        <span class="field-help">1〜200 件（新しい発言から）</span>
+        <input id="metaLimit" type="number" min="1" max="200" value="50">
+      </label>
+      <label class="burst-field">表示する発言
+        <span class="field-help">絞り込み</span>
+        <select id="metaFilter">
+          <option value="all">すべての発言</option>
+          <option value="meta">メタデータありだけ</option>
+          <option value="mine">自分の発言だけ</option>
+          <option value="mention">MENTION がある発言だけ</option>
+        </select>
+      </label>
+      <button id="metaScanBtn" class="btn send" type="button">読み込んで解析</button>
+    </div>
+    <p id="metaScanMsg" class="msg" role="status" aria-live="polite"></p>
+    <div id="metaKeys" class="meta-keys"></div>
+    <div id="metaList" class="meta-list"></div>
+  </div>
+
+  <div class="card meta-test">
+    <div class="step-head"><span class="step-no">送</span><div><h3>メタデータ付きテスト送信</h3><p class="step-help">本文と contentMetadata を自由に組んで1通送り、サーバーに保存された内容をそのまま拾い直します。値は文字列のまま送られ、オブジェクトを書いた場合は JSON 文字列に変換されます。</p></div></div>
+    <label class="field-label">本文（500 文字まで）
+      <textarea id="metaSendText" rows="2" maxlength="500" placeholder="例: @All テスト"></textarea>
+    </label>
+    <label class="field-label">contentMetadata（JSON オブジェクト）
+      <textarea id="metaSendJson" rows="6" spellcheck="false" placeholder='{"MENTION": "{\"MENTIONEES\":[{\"S\":\"0\",\"E\":\"4\",\"A\":\"1\"}]}"}'></textarea>
+    </label>
+    <div class="compose-foot meta-tpl-row">
+      <button id="metaTplAllBtn" class="btn ghost small" type="button">テンプレ: @All メンション</button>
+      <button id="metaTplClearBtn" class="btn ghost small" type="button">空のメタデータにする</button>
+      <button id="metaSendBtn" class="btn send" type="button">送って解析</button>
+    </div>
+    <p id="metaSendMsg" class="msg" role="status" aria-live="polite"></p>
+    <div id="metaEcho" class="meta-list"></div>
+  </div>
+</section>
 <section class="panel" data-panel="notesearch">
   <div class="card">
     <div class="step-head"><span class="step-no">N</span><div><h3>ノート検索</h3><p class="step-help">参加中のオープンチャットを選ぶと、そのノートを見られます。投稿 ID と内容を表示します。</p></div></div>
@@ -1453,6 +1499,7 @@
       <button class="nav-item" type="button" data-go="token">トークン</button>
       <button class="nav-item" type="button" data-go="count">文字数カウンター</button>
       <button class="nav-item" type="button" data-go="unicode">ユニコード解析</button>
+      <button class="nav-item" type="button" data-go="metainspect">メタデータ解析</button>
       <button class="nav-item" type="button" data-go="notesearch">ノート検索</button>
       <button class="nav-item" type="button" data-go="shortener">短縮URL発行</button>
     </div>
