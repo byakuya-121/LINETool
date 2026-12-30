@@ -3234,6 +3234,9 @@ function refreshDevRoomTags() {
     const el = $(id);
     if (el) el.textContent = metaRoomLabel();
   }
+  const mid = chatMidInput.value.trim();
+  cliCwd = isChatMid(mid) ? mid : null;
+  renderCliPrompt();
 }
 
 function metaRequireMid() {
@@ -3399,30 +3402,39 @@ $("metaCopyJsonBtn").addEventListener("click", async () => {
 
 $("metaCliBtn").addEventListener("click", () => openPanel("btcli"));
 
-// ---------- Byakuya Tool CLI ----------
+// ---------- Byakuya Tool CLI (Linux terminal) ----------
 const CLI_HISTORY_KEY = "lt_btcli_history";
 const CLI_MAX_LINES = 400;
+const cliBootAt = Date.now();
+const CLI_BUILTINS = ["help", "man", "ls", "rooms", "cd", "use", "pwd", "tree", "grep", "scan", "send", "meta", "cat", "status", "echo", "history", "clear", "whoami", "id", "hostname", "uname", "date", "uptime", "ps", "which", "sudo", "exit", "logout"];
 const CLI_HELP = [
-  ["help", "コマンド一覧を表示"],
+  ["help | man <cmd>", "コマンド一覧 / 個別の使い方"],
+  ["ls [検索語] [-l]", "部屋一覧（-l で詳細表示・番号つき）"],
+  ["cd <番号|mid|名前> | .. | ~", "部屋を切り替える（use と同じ）"],
+  ["pwd", "現在のパスを表示"],
+  ["tree", "部屋をツリー表示"],
+  ["grep <語>", "部屋名とスキャン済みの発言を検索"],
   ["status", "選択中の部屋・プラン・スキャン状態"],
-  ["rooms [検索語]", "参加中の OC 一覧（番号つき）"],
-  ["use <番号|mid|名前>", "操作する部屋を切り替える"],
   ["scan [件数]", "contentMetadata を読み込んで解析（既定 50・最大 200）"],
   ["meta scan [件数]", "scan と同じ"],
   ["meta keys", "出てきたキーの集計"],
   ["meta ls [件数]", "発言一覧（新しい順・番号 1 が最新）"],
-  ["meta cat <番号>", "発言のメタデータを展開して表示"],
+  ["meta cat <番号>", "発言のメタデータを展開（cat <番号> も可）"],
   ["meta load <番号>", "発言の本文とメタデータを送信欄へ読み込む"],
   ["meta send [本文] [--data JSON|KEY=値 ...]", "メタデータ付きで送信（無引数は送信欄の内容）"],
   ["meta tpl all|zero|clear", "テンプレを送信欄へ適用"],
   ["send <本文> ...", "meta send と同じ"],
-  ["clear", "出力を消す"],
+  ["echo <文>", "$PWD $HOME $USER $ROOM $HOSTNAME を展開"],
+  ["history | !!", "コマンド履歴 / 直前のコマンドを再実行"],
+  ["clear (Ctrl+L)", "画面を消す（Ctrl+C で入力破棄・Ctrl+U で行消去）"],
+  ["whoami id hostname uname date uptime ps which sudo exit", "おなじみの Linux コマンド"],
 ];
 let cliHistory = [];
 let cliHistPos = 0;
 let cliBannerShown = false;
 let cliRunning = false;
 let cliLastRooms = null;
+var cliCwd = null;
 try {
   const h = JSON.parse(localStorage.getItem(CLI_HISTORY_KEY) || "[]");
   if (Array.isArray(h)) cliHistory = h.filter((x) => typeof x === "string").slice(-100);
@@ -3431,33 +3443,97 @@ cliHistPos = cliHistory.length;
 
 function cliScroll() {
   const out = $("cliOut");
-  out.scrollTop = out.scrollHeight;
+  if (out) out.scrollTop = out.scrollHeight;
 }
 
-function cliAppend(text, cls) {
+function cliTrim() {
+  const out = $("cliOut");
+  while (out && out.children.length > CLI_MAX_LINES) out.removeChild(out.firstChild);
+}
+
+function cliAppendParts(parts, cls) {
   const out = $("cliOut");
   const div = document.createElement("div");
   div.className = "cli-line" + (cls ? " " + cls : "");
-  div.textContent = text;
+  for (const p of parts) {
+    if (typeof p === "string") { div.appendChild(document.createTextNode(p)); continue; }
+    const s = document.createElement("span");
+    s.className = p.cls || "";
+    s.textContent = p.t;
+    div.appendChild(s);
+  }
   out.appendChild(div);
-  while (out.children.length > CLI_MAX_LINES) out.removeChild(out.firstChild);
+  cliTrim();
   cliScroll();
   return div;
 }
 
-function cliHelp() {
-  cliAppend("Byakuya Tool CLI — コマンド一覧", "cli-key");
-  for (const [cmd, desc] of CLI_HELP) {
-    const d = document.createElement("div");
-    d.className = "cli-line";
-    const c = document.createElement("span");
-    c.className = "cli-key";
-    c.textContent = cmd;
-    d.append(c, document.createTextNode("  ".repeat(1) + " ".repeat(Math.max(4, 40 - cmd.length)) + desc));
-    $("cliOut").appendChild(d);
-  }
-  while ($("cliOut").children.length > CLI_MAX_LINES) $("cliOut").removeChild($("cliOut").firstChild);
+function cliAppend(text, cls) {
+  return cliAppendParts([String(text)], cls);
+}
+
+function cliRoomName(mid) {
+  const c = chats.find((x) => x.mid === mid);
+  if (c && c.name) return c.name;
+  const t = targetName.textContent;
+  if (mid === chatMidInput.value.trim() && t && t !== "未選択" && t !== "（手入力の ID）") return t;
+  return "(名前なし)";
+}
+
+function cliSlug(name) {
+  return String(name || "").trim().replace(/\s+/g, "_").slice(0, 24) || "room";
+}
+
+function cliPath() {
+  return cliCwd ? "~/oc/" + cliSlug(cliRoomName(cliCwd)) : "~";
+}
+
+function cliAbsPath() {
+  return cliCwd ? "/home/byakuya/oc/" + cliSlug(cliRoomName(cliCwd)) : "/home/byakuya";
+}
+
+function renderCliPrompt() {
+  const p = cliPath();
+  const pathEl = $("cliPs1Path");
+  if (pathEl) pathEl.textContent = p;
+  const titleEl = $("cliTitlePath");
+  if (titleEl) titleEl.textContent = cliCwd ? cliSlug(cliRoomName(cliCwd)) : "~";
+}
+
+function cliEchoCmd(raw) {
+  const out = $("cliOut");
+  const div = document.createElement("div");
+  div.className = "cli-line cli-cmd";
+  const ps = document.createElement("span");
+  ps.className = "cli-ps1 cli-ps1-inline";
+  const u = document.createElement("span");
+  u.className = "ps-user";
+  u.textContent = "byakuya@linetool";
+  const c = document.createElement("span");
+  c.className = "ps-colon";
+  c.textContent = ":";
+  const pa = document.createElement("span");
+  pa.className = "ps-path";
+  pa.textContent = cliPath();
+  const s = document.createElement("span");
+  s.className = "ps-sig";
+  s.textContent = "$";
+  ps.append(u, c, pa, s, document.createTextNode(" "));
+  div.append(ps, document.createTextNode(raw));
+  out.appendChild(div);
+  cliTrim();
   cliScroll();
+}
+
+function cliHelp() {
+  cliAppend("Byakuya Tool CLI — bash builtins", "cli-key");
+  for (const [cmd, desc] of CLI_HELP) {
+    cliAppendParts([
+      { t: cmd, cls: "cli-key" },
+      "  " + " ".repeat(Math.max(4, 44 - cmd.length)) + desc,
+    ]);
+  }
+  cliAppend("Linux 風コマンドも可: ls -l / cd .. / cat 1 / grep 語 / tree / pwd / history / !!", "cli-dim");
 }
 
 function cliShift(s) {
@@ -3468,49 +3544,192 @@ function cliShift(s) {
   return [tok, s.slice(m[0].length)];
 }
 
-function cliRooms(query) {
-  const q = String(query || "").trim().toLowerCase();
+function cliLsCmd(rest) {
+  const tokens = String(rest || "").split(/\s+/).filter(Boolean);
+  const flags = tokens.filter((t) => t.startsWith("-")).join("");
+  const query = tokens.filter((t) => !t.startsWith("-")).join(" ").trim();
+  const longFmt = flags.includes("l");
   const all = Array.isArray(chats) ? chats : [];
-  if (!all.length) return cliAppend("部屋一覧がまだ読み込まれていません（左の一覧の「更新」を押してください）", "cli-dim");
+  if (!all.length) return cliAppend("ls: 部屋一覧がまだ読み込まれていません（左の一覧の「更新」を押してください）", "cli-err");
+  const q = query.replace(/^~\//, "").replace(/^oc\/?/, "").toLowerCase();
   const list = all.filter((c) => !q || (c.name || "").toLowerCase().includes(q) || c.mid.toLowerCase().includes(q));
-  if (!list.length) return cliAppend("一致する部屋がありません（rooms で全一覧）", "cli-dim");
+  if (!list.length) return cliAppend("ls: '" + query + "' に一致する部屋はありません", "cli-err");
   cliLastRooms = list;
   const cur = chatMidInput.value.trim();
-  const show = list.slice(0, 40);
-  show.forEach((c, i) => {
-    const mark = c.mid === cur ? "*" : " ";
-    const count = Number.isFinite(c.count) ? " (" + c.count + "人)" : "";
-    cliAppend(mark + String(i + 1).padStart(2, " ") + "  " + (c.name || "(名前なし)") + count, c.mid === cur ? "cli-ok" : "");
-    cliAppend("      " + c.mid, "cli-dim");
-  });
-  if (list.length > show.length) cliAppend("…ほか " + (list.length - show.length) + " 件（検索語で絞ってください）", "cli-dim");
-  cliAppend("use <番号|mid|名前の一部> で切り替え", "cli-dim");
+  const show = list.slice(0, 60);
+  if (longFmt) {
+    cliAppend("total " + show.length, "cli-dim");
+    show.forEach((c, i) => {
+      const size = String(Math.max(4, (Number.isFinite(c.count) ? c.count : 0) * 4)).padStart(6, " ");
+      cliAppendParts([
+        { t: "drwxr-xr-x", cls: "cli-perm" },
+        " 2 byakuya oc " + size + " Dec 30 18:00 ",
+        { t: String(i + 1).padStart(2, " ") + " " + (c.name || "(名前なし)"), cls: c.mid === cur ? "cli-cur" : "cli-dir" },
+      ]);
+    });
+  } else {
+    const names = show.map((c, i) => ({
+      name: String(i + 1).padStart(2, " ") + " " + (c.name || "(名前なし)").replace(/\s+/g, " ").slice(0, 22) + "/",
+      cur: c.mid === cur,
+    }));
+    const width = names.reduce((w, n) => Math.max(w, n.name.length), 0) + 2;
+    const cols = Math.max(1, Math.min(3, Math.floor(72 / width)));
+    for (let i = 0; i < names.length; i += cols) {
+      const row = names.slice(i, i + cols);
+      const parts = [];
+      row.forEach((n, j) => {
+        parts.push({ t: n.name, cls: n.cur ? "cli-cur" : "cli-dir" });
+        if (j < row.length - 1) parts.push(" ".repeat(Math.max(1, width - n.name.length)));
+      });
+      cliAppendParts(parts);
+    }
+    if (list.length > show.length) cliAppend("…ほか " + (list.length - show.length) + " 件（検索語で絞ってください）", "cli-dim");
+    cliAppend("cd <番号|mid|名前の一部> で移動 / ls -l で詳細", "cli-dim");
+  }
+  renderCliPrompt();
 }
 
 function cliUse(arg) {
   const a = String(arg || "").trim();
-  if (!a) throw new Error("使い方: use <番号|mid|名前の一部>（rooms で一覧）");
+  if (!a || a === "~" || a === "/" || a === ".." || a === "../") {
+    cliCwd = null;
+    renderCliPrompt();
+    if (a) cliAppend(cliPath() + " に戻りました（部屋の選択はそのまま）", "cli-dim");
+    return;
+  }
   let chat = null;
   if (/^\d+$/.test(a)) {
     const pool = cliLastRooms && cliLastRooms.length ? cliLastRooms : chats;
     chat = pool[Number(a) - 1] || null;
-    if (!chat) throw new Error("その番号の部屋はありません（rooms で一覧を確認）");
+    if (!chat) throw new Error("cd: その番号の部屋はありません（ls で一覧を確認）");
   } else if (isChatMid(a)) {
     chat = chats.find((c) => c.mid === a) || { mid: a, name: "（手入力の ID）" };
   } else {
     const q = a.toLowerCase();
     const hits = chats.filter((c) => (c.name || "").toLowerCase().includes(q));
-    if (!hits.length) throw new Error("一致する部屋がありません: " + a);
+    if (!hits.length) throw new Error("cd: " + a + ": その部屋はありません");
     if (hits.length > 1) {
-      cliAppend("候補が " + hits.length + " 件あります。番号か mid で指定してください:", "cli-dim");
+      cliAppend("cd: 候補が " + hits.length + " 件あります（番号か mid で指定）:", "cli-dim");
       for (const c of hits.slice(0, 10)) cliAppend("  " + (c.name || "(名前なし)") + "  " + c.mid, "cli-dim");
       return;
     }
     chat = hits[0];
   }
+  cliCwd = chat.mid;
   selectChat(chat);
   refreshDevRoomTags();
-  cliAppend("部屋を切り替えました: " + (chat.name || "(名前なし)") + "  " + chat.mid, "cli-ok");
+  renderCliPrompt();
+  cliAppend("→ " + cliPath() + "  (" + (chat.name || "(名前なし)") + " · " + chat.mid + ")", "cli-ok");
+}
+
+function cliTreeCmd() {
+  const all = Array.isArray(chats) ? chats : [];
+  cliAppend(".", "cli-dir");
+  if (!all.length) return cliAppend("└── oc/ (部屋一覧が未読み込み)", "cli-dim");
+  cliAppend("└── oc/", "cli-dir");
+  const cur = chatMidInput.value.trim();
+  const show = all.slice(0, 30);
+  show.forEach((c, i) => {
+    const last = i === show.length - 1;
+    const meta = (Number.isFinite(c.count) ? c.count + "人" : "") + " " + c.mid;
+    cliAppendParts([
+      "    " + (last ? "└── " : "├── "),
+      { t: c.name || "(名前なし)", cls: c.mid === cur ? "cli-cur" : "cli-dir" },
+      { t: "  " + meta, cls: "cli-dim" },
+    ]);
+  });
+  if (all.length > show.length) cliAppend("    …ほか " + (all.length - show.length) + " 件", "cli-dim");
+}
+
+function cliGrepCmd(pat) {
+  const q = String(pat || "").trim();
+  if (!q) throw new Error("grep: 検索語を指定してください（例: grep 雑談）");
+  const low = q.toLowerCase();
+  let hits = 0;
+  const cur = chatMidInput.value.trim();
+  for (const c of (Array.isArray(chats) ? chats : [])) {
+    const name = c.name || "(名前なし)";
+    if (name.toLowerCase().includes(low) || c.mid.toLowerCase().includes(low)) {
+      cliAppendParts([
+        { t: "./oc/" + cliSlug(name), cls: c.mid === cur ? "cli-cur" : "cli-dir" },
+        { t: "  " + c.mid, cls: "cli-dim" },
+      ]);
+      hits++;
+    }
+  }
+  if (metaLast) {
+    const items = metaFilteredItems();
+    items.forEach((m, i) => {
+      const hay = ((m.text || "") + " " + m.metadata.map((kv) => kv.key + "=" + kv.raw).join(" ")).toLowerCase();
+      if (!hay.includes(low)) return;
+      cliAppendParts([
+        { t: "meta#" + (i + 1), cls: "cli-key" },
+        ": " + (m.text || "(本文なし)").replace(/\s+/g, " ").slice(0, 70),
+      ]);
+      hits++;
+    });
+  }
+  if (!hits) cliAppend("grep: " + q + " に一致するものはありません", "cli-dim");
+}
+
+function cliEchoText(rest) {
+  const mid = chatMidInput.value.trim();
+  const vars = { PWD: cliAbsPath(), HOME: "/home/byakuya", USER: "byakuya", HOSTNAME: "linetool", ROOM: mid, SHELL: "/bin/bash", "?": "0" };
+  const out = String(rest || "").replace(/\$(\w+|\?)/g, (m, k) => (Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : m));
+  cliAppend(out);
+}
+
+function cliManCmd(arg) {
+  const a = String(arg || "").trim().toLowerCase();
+  if (!a) return cliHelp();
+  const hit = CLI_HELP.find(([cmd]) => cmd.toLowerCase().split(/[\s|/]+/).includes(a));
+  if (!hit) return cliAppend("man: " + a + " のマニュアルはありません（help で一覧）", "cli-err");
+  cliAppend(hit[0] + " — NAME", "cli-key");
+  cliAppend("    " + hit[0]);
+  cliAppend("    " + hit[1]);
+}
+
+function cliWhoami() { cliAppend("byakuya"); }
+
+function cliIdCmd() { cliAppend("uid=1000(byakuya) gid=1000(oc) groups=1000(oc)"); }
+
+function cliUnameCmd(rest) {
+  const flags = String(rest || "").trim();
+  if (flags.includes("a")) return cliAppend("Linux linetool 6.8.0-byakuya #1 SMP PREEMPT_DYNAMIC x86_64 GNU/Linux");
+  cliAppend("Linux");
+}
+
+function cliDateCmd() { cliAppend(new Date().toUTCString()); }
+
+function cliUptimeCmd() {
+  const min = Math.max(0, Math.floor((Date.now() - cliBootAt) / 60000));
+  cliAppend(" " + new Date().toTimeString().slice(0, 8) + " up " + min + " min,  1 user,  load average: 0.00, 0.00, 0.00");
+}
+
+function cliPsCmd() {
+  cliAppend("  PID TTY          TIME CMD", "cli-dim");
+  cliAppend(" 1001 pts/0    00:00:00 bash");
+  cliAppend(" 1042 pts/0    00:00:00 node server.mjs");
+  cliAppend(" 2087 pts/0    00:00:00 byakuya-cli");
+}
+
+function cliWhichCmd(rest) {
+  const name = String(rest || "").trim().split(/\s+/)[0];
+  if (!name) throw new Error("which: 使い方: which <コマンド>");
+  if (CLI_BUILTINS.includes(name)) return cliAppend("/usr/local/bin/" + name, "cli-ok");
+  return cliAppend("which: no " + name + " in (/usr/local/bin:/usr/bin:/bin)", "cli-dim");
+}
+
+function cliHistoryCmd() {
+  if (!cliHistory.length) return cliAppend("履歴はまだありません", "cli-dim");
+  cliHistory.forEach((h, i) => cliAppendParts([
+    { t: String(i + 1).padStart(4, " "), cls: "cli-dim" },
+    "  " + h,
+  ]));
+}
+
+function cliRooms(query) {
+  return cliLsCmd(query || "");
 }
 
 async function cliMetaScanCmd(arg) {
@@ -3522,14 +3741,14 @@ async function cliMetaScanCmd(arg) {
   cliAppend("scanned=" + r.scanned + " returned=" + r.returned + " withMeta=" + withMeta + " myPid=" + (r.myPid || "(不明)"), "cli-ok");
   const keys = Object.entries(r.keys || {}).map(([k, c]) => k + "×" + c).join(", ");
   cliAppend("keys: " + (keys || "(なし)"), "cli-key");
-  if (r.messages.length) cliAppend("meta ls で一覧 / meta cat <番号> で中身 / meta load <番号> で送信欄へ", "cli-dim");
+  if (r.messages.length) cliAppend("meta ls で一覧 / meta cat <番号>（cat <番号> でも可）/ meta load <番号> で送信欄へ", "cli-dim");
 }
 
 function cliMetaKeysCmd() {
   if (!metaLast) throw new Error("まだ解析していません。先に meta scan を実行してください");
   const parts = Object.entries(metaLast.keys || {}).sort((a, b) => b[1] - a[1]);
   if (!parts.length) return cliAppend("メタデータ付きの発言はありませんでした", "cli-dim");
-  for (const [k, n] of parts) cliAppend("  " + k + " ×" + n, "cli-key");
+  for (const [k, n] of parts) cliAppendParts([{ t: k, cls: "cli-key" }, "  ×" + n]);
 }
 
 function cliMetaLsCmd(n) {
@@ -3642,21 +3861,50 @@ async function cliExec(line) {
   if (!raw) return;
   const [cmdRaw, rest] = cliShift(raw);
   const cmd = cmdRaw.toLowerCase();
-  if (cmd === "help" || cmd === "?" || cmd === "man") return cliHelp();
+  if (cmd === "help" || cmd === "?" || cmd === "--help" || cmd === "-h") return cliHelp();
+  if (cmd === "man") return cliManCmd(rest);
   if (cmd === "clear" || cmd === "cls") { $("cliOut").replaceChildren(); return; }
+  if (cmd === "pwd") return cliAppend(cliAbsPath());
+  if (cmd === "ls" || cmd === "rooms" || cmd === "ll" || cmd === "dir") {
+    return cliLsCmd(cmd === "ll" ? ("-l " + rest) : rest);
+  }
+  if (cmd === "cd" || cmd === "use") return cliUse(rest);
+  if (cmd === "tree") return cliTreeCmd();
+  if (cmd === "grep") return cliGrepCmd(rest);
+  if (cmd === "echo") return cliEchoText(rest);
+  if (cmd === "history") return cliHistoryCmd();
+  if (cmd === "whoami") return cliWhoami();
+  if (cmd === "id") return cliIdCmd();
+  if (cmd === "hostname") return cliAppend("linetool");
+  if (cmd === "uname") return cliUnameCmd(rest);
+  if (cmd === "date") return cliDateCmd();
+  if (cmd === "uptime") return cliUptimeCmd();
+  if (cmd === "ps" || cmd === "top") return cliPsCmd();
+  if (cmd === "which") return cliWhichCmd(rest);
+  if (cmd === "sudo") return cliAppend("byakuya is not in the sudoers file.  This incident will be reported.", "cli-err");
+  if (cmd === "exit" || cmd === "logout") {
+    cliAppend("logout");
+    if (typeof goBackFromPanel === "function") goBackFromPanel();
+    return;
+  }
   if (cmd === "status") {
     const mid = chatMidInput.value.trim();
     const hit = chats.find((c) => c.mid === mid);
     cliAppend("部屋      : " + (isChatMid(mid) ? (hit ? hit.name : "(手入力)") + "  " + mid : "未選択"), "cli-ok");
+    cliAppend("パス      : " + cliAbsPath(), "cli-dim");
     cliAppend("ログイン  : " + ((statusText && statusText.textContent) || "—"), "cli-dim");
     cliAppend("プラン    : " + ((PLANS[plan.kind] && PLANS[plan.kind][2]) || plan.kind), "cli-dim");
     cliAppend("メタ解析  : " + (metaLast ? "scanned=" + metaLast.scanned + " returned=" + metaLast.returned + " keys=" + Object.keys(metaLast.keys || {}).length : "未スキャン"), "cli-dim");
     return;
   }
-  if (cmd === "rooms" || cmd === "ls") return cliRooms(rest);
-  if (cmd === "use" || cmd === "cd") return cliUse(rest);
   if (cmd === "scan") { const [arg] = cliShift(rest); return cliMetaScanCmd(arg); }
   if (cmd === "send") return cliMetaSend(rest);
+  if (cmd === "cat") {
+    const [arg] = cliShift(rest);
+    const n = parseInt(arg, 10);
+    if (!Number.isFinite(n) || n < 1) throw new Error("cat: 使い方: cat <番号>（meta cat <番号> の短縮・番号は meta ls のもの）");
+    return cliMetaCatCmd(n);
+  }
   if (cmd === "meta") {
     const [sub, rest2] = cliShift(rest);
     const s = sub.toLowerCase();
@@ -3692,13 +3940,23 @@ async function cliExec(line) {
     }
     throw new Error("meta のサブコマンドが違います: " + (sub || "(なし)") + "（help で一覧）");
   }
-  throw new Error("コマンドが見つかりません: " + cmdRaw + "（help で一覧）");
+  throw new Error("bash: " + cmdRaw + ": コマンドが見つかりません（help で一覧）");
 }
 
 async function cliSubmitLine(line) {
-  const raw = String(line || "").trim();
+  let raw = String(line || "").trim();
   if (!raw || cliRunning) return;
-  cliAppend(raw, "cli-cmd");
+  if (raw.startsWith("!")) {
+    const last = cliHistory[cliHistory.length - 1];
+    if ((raw === "!!" || raw === "!") && last) raw = last;
+    else if (/^!-?\d+$/.test(raw)) {
+      const m = raw.match(/^!(-?\d+)$/);
+      const idx = Number(m[1]);
+      const pick = idx < 0 ? cliHistory[cliHistory.length + idx] : cliHistory[idx - 1];
+      if (pick) raw = pick;
+    }
+  }
+  cliEchoCmd(raw);
   cliHistory = [...cliHistory.filter((x) => x !== raw), raw].slice(-100);
   cliHistPos = cliHistory.length;
   try { localStorage.setItem(CLI_HISTORY_KEY, JSON.stringify(cliHistory)); } catch {}
@@ -3708,7 +3966,7 @@ async function cliSubmitLine(line) {
   try {
     await cliExec(raw);
   } catch (err) {
-    cliAppend("エラー: " + (err && err.message ? err.message : String(err)), "cli-err");
+    cliAppend(String(err && err.message ? err.message : err), "cli-err");
   } finally {
     cliRunning = false;
     if (btn) btn.disabled = false;
@@ -3719,9 +3977,12 @@ function openCliPanel() {
   refreshDevRoomTags();
   if (!cliBannerShown) {
     cliBannerShown = true;
-    cliAppend("Byakuya Tool CLI v1.0 — " + metaRoomLabel(), "cli-key");
-    cliAppend("help でコマンド一覧。例: rooms → use 1 → meta scan 50 → meta ls → meta cat 1 → meta load 1", "cli-dim");
+    cliAppend("Byakuya Tool CLI — Linux linetool 6.8.0-byakuya x86_64", "cli-os");
+    cliAppend("Last login: " + new Date().toUTCString() + " on pts/0", "cli-dim");
+    cliAppend("help でコマンド一覧。例: ls → cd 1 → meta scan 50 → meta ls → cat 1", "cli-dim");
+    cliAppend("");
   }
+  renderCliPrompt();
   setTimeout(() => { const el = $("cliInput"); if (el) el.focus(); }, 0);
 }
 
@@ -3743,6 +4004,22 @@ $("cliClearBtn").addEventListener("click", () => {
 });
 $("cliInput").addEventListener("keydown", (e) => {
   const input = $("cliInput");
+  if (e.ctrlKey && (e.key === "l" || e.key === "L")) {
+    e.preventDefault();
+    $("cliOut").replaceChildren();
+    return;
+  }
+  if (e.ctrlKey && (e.key === "c" || e.key === "C")) {
+    e.preventDefault();
+    cliAppend((input.value || "") + "^C", "cli-dim");
+    input.value = "";
+    return;
+  }
+  if (e.ctrlKey && (e.key === "u" || e.key === "U")) {
+    e.preventDefault();
+    input.value = "";
+    return;
+  }
   if (e.key === "ArrowUp") {
     if (!cliHistory.length) return;
     e.preventDefault();
@@ -3754,12 +4031,28 @@ $("cliInput").addEventListener("keydown", (e) => {
     cliHistPos = Math.min(cliHistory.length, cliHistPos + 1);
     input.value = cliHistory[cliHistPos] || "";
   } else if (e.key === "Tab") {
-    const v = input.value.trim().toLowerCase();
+    const full = input.value;
+    const m = full.match(/^(cd|use)\s+(.*)$/i);
+    if (m) {
+      e.preventDefault();
+      const part = m[2].trim().toLowerCase();
+      const pool = cliLastRooms && cliLastRooms.length ? cliLastRooms : chats;
+      const hits = pool.filter((c) => (c.name || "").toLowerCase().startsWith(part) || c.mid.toLowerCase().startsWith(part));
+      if (hits.length === 1) input.value = m[1] + " " + (hits[0].name || hits[0].mid) + " ";
+      else if (hits.length > 1) cliAppend("  " + hits.slice(0, 8).map((c) => c.name || c.mid).join("  "), "cli-dim");
+      return;
+    }
+    const v = full.trim().toLowerCase();
     if (!v) return;
-    const cand = ["help", "status", "rooms", "use", "scan", "send", "clear", "meta scan", "meta keys", "meta ls", "meta cat", "meta load", "meta send", "meta tpl all", "meta tpl zero", "meta tpl clear"].filter((c) => c.startsWith(v));
+    const cand = ["help", "status", "ls", "ls -l", "cd ", "use ", "pwd", "tree", "grep ", "scan", "send ", "clear", "history", "man ", "cat ", "echo ", "whoami", "id", "hostname", "uname -a", "date", "uptime", "ps", "which ", "sudo ", "exit", "meta scan", "meta keys", "meta ls", "meta cat", "meta load", "meta send", "meta tpl all", "meta tpl zero", "meta tpl clear"].filter((c) => c.startsWith(v));
     if (cand.length === 1) {
       e.preventDefault();
-      input.value = cand[0] + " ";
+      input.value = cand[0].endsWith(" ") ? cand[0] : cand[0] + " ";
+    } else if (cand.length > 1) {
+      e.preventDefault();
+      let pre = cand[0];
+      for (const c of cand) while (!c.startsWith(pre)) pre = pre.slice(0, -1);
+      input.value = pre;
     }
   }
 });
