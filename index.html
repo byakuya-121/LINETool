@@ -1063,48 +1063,87 @@
         <span class="tile-name">メタデータ解析Room</span>
         <span class="tile-sub">contentMetadata を復元して中身を見る・送って確かめる</span>
       </button>
+      <button class="tile" type="button" data-panel="btcli">
+        <span class="tile-ico">$</span>
+        <span class="tile-name">Byakuya Tool CLI</span>
+        <span class="tile-sub">コマンドで部屋選択・メタデータ解析・テスト送信を操作する</span>
+      </button>
     </div>
   </div>
 </section>
 <section class="panel" data-panel="metainspect">
-  <div class="card">
-    <div class="step-head"><span class="step-no">{}</span><div><h3>メタデータ解析Room</h3><p class="step-help">選んだ部屋の発言から contentMetadata を集めて、キーごとの中身を表示します。読み込むだけで送信はしません。キーのチップを押すと、下のテスト送信にそのキーを入れられます。</p></div></div>
-    <div class="meta-scan-row">
-      <label class="burst-field">読み込む件数
-        <span class="field-help">1〜200 件（新しい発言から）</span>
-        <input id="metaLimit" type="number" min="1" max="200" value="50">
-      </label>
-      <label class="burst-field">表示する発言
-        <span class="field-help">絞り込み</span>
-        <select id="metaFilter">
-          <option value="all">すべての発言</option>
-          <option value="meta">メタデータありだけ</option>
-          <option value="mine">自分の発言だけ</option>
-          <option value="mention">MENTION がある発言だけ</option>
-        </select>
-      </label>
-      <button id="metaScanBtn" class="btn send" type="button">読み込んで解析</button>
+  <div class="meta-dev">
+    <div class="card meta-dev-main">
+      <div class="dev-bar">
+        <div class="dev-title">
+          <span class="step-no">{}</span>
+          <h3>メタデータ解析Room</h3>
+          <span class="dev-tag">DEV</span>
+        </div>
+        <span class="dev-room" id="metaRoomTag">部屋: 未選択</span>
+        <div class="dev-actions">
+          <button id="metaCliBtn" class="btn ghost small" type="button">CLIで開く</button>
+          <button id="metaCopyJsonBtn" class="btn ghost small" type="button">結果をJSONコピー</button>
+        </div>
+      </div>
+      <p class="step-help">選んだ部屋の直近発言から contentMetadata を集めて復元します。読み込むだけでは送信しません。キーのチップを押すと右のテスト送信にそのキーが入ります。発言の「送信欄へ」で本文とメタデータをそのまま送信欄に読み込めます。</p>
+      <div class="meta-scan-row">
+        <label class="burst-field">読み込む件数
+          <span class="field-help">1〜200 件（新しい発言から）</span>
+          <input id="metaLimit" type="number" min="1" max="200" value="50">
+        </label>
+        <label class="burst-field">表示する発言
+          <span class="field-help">絞り込み</span>
+          <select id="metaFilter">
+            <option value="all">すべての発言</option>
+            <option value="meta">メタデータありだけ</option>
+            <option value="mine">自分の発言だけ</option>
+            <option value="mention">MENTION がある発言だけ</option>
+          </select>
+        </label>
+        <button id="metaScanBtn" class="btn send" type="button">読み込んで解析</button>
+      </div>
+      <p id="metaScanMsg" class="msg" role="status" aria-live="polite"></p>
+      <div id="metaKeys" class="meta-keys"></div>
+      <div id="metaList" class="meta-list"></div>
     </div>
-    <p id="metaScanMsg" class="msg" role="status" aria-live="polite"></p>
-    <div id="metaKeys" class="meta-keys"></div>
-    <div id="metaList" class="meta-list"></div>
-  </div>
 
-  <div class="card meta-test">
-    <div class="step-head"><span class="step-no">送</span><div><h3>メタデータ付きテスト送信</h3><p class="step-help">本文と contentMetadata を自由に組んで1通送り、サーバーに保存された内容をそのまま拾い直します。値は文字列のまま送られ、オブジェクトを書いた場合は JSON 文字列に変換されます。</p></div></div>
-    <label class="field-label">本文（500 文字まで）
-      <textarea id="metaSendText" rows="2" maxlength="500" placeholder="例: @All テスト"></textarea>
-    </label>
-    <label class="field-label">contentMetadata（JSON オブジェクト）
-      <textarea id="metaSendJson" rows="6" spellcheck="false" placeholder='{"MENTION": "{\"MENTIONEES\":[{\"S\":\"0\",\"E\":\"4\",\"A\":\"1\"}]}"}'></textarea>
-    </label>
-    <div class="compose-foot meta-tpl-row">
-      <button id="metaTplAllBtn" class="btn ghost small" type="button">テンプレ: @All メンション</button>
-      <button id="metaTplClearBtn" class="btn ghost small" type="button">空のメタデータにする</button>
-      <button id="metaSendBtn" class="btn send" type="button">送って解析</button>
+    <div class="card meta-test meta-dev-side">
+      <div class="step-head"><span class="step-no">送</span><div><h3>メタデータ付きテスト送信</h3><p class="step-help">本文と contentMetadata を自由に組んで1通送り、サーバーに保存された内容をそのまま拾い直します。</p></div></div>
+      <label class="field-label">本文（500 文字まで）
+        <textarea id="metaSendText" rows="2" maxlength="500" placeholder="例: @All テスト"></textarea>
+      </label>
+      <label class="field-label">contentMetadata（JSON オブジェクト）
+        <textarea id="metaSendJson" rows="7" spellcheck="false" placeholder='{"MENTION": "{\"MENTIONEES\":[{\"S\":\"0\",\"E\":\"4\",\"A\":\"1\"}]}"}'></textarea>
+      </label>
+      <div class="compose-foot meta-tpl-row">
+        <button id="metaTplAllBtn" class="btn ghost small" type="button">テンプレ: @All</button>
+        <button id="metaTplZeroBtn" class="btn ghost small" type="button">テンプレ: 不可視@</button>
+        <button id="metaTplClearBtn" class="btn ghost small" type="button">空にする</button>
+        <button id="metaSendBtn" class="btn send" type="button">送って解析</button>
+      </div>
+      <p id="metaSendMsg" class="msg" role="status" aria-live="polite"></p>
+      <div id="metaEcho" class="meta-list"></div>
     </div>
-    <p id="metaSendMsg" class="msg" role="status" aria-live="polite"></p>
-    <div id="metaEcho" class="meta-list"></div>
+  </div>
+</section>
+<section class="panel" data-panel="btcli">
+  <div class="card cli-card">
+    <div class="cli-head">
+      <span class="cli-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="cli-title">Byakuya Tool CLI</span>
+      <span class="cli-room" id="cliRoom">部屋: 未選択</span>
+      <div class="cli-head-tools">
+        <button id="cliHelpBtn" class="btn ghost small" type="button">help</button>
+        <button id="cliClearBtn" class="btn ghost small" type="button">clear</button>
+      </div>
+    </div>
+    <div id="cliOut" class="cli-out" role="log" aria-live="polite"></div>
+    <form id="cliForm" class="cli-form" autocomplete="off">
+      <span class="cli-ps1" aria-hidden="true">byakuya@linetool:~$</span>
+      <input id="cliInput" class="cli-input" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Byakuya Tool CLI コマンド" placeholder="help でコマンド一覧（↑↓で履歴・Tabで補完）">
+      <button id="cliRunBtn" class="btn send small" type="submit">実行</button>
+    </form>
   </div>
 </section>
 <section class="panel" data-panel="notesearch">

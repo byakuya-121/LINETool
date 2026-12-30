@@ -916,6 +916,7 @@ function selectChat(chat) {
   }
   renderChats();
   refreshReadCheckTarget();
+  refreshDevRoomTags();
 }
 
 // ---------- チャットの詳細 ----------
@@ -1128,6 +1129,7 @@ chatMidInput.addEventListener("input", () => {
   selectedMid = hit ? hit.mid : "";
   targetName.textContent = hit ? hit.name : (v ? "（手入力の ID）" : "未選択");
   renderChats();
+  refreshDevRoomTags();
 });
 
 // ---------- 文字数カウンター ----------
@@ -1887,6 +1889,7 @@ function roomParentOf(name) {
 function openPanel(name) {
   closeDetail();
   if (name === "metainspect") openMetaPanel();
+  if (name === "btcli") openCliPanel();
   if (name === "notesearch") fillNoteRooms();
   if (name === "admintool") openAdminTool();
   if (name === "readcheck") openReadCheck();
@@ -1904,7 +1907,7 @@ function openPanel(name) {
   dash.classList.add("hidden");
   dashBack.classList.remove("hidden");
   dashBack.textContent = roomParentOf(name) ? "← Room一覧に戻る" : "← 機能一覧に戻る";
-  $("targetBar").classList.toggle("hidden", !(name === "send" || name === "note" || name === "mentionattack" || name === "readcheck" || name === "metainspect"));
+  $("targetBar").classList.toggle("hidden", !(name === "send" || name === "note" || name === "mentionattack" || name === "readcheck" || name === "metainspect" || name === "btcli"));
   document.querySelectorAll(".panel").forEach((panel) => {
     panel.classList.toggle("on", panel === targetPanel);
   });
@@ -3085,6 +3088,14 @@ function metaItem(m) {
   time.className = "find-meta";
   time.textContent = metaTime(m.createdTime);
   head.append(ct, from, time);
+  const acts = document.createElement("span");
+  acts.className = "meta-item-acts";
+  const toEditor = document.createElement("button");
+  toEditor.type = "button";
+  toEditor.className = "btn ghost small";
+  toEditor.textContent = "送信欄へ";
+  toEditor.addEventListener("click", () => metaLoadToEditor(m));
+  acts.appendChild(toEditor);
   if (m.metadata.length) {
     const copy = document.createElement("button");
     copy.type = "button";
@@ -3100,8 +3111,9 @@ function metaItem(m) {
         showToast("コピーできませんでした", true);
       }
     });
-    head.appendChild(copy);
+    acts.appendChild(copy);
   }
+  head.appendChild(acts);
   art.appendChild(head);
 
   const txt = document.createElement("div");
@@ -3208,27 +3220,75 @@ function renderMetaList() {
   for (const m of items) listEl.appendChild(metaItem(m));
 }
 
+function metaRoomLabel() {
+  const mid = chatMidInput.value.trim();
+  if (!isChatMid(mid)) return "部屋: 未選択";
+  const hit = chats.find((c) => c.mid === mid);
+  const tname = targetName.textContent && targetName.textContent !== "未選択" && targetName.textContent !== "（手入力の ID）" ? targetName.textContent : "";
+  const name = hit ? hit.name : (tname || "");
+  return "部屋: " + (name ? name + " · " : "") + mid;
+}
+
+function refreshDevRoomTags() {
+  for (const id of ["metaRoomTag", "cliRoom"]) {
+    const el = $(id);
+    if (el) el.textContent = metaRoomLabel();
+  }
+}
+
+function metaRequireMid() {
+  const chatMid = chatMidInput.value.trim();
+  if (!isChatMid(chatMid)) throw new Error("部屋が選ばれていません。左の「参加中のオープンチャット」から選ぶか、CLI の use コマンドで切り替えてください");
+  return chatMid;
+}
+
+function metaFilteredItems() {
+  if (!metaLast) return [];
+  const f = $("metaFilter").value;
+  return metaLast.messages.filter((m) => {
+    if (f === "meta" && !m.metadata.length) return false;
+    if (f === "mine" && !m.mine) return false;
+    if (f === "mention" && !m.metadata.some((kv) => kv.key === "MENTION")) return false;
+    return true;
+  }).slice().reverse(); // 1 番目 = 最新
+}
+
+function metaLoadToEditor(m) {
+  $("metaSendText").value = m.text || "";
+  const obj = {};
+  for (const kv of m.metadata) obj[kv.key] = kv.raw;
+  $("metaSendJson").value = Object.keys(obj).length ? JSON.stringify(obj, null, 2) : "";
+  setMsg($("metaSendMsg"), "この発言の本文とメタデータを送信欄へ読み込みました", "ok");
+}
+
 function openMetaPanel() {
+  refreshDevRoomTags();
   const mid = chatMidInput.value.trim();
   if (!isChatMid(mid)) setMsg($("metaScanMsg"), "左の「参加中のオープンチャット」から m... の部屋を選んでください", "err");
 }
 
+async function metaScan(limit) {
+  const chatMid = metaRequireMid();
+  const n = Number.isFinite(limit) ? Math.min(Math.max(Math.round(limit), 1), 200) : 50;
+  $("metaLimit").value = n;
+  const r = await api("/api/meta/scan?chatMid=" + encodeURIComponent(chatMid) + "&limit=" + n);
+  metaLast = r;
+  renderMetaKeys(r.keys);
+  renderMetaList();
+  refreshDevRoomTags();
+  return r;
+}
+
 $("metaScanBtn").addEventListener("click", async () => {
-  const chatMid = chatMidInput.value.trim();
-  if (!isChatMid(chatMid)) return setMsg($("metaScanMsg"), "左の「参加中のオープンチャット」から m... の部屋を選んでください", "err");
   const rawLimit = parseInt($("metaLimit").value, 10);
-  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 200) : 50;
-  $("metaLimit").value = limit;
+  const limit = Number.isFinite(rawLimit) ? rawLimit : 50;
   const btn = $("metaScanBtn");
   btn.disabled = true;
   setMsg($("metaScanMsg"), "読み込んでいます…");
   try {
-    const r = await api("/api/meta/scan?chatMid=" + encodeURIComponent(chatMid) + "&limit=" + limit);
-    metaLast = r;
+    const r = await metaScan(limit);
     const withMeta = r.messages.filter((m) => m.metadata.length).length;
     setMsg($("metaScanMsg"), r.scanned + " 件中 新しい " + r.returned + " 件を解析（メタデータあり " + withMeta + " 件）", "ok");
-    renderMetaKeys(r.keys);
-    renderMetaList();
   } catch (err) {
     setMsg($("metaScanMsg"), err.message, "err");
   } finally {
@@ -3238,40 +3298,49 @@ $("metaScanBtn").addEventListener("click", async () => {
 
 $("metaFilter").addEventListener("change", renderMetaList);
 
-$("metaSendBtn").addEventListener("click", async () => {
-  const chatMid = chatMidInput.value.trim();
-  if (!isChatMid(chatMid)) return setMsg($("metaSendMsg"), "左の「参加中のオープンチャット」から m... の部屋を選んでください", "err");
+function metaCollectEditor() {
   const text = $("metaSendText").value;
   const raw = $("metaSendJson").value.trim();
   let metadata = {};
   if (raw) {
-    try {
-      metadata = JSON.parse(raw);
-    } catch (e) {
-      return setMsg($("metaSendMsg"), "メタデータの JSON が読めません: " + e.message, "err");
-    }
-    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
-      return setMsg($("metaSendMsg"), 'メタデータは {"KEY": "値"} の JSON オブジェクトにしてください', "err");
-    }
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (e) { throw new Error("メタデータの JSON が読めません: " + e.message); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error('メタデータは {"KEY": "値"} の JSON オブジェクトにしてください');
+    metadata = parsed;
   }
-  if (!text && !Object.keys(metadata).length) return setMsg($("metaSendMsg"), "本文かメタデータのどちらかを入れてください", "err");
+  if (!text && !Object.keys(metadata).length) throw new Error("本文かメタデータのどちらかを入れてください");
+  return { text, metadata };
+}
+
+async function metaSend(chatMid, text, metadata) {
+  const r = await api("/api/meta/send", { chatMid, text, metadata });
+  if (r.echo) {
+    setMsg($("metaSendMsg"), "送信しました。保存された contentMetadata を " + r.echo.metadata.length + " キー読み取れました", "ok");
+    $("metaEcho").appendChild(metaItem(r.echo));
+  } else {
+    setMsg($("metaSendMsg"), "送信しました（保存後の内容は拾えませんでした。「読み込んで解析」を押すと出る場合があります）");
+  }
+  addLog("メタデータ送信", text || "(本文なし)", true);
+  return r;
+}
+
+$("metaSendBtn").addEventListener("click", async () => {
+  let payload;
+  try {
+    const chatMid = metaRequireMid();
+    payload = { chatMid, ...metaCollectEditor() };
+  } catch (err) {
+    return setMsg($("metaSendMsg"), err.message, "err");
+  }
   const btn = $("metaSendBtn");
   btn.disabled = true;
   setMsg($("metaSendMsg"), "送信して、保存された内容を拾い直しています…");
   $("metaEcho").replaceChildren();
   try {
-    const r = await api("/api/meta/send", { chatMid, text, metadata });
-    if (r.echo) {
-      setMsg($("metaSendMsg"), "送信しました。保存された contentMetadata を " + r.echo.metadata.length + " キー読み取れました", "ok");
-      $("metaEcho").appendChild(metaItem(r.echo));
-      addLog("メタデータ送信", text || "(本文なし)", true);
-    } else {
-      setMsg($("metaSendMsg"), "送信しました（保存後の内容は拾えませんでした。「読み込んで解析」を押すと出る場合があります）");
-      addLog("メタデータ送信", text || "(本文なし)", true);
-    }
+    await metaSend(payload.chatMid, payload.text, payload.metadata);
   } catch (err) {
     setMsg($("metaSendMsg"), err.message, "err");
-    addLog("メタデータ送信", text || "(本文なし)", false, err.message);
+    addLog("メタデータ送信", payload.text || "(本文なし)", false, err.message);
   } finally {
     btn.disabled = false;
   }
@@ -3292,9 +3361,407 @@ $("metaTplAllBtn").addEventListener("click", () => {
   setMsg($("metaSendMsg"), "@All の位置に合わせた MENTION を入れました", "ok");
 });
 
+// 先頭にゼロ幅スペースを1個仕込み、その1文字に自分のメンションを被せる（見た目は普通の文）
+$("metaTplZeroBtn").addEventListener("click", () => {
+  const t = $("metaSendText");
+  const ZW = "\u200b";
+  if (!t.value.includes(ZW)) t.value = ZW + (t.value || "テスト");
+  const start = t.value.indexOf(ZW);
+  let obj = {};
+  try {
+    const cur = JSON.parse($("metaSendJson").value.trim() || "{}");
+    if (cur && typeof cur === "object" && !Array.isArray(cur)) obj = cur;
+  } catch {}
+  const pid = metaLast && metaLast.myPid ? metaLast.myPid : "";
+  const entry = { S: String(start), E: String(start + ZW.length), A: "0" };
+  if (pid) entry.M = pid; else entry.M = "自分のpid";
+  obj.MENTION = JSON.stringify({ MENTIONEES: [entry] });
+  $("metaSendJson").value = JSON.stringify(obj, null, 2);
+  setMsg($("metaSendMsg"), pid
+    ? "先頭の不可視文字に自分のメンションを仕込みました"
+    : "先頭の不可視文字に MENTION を仕込みました（M は自分の pid に書き換えてください。先に読み込んで解析すると自動で入ります）", "ok");
+});
+
 $("metaTplClearBtn").addEventListener("click", () => {
   $("metaSendJson").value = "";
   setMsg($("metaSendMsg"), "メタデータを空にしました（contentMetadata なしで送ります）", "ok");
+});
+
+$("metaCopyJsonBtn").addEventListener("click", async () => {
+  if (!metaLast) return setMsg($("metaScanMsg"), "先に「読み込んで解析」を押してください", "err");
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(metaLast, null, 2));
+    showToast("解析結果を JSON でコピーしました");
+  } catch {
+    showToast("コピーできませんでした", true);
+  }
+});
+
+$("metaCliBtn").addEventListener("click", () => openPanel("btcli"));
+
+// ---------- Byakuya Tool CLI ----------
+const CLI_HISTORY_KEY = "lt_btcli_history";
+const CLI_MAX_LINES = 400;
+const CLI_HELP = [
+  ["help", "コマンド一覧を表示"],
+  ["status", "選択中の部屋・プラン・スキャン状態"],
+  ["rooms [検索語]", "参加中の OC 一覧（番号つき）"],
+  ["use <番号|mid|名前>", "操作する部屋を切り替える"],
+  ["scan [件数]", "contentMetadata を読み込んで解析（既定 50・最大 200）"],
+  ["meta scan [件数]", "scan と同じ"],
+  ["meta keys", "出てきたキーの集計"],
+  ["meta ls [件数]", "発言一覧（新しい順・番号 1 が最新）"],
+  ["meta cat <番号>", "発言のメタデータを展開して表示"],
+  ["meta load <番号>", "発言の本文とメタデータを送信欄へ読み込む"],
+  ["meta send [本文] [--data JSON|KEY=値 ...]", "メタデータ付きで送信（無引数は送信欄の内容）"],
+  ["meta tpl all|zero|clear", "テンプレを送信欄へ適用"],
+  ["send <本文> ...", "meta send と同じ"],
+  ["clear", "出力を消す"],
+];
+let cliHistory = [];
+let cliHistPos = 0;
+let cliBannerShown = false;
+let cliRunning = false;
+let cliLastRooms = null;
+try {
+  const h = JSON.parse(localStorage.getItem(CLI_HISTORY_KEY) || "[]");
+  if (Array.isArray(h)) cliHistory = h.filter((x) => typeof x === "string").slice(-100);
+} catch {}
+cliHistPos = cliHistory.length;
+
+function cliScroll() {
+  const out = $("cliOut");
+  out.scrollTop = out.scrollHeight;
+}
+
+function cliAppend(text, cls) {
+  const out = $("cliOut");
+  const div = document.createElement("div");
+  div.className = "cli-line" + (cls ? " " + cls : "");
+  div.textContent = text;
+  out.appendChild(div);
+  while (out.children.length > CLI_MAX_LINES) out.removeChild(out.firstChild);
+  cliScroll();
+  return div;
+}
+
+function cliHelp() {
+  cliAppend("Byakuya Tool CLI — コマンド一覧", "cli-key");
+  for (const [cmd, desc] of CLI_HELP) {
+    const d = document.createElement("div");
+    d.className = "cli-line";
+    const c = document.createElement("span");
+    c.className = "cli-key";
+    c.textContent = cmd;
+    d.append(c, document.createTextNode("  ".repeat(1) + " ".repeat(Math.max(4, 40 - cmd.length)) + desc));
+    $("cliOut").appendChild(d);
+  }
+  while ($("cliOut").children.length > CLI_MAX_LINES) $("cliOut").removeChild($("cliOut").firstChild);
+  cliScroll();
+}
+
+function cliShift(s) {
+  const m = String(s).match(/^\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)(?:\s+|$)/);
+  if (!m) return ["", ""];
+  let tok = m[1];
+  if (tok.length >= 2 && ((tok.startsWith('"') && tok.endsWith('"')) || (tok.startsWith("'") && tok.endsWith("'")))) tok = tok.slice(1, -1);
+  return [tok, s.slice(m[0].length)];
+}
+
+function cliRooms(query) {
+  const q = String(query || "").trim().toLowerCase();
+  const all = Array.isArray(chats) ? chats : [];
+  if (!all.length) return cliAppend("部屋一覧がまだ読み込まれていません（左の一覧の「更新」を押してください）", "cli-dim");
+  const list = all.filter((c) => !q || (c.name || "").toLowerCase().includes(q) || c.mid.toLowerCase().includes(q));
+  if (!list.length) return cliAppend("一致する部屋がありません（rooms で全一覧）", "cli-dim");
+  cliLastRooms = list;
+  const cur = chatMidInput.value.trim();
+  const show = list.slice(0, 40);
+  show.forEach((c, i) => {
+    const mark = c.mid === cur ? "*" : " ";
+    const count = Number.isFinite(c.count) ? " (" + c.count + "人)" : "";
+    cliAppend(mark + String(i + 1).padStart(2, " ") + "  " + (c.name || "(名前なし)") + count, c.mid === cur ? "cli-ok" : "");
+    cliAppend("      " + c.mid, "cli-dim");
+  });
+  if (list.length > show.length) cliAppend("…ほか " + (list.length - show.length) + " 件（検索語で絞ってください）", "cli-dim");
+  cliAppend("use <番号|mid|名前の一部> で切り替え", "cli-dim");
+}
+
+function cliUse(arg) {
+  const a = String(arg || "").trim();
+  if (!a) throw new Error("使い方: use <番号|mid|名前の一部>（rooms で一覧）");
+  let chat = null;
+  if (/^\d+$/.test(a)) {
+    const pool = cliLastRooms && cliLastRooms.length ? cliLastRooms : chats;
+    chat = pool[Number(a) - 1] || null;
+    if (!chat) throw new Error("その番号の部屋はありません（rooms で一覧を確認）");
+  } else if (isChatMid(a)) {
+    chat = chats.find((c) => c.mid === a) || { mid: a, name: "（手入力の ID）" };
+  } else {
+    const q = a.toLowerCase();
+    const hits = chats.filter((c) => (c.name || "").toLowerCase().includes(q));
+    if (!hits.length) throw new Error("一致する部屋がありません: " + a);
+    if (hits.length > 1) {
+      cliAppend("候補が " + hits.length + " 件あります。番号か mid で指定してください:", "cli-dim");
+      for (const c of hits.slice(0, 10)) cliAppend("  " + (c.name || "(名前なし)") + "  " + c.mid, "cli-dim");
+      return;
+    }
+    chat = hits[0];
+  }
+  selectChat(chat);
+  refreshDevRoomTags();
+  cliAppend("部屋を切り替えました: " + (chat.name || "(名前なし)") + "  " + chat.mid, "cli-ok");
+}
+
+async function cliMetaScanCmd(arg) {
+  const lim = parseInt(arg, 10);
+  const n = Number.isFinite(lim) ? lim : (parseInt($("metaLimit").value, 10) || 50);
+  cliAppend("スキャン中…（" + Math.min(Math.max(Math.round(n), 1), 200) + " 件）", "cli-dim");
+  const r = await metaScan(n);
+  const withMeta = r.messages.filter((m) => m.metadata.length).length;
+  cliAppend("scanned=" + r.scanned + " returned=" + r.returned + " withMeta=" + withMeta + " myPid=" + (r.myPid || "(不明)"), "cli-ok");
+  const keys = Object.entries(r.keys || {}).map(([k, c]) => k + "×" + c).join(", ");
+  cliAppend("keys: " + (keys || "(なし)"), "cli-key");
+  if (r.messages.length) cliAppend("meta ls で一覧 / meta cat <番号> で中身 / meta load <番号> で送信欄へ", "cli-dim");
+}
+
+function cliMetaKeysCmd() {
+  if (!metaLast) throw new Error("まだ解析していません。先に meta scan を実行してください");
+  const parts = Object.entries(metaLast.keys || {}).sort((a, b) => b[1] - a[1]);
+  if (!parts.length) return cliAppend("メタデータ付きの発言はありませんでした", "cli-dim");
+  for (const [k, n] of parts) cliAppend("  " + k + " ×" + n, "cli-key");
+}
+
+function cliMetaLsCmd(n) {
+  if (!metaLast) throw new Error("まだ解析していません。先に meta scan を実行してください");
+  const items = metaFilteredItems();
+  if (!items.length) return cliAppend("条件に合う発言がありません", "cli-dim");
+  const max = Number.isFinite(n) && n > 0 ? n : 20;
+  items.slice(0, max).forEach((m, i) => {
+    const keys = m.metadata.map((kv) => kv.key).join(",");
+    const who = m.mine ? "自分" : (m.from || "?");
+    const body = (m.text || "(本文なし)").replace(/\s+/g, " ").slice(0, 70);
+    cliAppend("#" + (i + 1) + " [" + metaTime(m.createdTime) + "] " + who + " CT=" + m.contentType + (keys ? " {" + keys + "}" : "") + " " + body);
+  });
+  if (items.length > max) cliAppend("…全 " + items.length + " 件中 " + max + " 件を表示（meta ls 50 で多く表示）", "cli-dim");
+}
+
+function cliMetaCatCmd(n) {
+  if (!metaLast) throw new Error("まだ解析していません。先に meta scan を実行してください");
+  const items = metaFilteredItems();
+  const m = items[n - 1];
+  if (!m) throw new Error("その番号の発言はありません（1〜" + items.length + "）");
+  cliAppend("#" + n + " " + metaTime(m.createdTime) + " " + (m.mine ? "自分" : (m.from || "?")) + " CT=" + m.contentType, "cli-key");
+  cliAppend("本文: " + (m.text || "(本文なし)"), "cli-ok");
+  if (m.threadMid) cliAppend("threadMid: " + m.threadMid, "cli-dim");
+  if (!m.metadata.length) return cliAppend("contentMetadata なし", "cli-dim");
+  for (const kv of m.metadata) {
+    cliAppend(kv.key + " [" + kv.kind + "] len=" + kv.raw.length, "cli-key");
+    cliAppend(kv.raw.length > 2000 ? kv.raw.slice(0, 2000) + "…" : kv.raw, "cli-pre");
+    if (kv.parsed !== null && kv.parsed !== undefined && kv.kind !== "text") {
+      const pretty = typeof kv.parsed === "string" ? kv.parsed : JSON.stringify(kv.parsed, null, 2);
+      if (pretty !== kv.raw) cliAppend(pretty, "cli-pre");
+    }
+    if (kv.key === "MENTION") {
+      let mention = kv.parsed;
+      if (!mention || typeof mention !== "object") { try { mention = JSON.parse(kv.raw); } catch { mention = null; } }
+      if (mention && Array.isArray(mention.MENTIONEES)) {
+        for (const me of mention.MENTIONEES) {
+          const S = Number(me?.S), E = Number(me?.E);
+          const label = Number.isInteger(S) && Number.isInteger(E) && S >= 0 && E >= S ? "「" + m.text.slice(S, E) + "」" : "(範囲不明)";
+          const who = me?.M !== undefined && me?.M !== null && me.M !== "" ? "M=" + me.M : "M=なし（全員）";
+          cliAppend("  @ " + label + " S=" + (me?.S ?? "") + " E=" + (me?.E ?? "") + " " + who + " A=" + (me?.A ?? "0"), "cli-ok");
+        }
+        if (!mention.MENTIONEES.length) cliAppend("  MENTIONEES は空です", "cli-dim");
+      }
+    }
+  }
+  cliAppend("meta load " + n + " でこの内容を送信欄へ読み込めます", "cli-dim");
+}
+
+async function cliMetaSend(rest) {
+  if (!rest.trim()) {
+    const chatMid = metaRequireMid();
+    const ed = metaCollectEditor();
+    cliAppend("送信欄の内容で送信中…", "cli-dim");
+    const r = await metaSend(chatMid, ed.text, ed.metadata);
+    cliAppend("送信しました: " + (ed.text || "(本文なし)"), "cli-ok");
+    if (r.echo) cliAppend("echo: contentMetadata " + r.echo.metadata.length + " キー", "cli-dim");
+    else cliAppend("echo: 保存後の内容は拾えませんでした", "cli-dim");
+    return;
+  }
+  let text = rest;
+  let dataRaw = "";
+  const m = rest.match(/\s--(?:data|meta|m)\s+/);
+  if (m) {
+    text = rest.slice(0, m.index);
+    dataRaw = rest.slice(m.index + m[0].length).trim();
+  }
+  text = text.trim();
+  if (text.length >= 2 && ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'")))) text = text.slice(1, -1);
+  let metadata = {};
+  if (dataRaw) {
+    let parsed = null;
+    try { parsed = JSON.parse(dataRaw); } catch { parsed = null; }
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      metadata = parsed;
+    } else {
+      let s = dataRaw;
+      while (s.trim()) {
+        const [tok, next] = cliShift(s);
+        if (!tok) break;
+        s = next;
+        const eq = tok.indexOf("=");
+        if (eq <= 0) throw new Error("--data は JSON か KEY=値 の形にしてください: " + tok);
+        const k = tok.slice(0, eq);
+        const v = tok.slice(eq + 1);
+        try {
+          const p = JSON.parse(v);
+          metadata[k] = typeof p === "string" ? p : JSON.stringify(p);
+        } catch {
+          metadata[k] = v;
+        }
+      }
+    }
+  }
+  if (!text && !Object.keys(metadata).length) throw new Error("本文か --data を指定してください");
+  const chatMid = metaRequireMid();
+  cliAppend("送信中…", "cli-dim");
+  const r = await metaSend(chatMid, text, metadata);
+  cliAppend("送信しました: " + (text || "(本文なし)") + (Object.keys(metadata).length ? "  meta=" + Object.keys(metadata).join(",") : ""), "cli-ok");
+  if (r.echo) {
+    cliAppend("echo: contentMetadata " + r.echo.metadata.length + " キー", "cli-dim");
+    for (const kv of r.echo.metadata) cliAppend("  " + kv.key + " [" + kv.kind + "] " + kv.raw.slice(0, 300), "cli-pre");
+  } else {
+    cliAppend("echo: 保存後の内容は拾えませんでした", "cli-dim");
+  }
+}
+
+async function cliExec(line) {
+  const raw = line.trim();
+  if (!raw) return;
+  const [cmdRaw, rest] = cliShift(raw);
+  const cmd = cmdRaw.toLowerCase();
+  if (cmd === "help" || cmd === "?" || cmd === "man") return cliHelp();
+  if (cmd === "clear" || cmd === "cls") { $("cliOut").replaceChildren(); return; }
+  if (cmd === "status") {
+    const mid = chatMidInput.value.trim();
+    const hit = chats.find((c) => c.mid === mid);
+    cliAppend("部屋      : " + (isChatMid(mid) ? (hit ? hit.name : "(手入力)") + "  " + mid : "未選択"), "cli-ok");
+    cliAppend("ログイン  : " + ((statusText && statusText.textContent) || "—"), "cli-dim");
+    cliAppend("プラン    : " + ((PLANS[plan.kind] && PLANS[plan.kind][2]) || plan.kind), "cli-dim");
+    cliAppend("メタ解析  : " + (metaLast ? "scanned=" + metaLast.scanned + " returned=" + metaLast.returned + " keys=" + Object.keys(metaLast.keys || {}).length : "未スキャン"), "cli-dim");
+    return;
+  }
+  if (cmd === "rooms" || cmd === "ls") return cliRooms(rest);
+  if (cmd === "use" || cmd === "cd") return cliUse(rest);
+  if (cmd === "scan") { const [arg] = cliShift(rest); return cliMetaScanCmd(arg); }
+  if (cmd === "send") return cliMetaSend(rest);
+  if (cmd === "meta") {
+    const [sub, rest2] = cliShift(rest);
+    const s = sub.toLowerCase();
+    if (s === "scan") { const [arg] = cliShift(rest2); return cliMetaScanCmd(arg); }
+    if (s === "keys") return cliMetaKeysCmd();
+    if (s === "ls") { const [arg] = cliShift(rest2); return cliMetaLsCmd(parseInt(arg, 10)); }
+    if (s === "cat" || s === "show") {
+      const [arg] = cliShift(rest2);
+      const n = parseInt(arg, 10);
+      if (!Number.isFinite(n) || n < 1) throw new Error("使い方: meta cat <番号>（1 = 最新）");
+      return cliMetaCatCmd(n);
+    }
+    if (s === "load" || s === "use") {
+      const [arg] = cliShift(rest2);
+      const n = parseInt(arg, 10);
+      if (!metaLast) throw new Error("まだ解析していません。先に meta scan を実行してください");
+      const items = metaFilteredItems();
+      const m = items[n - 1];
+      if (!m) throw new Error("その番号の発言はありません（1〜" + items.length + "）");
+      metaLoadToEditor(m);
+      cliAppend("送信欄へ読み込みました: #" + n + " " + (m.text || "(本文なし)").slice(0, 60), "cli-ok");
+      return;
+    }
+    if (s === "send") return cliMetaSend(rest2);
+    if (s === "tpl") {
+      const tpl = rest2.trim().toLowerCase();
+      if (tpl === "all" || tpl === "@all") $("metaTplAllBtn").click();
+      else if (tpl === "zero" || tpl === "invisible" || tpl === "不可視") $("metaTplZeroBtn").click();
+      else if (tpl === "clear" || tpl === "") $("metaTplClearBtn").click();
+      else throw new Error("使い方: meta tpl all|zero|clear");
+      cliAppend("テンプレを送信欄へ適用: " + (tpl || "clear"), "cli-ok");
+      return;
+    }
+    throw new Error("meta のサブコマンドが違います: " + (sub || "(なし)") + "（help で一覧）");
+  }
+  throw new Error("コマンドが見つかりません: " + cmdRaw + "（help で一覧）");
+}
+
+async function cliSubmitLine(line) {
+  const raw = String(line || "").trim();
+  if (!raw || cliRunning) return;
+  cliAppend(raw, "cli-cmd");
+  cliHistory = [...cliHistory.filter((x) => x !== raw), raw].slice(-100);
+  cliHistPos = cliHistory.length;
+  try { localStorage.setItem(CLI_HISTORY_KEY, JSON.stringify(cliHistory)); } catch {}
+  cliRunning = true;
+  const btn = $("cliRunBtn");
+  if (btn) btn.disabled = true;
+  try {
+    await cliExec(raw);
+  } catch (err) {
+    cliAppend("エラー: " + (err && err.message ? err.message : String(err)), "cli-err");
+  } finally {
+    cliRunning = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
+function openCliPanel() {
+  refreshDevRoomTags();
+  if (!cliBannerShown) {
+    cliBannerShown = true;
+    cliAppend("Byakuya Tool CLI v1.0 — " + metaRoomLabel(), "cli-key");
+    cliAppend("help でコマンド一覧。例: rooms → use 1 → meta scan 50 → meta ls → meta cat 1 → meta load 1", "cli-dim");
+  }
+  setTimeout(() => { const el = $("cliInput"); if (el) el.focus(); }, 0);
+}
+
+$("cliForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (cliRunning) return;
+  const input = $("cliInput");
+  const line = input.value;
+  input.value = "";
+  await cliSubmitLine(line);
+});
+$("cliHelpBtn").addEventListener("click", () => {
+  if (!cliRunning) cliHelp();
+  $("cliInput").focus();
+});
+$("cliClearBtn").addEventListener("click", () => {
+  $("cliOut").replaceChildren();
+  $("cliInput").focus();
+});
+$("cliInput").addEventListener("keydown", (e) => {
+  const input = $("cliInput");
+  if (e.key === "ArrowUp") {
+    if (!cliHistory.length) return;
+    e.preventDefault();
+    cliHistPos = Math.max(0, cliHistPos - 1);
+    input.value = cliHistory[cliHistPos] || "";
+  } else if (e.key === "ArrowDown") {
+    if (!cliHistory.length) return;
+    e.preventDefault();
+    cliHistPos = Math.min(cliHistory.length, cliHistPos + 1);
+    input.value = cliHistory[cliHistPos] || "";
+  } else if (e.key === "Tab") {
+    const v = input.value.trim().toLowerCase();
+    if (!v) return;
+    const cand = ["help", "status", "rooms", "use", "scan", "send", "clear", "meta scan", "meta keys", "meta ls", "meta cat", "meta load", "meta send", "meta tpl all", "meta tpl zero", "meta tpl clear"].filter((c) => c.startsWith(v));
+    if (cand.length === 1) {
+      e.preventDefault();
+      input.value = cand[0] + " ";
+    }
+  }
 });
 
 // ---------- ノート検索 ----------
