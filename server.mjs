@@ -1,5 +1,6 @@
 // Byakuya Bot Tool サーバー（管理者ツール対応完全版）
 import http from "node:http";
+import { gunzipSync, inflateSync, inflateRawSync } from "node:zlib";
 import { createHash, randomUUID, randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import QRCode from "qrcode";
 import { readFile, appendFile, mkdir, rm, writeFile, rename } from "node:fs/promises";
@@ -341,7 +342,7 @@ function readRules(rules) {
 // ---------- 管理者ツール（管理・副管理OCのみ） ----------
 // 流れ: prepare（対象を確定し、確認トークンを発行）→ 画面で確認ボタン → execute（トークンで実行）
 const ADMIN_CONFIRM_MS = 2 * 60 * 1000;
-const ADMIN_JOB_INTERVAL_MS = { kick: 1000, notes: 1500, msg: 900, note: 1500 };
+const ADMIN_JOB_INTERVAL_MS = { kick: 1000, notes: 1500, msg: 900, note: 1500, meta: 1200 };
 const ADMIN_MAX_CONSECUTIVE_FAILS = 5;
 const ADMIN_ACTIONS = { kick: "kick", "kick-all": "kick", notes: "notes", "notes-all": "notes", nuke: "nuke" };
 
@@ -466,40 +467,103 @@ async function listSquareMessages(s, chatMid) {
 // ---------- メタデータ解析 ----------
 // contentMetadata の値は JSON 文字列 / Base64 / ただの文字列が混ざる。読める形にほどく。
 const META_VALUE_MAX = 4000;
+const META_DECODE_MAX_DEPTH = 4;
+const META_PRINTABLE_RE = /^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]*$/;
+
+function metaTryBase64(t) {
+  if (t.length < 8 || !/^[A-Za-z0-9+/=_-]+$/.test(t)) return null;
+  try {
+    const b64 = t.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const buf = Buffer.from(padded, "base64");
+    return buf.length ? buf : null;
+  } catch { return null; }
+}
+
+function metaTryHex(t) {
+  if (t.length < 8 || t.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(t)) return null;
+  try { return Buffer.from(t, "hex"); } catch { return null; }
+}
+
+function metaInflateBuffer(buf) {
+  if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+    try { return ["gzip", gunzipSync(buf)]; } catch {}
+  }
+  if (buf.length >= 2 && buf[0] === 0x78 && ((buf[0] << 8) | buf[1]) % 31 === 0) {
+    try { return ["deflate", inflateSync(buf)]; } catch {}
+  }
+  if (buf.length >= 2) {
+    try {
+      const out = inflateRawSync(buf);
+      if (out.length) return ["deflate-raw", out];
+    } catch {}
+  }
+  return null;
+}
+
+function decodeMetaBuffer(buf, depth, chain) {
+  if (!buf || !buf.length) return null;
+  const infl = metaInflateBuffer(buf);
+  if (infl) {
+    const [name, out] = infl;
+    const asText = out.toString("utf8");
+    if (asText && !asText.includes("\uFFFD") && META_PRINTABLE_RE.test(asText)) {
+      return decodeMetaText(asText, depth, [...chain, name]);
+    }
+    return { kind: [...chain, name, "binary"].join("-"), parsed: out.toString("hex").slice(0, 400), layers: [...chain, name], depth };
+  }
+  const text = buf.toString("utf8");
+  if (text && !text.includes("\uFFFD") && META_PRINTABLE_RE.test(text)) {
+    return decodeMetaText(text, depth, chain);
+  }
+  return null;
+}
+
+// JSON / URLエンコード / hex / Base64 / gzip・deflate を、解ける限り繰り返しほどく
+function decodeMetaText(text, depth, chain) {
+  const t = String(text ?? "");
+  const trim = t.trim();
+  if (!trim) return { kind: chain.length ? chain.join("-") + "-text" : "text", parsed: chain.length ? t : null, layers: chain, depth };
+  if (trim.startsWith("{") || trim.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trim);
+      const ch = [...chain, "json"];
+      return { kind: ch.join("-"), parsed, layers: ch, depth };
+    } catch {}
+  }
+  if (depth < META_DECODE_MAX_DEPTH) {
+    if (/%[0-9A-Fa-f]{2}/.test(trim)) {
+      try {
+        const dec = decodeURIComponent(trim);
+        if (dec !== trim) return decodeMetaText(dec, depth + 1, [...chain, "urlencoded"]);
+      } catch {}
+    }
+    const hexBuf = metaTryHex(trim);
+    if (hexBuf) {
+      const r = decodeMetaBuffer(hexBuf, depth + 1, [...chain, "hex"]);
+      if (r) return r;
+    }
+    const b64Buf = metaTryBase64(trim);
+    if (b64Buf) {
+      const r = decodeMetaBuffer(b64Buf, depth + 1, [...chain, "base64"]);
+      if (r) return r;
+    }
+  }
+  return {
+    kind: chain.length ? chain.join("-") + "-text" : "text",
+    parsed: chain.length ? t : null,
+    layers: chain,
+    depth,
+  };
+}
+
 function decodeMetaValue(v) {
-  if (v && typeof v === "object") return { kind: "object", parsed: v };
+  if (v && typeof v === "object") return { kind: "object", parsed: v, layers: [] };
   const s = String(v ?? "");
-  const t = s.trim();
-  if (!t) return { kind: "text", parsed: null };
-  if (t.startsWith("{") || t.startsWith("[")) {
-    try { return { kind: "json", parsed: JSON.parse(t) }; } catch {}
-  }
-  if (/%[0-9A-Fa-f]{2}/.test(t)) {
-    try {
-      const dec = decodeURIComponent(t);
-      if (dec !== t) {
-        if (dec.trim().startsWith("{") || dec.trim().startsWith("[")) {
-          try { return { kind: "urlencoded-json", parsed: JSON.parse(dec) }; } catch {}
-        }
-        return { kind: "urlencoded-text", parsed: dec };
-      }
-    } catch {}
-  }
-  if (t.length >= 8 && /^[A-Za-z0-9+/=_-]+$/.test(t)) {
-    try {
-      const b64 = t.replace(/-/g, "+").replace(/_/g, "/");
-      const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
-      const text = Buffer.from(padded, "base64").toString("utf8");
-      if (text && !text.includes("\uFFFD") && /^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]*$/.test(text)) {
-        const tt = text.trim();
-        if (tt.startsWith("{") || tt.startsWith("[")) {
-          try { return { kind: "base64-json", parsed: JSON.parse(tt) }; } catch {}
-        }
-        return { kind: "base64-text", parsed: text };
-      }
-    } catch {}
-  }
-  return { kind: "text", parsed: null };
+  if (!s.trim()) return { kind: "text", parsed: null, layers: [] };
+  const r = decodeMetaText(s, 0, []);
+  if (r.kind === "text") return { kind: "text", parsed: null, layers: [] };
+  return r;
 }
 
 function scanMessageEntry(sm, evType) {
@@ -512,7 +576,7 @@ function scanMessageEntry(sm, evType) {
   const metadata = Object.keys(metaObj).map((key) => {
     const raw = metaObj[key];
     const dec = decodeMetaValue(raw);
-    return { key, raw: typeof raw === "string" ? raw : JSON.stringify(raw), kind: dec.kind, parsed: dec.parsed ?? null };
+    return { key, raw: typeof raw === "string" ? raw : JSON.stringify(raw), kind: dec.kind, parsed: dec.parsed ?? null, layers: dec.layers ?? [] };
   });
   const created = Number(m.createdTime ?? m.createdAt ?? 0);
   return {
@@ -552,6 +616,189 @@ async function findMetaEcho(base, chatMid, text, wantIds, since) {
     syncToken = next;
   }
   return best;
+}
+
+function parseMentionList(kv) {
+  let m = kv?.parsed;
+  if (!m || typeof m !== "object") {
+    try { m = JSON.parse(kv?.raw ?? ""); } catch { m = null; }
+  }
+  return m && Array.isArray(m.MENTIONEES) ? m.MENTIONEES : null;
+}
+
+// スキャン結果からキー統計・MENTION 集計・未知名キーをまとめる
+function computeMetaStats(messages) {
+  const keyStats = {};
+  const mention = { total: 0, entries: 0, messages: 0, allFlag: 0, invisible: 0, dupPid: 0, outOfRange: 0, sGtE: 0, splitSurrogate: 0, withPid: 0, uniquePids: 0, allRate: 0 };
+  const unknown = {};
+  const pids = new Set();
+  for (const m of messages || []) {
+    const text = String(m?.text ?? "");
+    const ctKey = m?.contentType === null || m?.contentType === undefined ? "null" : String(m.contentType);
+    const sender = m?.mine ? "自分" : (m?.from || "?");
+    for (const kv of m?.metadata || []) {
+      const len = String(kv.raw ?? "").length;
+      let st = keyStats[kv.key];
+      if (!st) st = keyStats[kv.key] = { key: kv.key, count: 0, senders: [], contentTypes: [], minLen: len, maxLen: len, values: {} };
+      st.count++;
+      if (!st.senders.includes(sender)) st.senders.push(sender);
+      if (!st.contentTypes.includes(ctKey)) st.contentTypes.push(ctKey);
+      if (len < st.minLen) st.minLen = len;
+      if (len > st.maxLen) st.maxLen = len;
+      const vkey = kv.raw.length > 120 ? kv.raw.slice(0, 120) + "…" : kv.raw;
+      st.values[vkey] = (st.values[vkey] || 0) + 1;
+
+      if (kv.key === "MENTION") {
+        const list = parseMentionList(kv);
+        if (list) {
+          mention.messages++;
+          mention.entries += list.length;
+          mention.total += list.length;
+          const seenPid = new Set();
+          for (const me of list) {
+            const S = Number(me?.S), E = Number(me?.E);
+            const pid = me?.M === undefined || me?.M === null ? "" : String(me.M);
+            if (String(me?.A ?? "0") === "1") mention.allFlag++;
+            if (S === 0 && E === 1) mention.invisible++;
+            if (pid) {
+              mention.withPid++;
+              pids.add(pid);
+              if (seenPid.has(pid)) mention.dupPid++;
+              seenPid.add(pid);
+            }
+            if (Number.isFinite(S) && Number.isFinite(E)) {
+              if (S > E) mention.sGtE++;
+              if (S < 0 || E > text.length || E < 0) mention.outOfRange++;
+              else if (E > S) {
+                const cS = text.charCodeAt(S), cE = text.charCodeAt(E - 1);
+                if ((cS >= 0xdc00 && cS <= 0xdfff) || (cE >= 0xd800 && cE <= 0xdbff)) mention.splitSurrogate++;
+              }
+            }
+          }
+        }
+      } else {
+        let uk = unknown[kv.key];
+        if (!uk) uk = unknown[kv.key] = { key: kv.key, count: 0, samples: [] };
+        uk.count++;
+        if (uk.samples.length < 5 && !uk.samples.includes(vkey)) uk.samples.push(vkey);
+      }
+    }
+  }
+  for (const st of Object.values(keyStats)) {
+    st.top = Object.entries(st.values).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([value, count]) => ({ value, count }));
+    delete st.values;
+  }
+  mention.uniquePids = pids.size;
+  mention.allRate = mention.entries ? Math.round((mention.allFlag / mention.entries) * 100) : 0;
+  return { keys: keyStats, mention, unknown: Object.values(unknown) };
+}
+
+// 送信前の contentMetadata と、保存後に拾えた echo をキー単位で比べる
+function diffMetaValues(before, echoEntry) {
+  const beforeStr = {};
+  for (const [k, v] of Object.entries(before && typeof before === "object" ? before : {})) {
+    beforeStr[String(k)] = typeof v === "string" ? v : (v === null || v === undefined ? "" : JSON.stringify(v));
+  }
+  const afterStr = {};
+  for (const kv of echoEntry?.metadata || []) afterStr[kv.key] = kv.raw;
+  const survived = [], dropped = [], added = [], changed = [];
+  for (const k of Object.keys(beforeStr)) {
+    if (!(k in afterStr)) dropped.push(k);
+    else if (afterStr[k] !== beforeStr[k]) changed.push({ key: k, before: beforeStr[k], after: afterStr[k] });
+    else survived.push(k);
+  }
+  for (const k of Object.keys(afterStr)) if (!(k in beforeStr)) added.push(k);
+  return {
+    survived, dropped, added, changed,
+    beforeCount: Object.keys(beforeStr).length,
+    afterCount: Object.keys(afterStr).length,
+    echo: !!echoEntry,
+  };
+}
+
+function buildMetaInput(src) {
+  if (src !== undefined && src !== null && (typeof src !== "object" || Array.isArray(src))) {
+    return { error: 'メタデータは {"KEY": "値"} の形で指定してください' };
+  }
+  const entries = Object.entries(src && typeof src === "object" ? src : {});
+  if (entries.length > 30) return { error: "メタデータのキーは 30 個までです" };
+  const contentMetadata = {};
+  for (const [k, v] of entries) {
+    const key = String(k).trim();
+    if (!key || key.length > 100) return { error: "メタデータのキー名が正しくありません（1〜100 文字）" };
+    let val;
+    if (typeof v === "string") val = v;
+    else if (v === null || v === undefined) val = "";
+    else val = JSON.stringify(v);
+    if (val.length > META_VALUE_MAX) return { error: `メタデータ「${key}」の値が長すぎます（${META_VALUE_MAX} 文字まで）` };
+    contentMetadata[key] = val;
+  }
+  return { contentMetadata, entries };
+}
+
+// 1部屋の contentMetadata を集める。syncToken を渡すと前回の続きから差分だけ拾う
+async function scanChatMeta(s, chatMid, opts = {}) {
+  const base = s.client.base ?? s.client;
+  const limit = Number.isInteger(opts.limit) && opts.limit > 0 ? Math.min(opts.limit, 200) : 50;
+  let myPid = "";
+  try {
+    const chat = await s.client.getSquareChat(chatMid);
+    const squareMid = String(chat.raw?.squareMid ?? "");
+    if (squareMid.startsWith("s")) {
+      const sq = await base.square.getSquare({ squareMid });
+      myPid = String(sq?.myMembership?.squareMemberMid ?? "");
+    }
+  } catch {}
+  async function collect(startToken) {
+    const found = new Map();
+    let syncToken = startToken;
+    let failedWithToken = false;
+    for (let page = 0; page < 60 && found.size < 1500; page++) {
+      let r;
+      try { r = await base.square.fetchSquareChatEvents({ squareChatMid: chatMid, syncToken }); }
+      catch (e) {
+        if (startToken) { failedWithToken = true; break; }
+        throw new Error(`メッセージの取得に失敗しました: ${e?.message ?? e}`);
+      }
+      const events = Array.isArray(r?.events) ? r.events : [];
+      for (const ev of events) {
+        const sm = ev?.payload?.sendMessage?.squareMessage ?? ev?.payload?.receiveMessage?.squareMessage;
+        if (!sm) continue;
+        const entry = scanMessageEntry(sm, ev?.type ?? "");
+        if (!entry) continue;
+        entry.mine = !!myPid && entry.from === myPid;
+        if (!found.has(entry.id)) found.set(entry.id, entry);
+      }
+      const next = r?.syncToken;
+      if (!events.length || !next || next === syncToken) {
+        if (next) syncToken = next;
+        break;
+      }
+      syncToken = next;
+    }
+    return { found, syncToken, failedWithToken };
+  }
+  const startToken = typeof opts.syncToken === "string" && opts.syncToken ? opts.syncToken : "";
+  let res = null;
+  let incremental = false;
+  if (startToken) {
+    res = await collect(startToken);
+    if (res.failedWithToken || !res.found) { res = await collect(undefined); res.failedWithToken = false; }
+    else incremental = true;
+  } else {
+    res = await collect(undefined);
+  }
+  delete res.failedWithToken;
+  const all = [...res.found.values()];
+  const messages = all.slice(-limit);
+  const keys = {};
+  for (const m of messages) for (const kv of m.metadata) keys[kv.key] = (keys[kv.key] ?? 0) + 1;
+  const stats = computeMetaStats(messages);
+  return {
+    chatMid, myPid, scanned: all.length, returned: messages.length,
+    incremental, syncToken: res.syncToken || startToken || "",
+    keys, stats, messages,
+  };
 }
 
 function collectSentIds(result) {
@@ -1453,47 +1700,18 @@ const server = http.createServer(async (req, res) => {
     }
 
     // メタデータ解析: 直近の発言から contentMetadata を集めて decode して返す
+    // syncToken を付けると前回の続きから差分だけ拾う（初回や token 失効時は全体を取り直す）
     if (req.method === "GET" && url.pathname === "/api/meta/scan") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
       const chatMid = url.searchParams.get("chatMid") ?? "";
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
       const n = Number(url.searchParams.get("limit"));
       const limit = Number.isInteger(n) && n > 0 ? Math.min(n, 200) : 50;
+      const syncToken = url.searchParams.get("syncToken") ?? "";
+      const noToken = url.searchParams.get("full") === "1";
       try {
-        const base = s.client.base ?? s.client;
-        let myPid = "";
-        try {
-          const chat = await s.client.getSquareChat(chatMid);
-          const squareMid = String(chat.raw?.squareMid ?? "");
-          if (squareMid.startsWith("s")) {
-            const sq = await base.square.getSquare({ squareMid });
-            myPid = String(sq?.myMembership?.squareMemberMid ?? "");
-          }
-        } catch {}
-        const found = new Map();
-        let syncToken;
-        for (let page = 0; page < 60 && found.size < 1500; page++) {
-          let r;
-          try { r = await base.square.fetchSquareChatEvents({ squareChatMid: chatMid, syncToken }); }
-          catch (e) { throw new Error(`メッセージの取得に失敗しました: ${e?.message ?? e}`); }
-          const events = Array.isArray(r?.events) ? r.events : [];
-          for (const ev of events) {
-            const sm = ev?.payload?.sendMessage?.squareMessage ?? ev?.payload?.receiveMessage?.squareMessage;
-            if (!sm) continue;
-            const entry = scanMessageEntry(sm, ev?.type ?? "");
-            if (!entry) continue;
-            entry.mine = !!myPid && entry.from === myPid;
-            if (!found.has(entry.id)) found.set(entry.id, entry);
-          }
-          const next = r?.syncToken;
-          if (!events.length || !next || next === syncToken) break;
-          syncToken = next;
-        }
-        const all = [...found.values()];
-        const messages = all.slice(-limit);
-        const keys = {};
-        for (const m of messages) for (const kv of m.metadata) keys[kv.key] = (keys[kv.key] ?? 0) + 1;
-        return sendJson(res, 200, { chatMid, myPid, scanned: all.length, returned: messages.length, keys, messages });
+        const r = await scanChatMeta(s, chatMid, { limit, syncToken: noToken ? "" : syncToken });
+        return sendJson(res, 200, r);
       } catch (e) {
         return sendJson(res, 500, { error: e?.message ?? String(e) });
       }
@@ -1507,30 +1725,16 @@ const server = http.createServer(async (req, res) => {
       if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
       const text = typeof body?.text === "string" ? body.text : "";
       if (text.length > 500) return sendJson(res, 400, { error: "本文は 500 文字までです" });
-      const src = body?.metadata;
-      if (src !== undefined && src !== null && (typeof src !== "object" || Array.isArray(src))) {
-        return sendJson(res, 400, { error: "メタデータは {\"KEY\": \"値\"} の形で指定してください" });
-      }
-      const entries = Object.entries(src && typeof src === "object" ? src : {});
-      if (entries.length > 30) return sendJson(res, 400, { error: "メタデータのキーは 30 個までです" });
-      const contentMetadata = {};
-      for (const [k, v] of entries) {
-        const key = String(k).trim();
-        if (!key || key.length > 100) return sendJson(res, 400, { error: "メタデータのキー名が正しくありません（1〜100 文字）" });
-        let val;
-        if (typeof v === "string") val = v;
-        else if (v === null || v === undefined) val = "";
-        else val = JSON.stringify(v);
-        if (val.length > META_VALUE_MAX) return sendJson(res, 400, { error: `メタデータ「${key}」の値が長すぎます（${META_VALUE_MAX} 文字まで）` });
-        contentMetadata[key] = val;
-      }
-      if (!text && !entries.length) return sendJson(res, 400, { error: "本文かメタデータのどちらかを入れてください" });
+      const built = buildMetaInput(body?.metadata);
+      if (built.error) return sendJson(res, 400, { error: built.error });
+      const contentMetadata = built.contentMetadata;
+      if (!text && !built.entries.length) return sendJson(res, 400, { error: "本文かメタデータのどちらかを入れてください" });
       const base = s.client.base ?? s.client;
       const startedAt = Date.now();
       let sendResult = null;
       try {
         if (base?.square?.sendMessage) {
-          sendResult = await base.square.sendMessage({ squareChatMid: chatMid, text, ...(entries.length ? { contentMetadata } : {}) });
+          sendResult = await base.square.sendMessage({ squareChatMid: chatMid, text, ...(built.entries.length ? { contentMetadata } : {}) });
         } else {
           const chat = await s.client.getSquareChat(chatMid);
           sendResult = await chat.sendMessage(text);
@@ -1540,7 +1744,136 @@ const server = http.createServer(async (req, res) => {
       }
       let echo = null;
       try { echo = await findMetaEcho(base, chatMid, text, collectSentIds(sendResult), startedAt); } catch {}
-      return sendJson(res, 200, { ok: true, chatMid, sent: { text, contentMetadata }, echo });
+      const diff = diffMetaValues(contentMetadata, echo);
+      return sendJson(res, 200, { ok: true, chatMid, sent: { text, contentMetadata }, echo, diff });
+    }
+
+    // プローブ送信: 1通ずつ送って echo とキー単位で比較。batch で複数パターンをまとめて検証できる
+    if (req.method === "POST" && url.pathname === "/api/meta/probe") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const body = await readJson(req, 512 * 1024);
+      const chatMid = String(body?.chatMid ?? "");
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      const batch = Array.isArray(body?.batch) ? body.batch : [{ label: body?.label ?? "", text: body?.text, metadata: body?.metadata }];
+      if (!batch.length) return sendJson(res, 400, { error: "テスト内容がありません" });
+      if (batch.length > 20) return sendJson(res, 400, { error: "まとめて送れるのは 20 件までです" });
+      const gapMs = Math.min(5000, Math.max(500, Number(body?.intervalMs) || 1200));
+      const base = s.client.base ?? s.client;
+      const results = [];
+      for (let i = 0; i < batch.length; i++) {
+        const item = batch[i] && typeof batch[i] === "object" ? batch[i] : {};
+        const label = String(item.label ?? `#${i + 1}`).slice(0, 80);
+        const text = typeof item.text === "string" ? item.text : "";
+        if (text.length > 500) {
+          results.push({ label, error: `本文は 500 文字までです（${text.length} 文字）`, textLen: text.length });
+          continue;
+        }
+        const built = buildMetaInput(item.metadata);
+        if (built.error) {
+          results.push({ label, error: built.error, textLen: text.length, keys: Object.keys(item.metadata && typeof item.metadata === "object" ? item.metadata : {}).map((k) => k + "(" + (typeof item.metadata[k] === "string" ? item.metadata[k].length : JSON.stringify(item.metadata[k] ?? "").length) + ")" ) });
+          continue;
+        }
+        if (!text && !built.entries.length) { results.push({ label, error: "本文かメタデータのどちらかを入れてください" }); continue; }
+        const startedAt = Date.now();
+        try {
+          let sendResult = null;
+          if (base?.square?.sendMessage) {
+            sendResult = await base.square.sendMessage({ squareChatMid: chatMid, text, ...(built.entries.length ? { contentMetadata: built.contentMetadata } : {}) });
+          } else {
+            const chat = await s.client.getSquareChat(chatMid);
+            sendResult = await chat.sendMessage(text);
+          }
+          let echo = null;
+          try { echo = await findMetaEcho(base, chatMid, text, collectSentIds(sendResult), startedAt); } catch {}
+          const diff = diffMetaValues(built.contentMetadata, echo);
+          results.push({ label, ok: true, text, textLen: text.length, metadata: built.contentMetadata, echo, diff });
+        } catch (e) {
+          results.push({ label, error: `送信に失敗しました: ${e?.message ?? e}`, textLen: text.length });
+        }
+        if (i < batch.length - 1) await sleepMs(gapMs);
+      }
+      return sendJson(res, 200, { ok: true, chatMid, results });
+    }
+
+    // 全管理OCのメタデータを一括スキャン（bulk-note と同じ prepare → run 方式）
+    if (req.method === "POST" && url.pathname === "/api/meta/scan-all/prepare") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      try {
+        const { chats } = await fetchJoined(s.client);
+        const { roles, failed } = await myRolesIn(s, chats);
+        const seen = new Set();
+        const targets = [];
+        for (const c of chats) {
+          const squareMid = c.raw?.squareMid;
+          const chatMid = c.raw?.squareChatMid;
+          if (!squareMid || !chatMid || !String(squareMid).startsWith("s")) continue;
+          const role = roles.get(squareMid);
+          if ((role === 1 || role === 2) && !seen.has(chatMid)) {
+            seen.add(chatMid);
+            targets.push({ id: chatMid, squareMid, name: c.raw?.name || "(名前なし)" });
+          }
+        }
+        if (targets.length === 0) return sendJson(res, 400, { error: "あなたが管理者・副管理者のOCが見つかりませんでした" });
+        s.bulkMeta = { token: randomUUID(), targets, expires: Date.now() + 120000 };
+        return sendJson(res, 200, { count: targets.length, names: targets.slice(0, 10).map((t) => t.name), failed, token: s.bulkMeta.token });
+      } catch (e) {
+        return sendJson(res, 500, { error: `対象OCの取得に失敗しました: ${e?.message ?? e}` });
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/meta/scan-all/run") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const runBody = await readJson(req).catch(() => ({}));
+      const bm = s.bulkMeta;
+      if (!bm || bm.token !== (runBody && runBody.token) || Date.now() > bm.expires) {
+        s.bulkMeta = null;
+        return sendJson(res, 400, { error: "確認の有効期限が切れました。もう一度やり直してください" });
+      }
+      const items = bm.targets;
+      s.bulkMeta = null;
+      const aggregate = {
+        chats: 0, messages: 0, withMeta: 0, failed: 0,
+        keys: {}, unknown: {},
+        mention: { entries: 0, allFlag: 0, invisible: 0, dupPid: 0, outOfRange: 0, sGtE: 0, splitSurrogate: 0, withPid: 0, uniquePids: 0 },
+      };
+      const worker = async (item) => {
+        try {
+          const r = await scanChatMeta(s, item.id, { limit: 200 });
+          aggregate.chats++;
+          aggregate.messages += r.returned;
+          aggregate.withMeta += r.messages.filter((m) => m.metadata.length).length;
+          for (const [k, st] of Object.entries(r.stats.keys)) {
+            const cur = aggregate.keys[k] || (aggregate.keys[k] = { key: k, count: 0, chats: [], senders: [], minLen: st.minLen, maxLen: st.maxLen, top: {} });
+            cur.count += st.count;
+            if (!cur.chats.includes(item.name)) cur.chats.push(item.name);
+            for (const sd of st.senders) if (!cur.senders.includes(sd)) cur.senders.push(sd);
+            cur.minLen = Math.min(cur.minLen, st.minLen);
+            cur.maxLen = Math.max(cur.maxLen, st.maxLen);
+            for (const t of st.top || []) {
+              const tk = t.value.length > 120 ? t.value.slice(0, 120) + "…" : t.value;
+              cur.top[tk] = (cur.top[tk] || 0) + t.count;
+            }
+          }
+          for (const uk of r.stats.unknown) {
+            let cur = aggregate.unknown[uk.key];
+            if (!cur) cur = aggregate.unknown[uk.key] = { key: uk.key, count: 0, samples: [] };
+            cur.count += uk.count;
+            for (const sample of uk.samples) if (cur.samples.length < 5 && !cur.samples.includes(sample)) cur.samples.push(sample);
+          }
+          const mt = r.stats.mention;
+          for (const k of ["entries", "allFlag", "invisible", "dupPid", "outOfRange", "sGtE", "splitSurrogate", "withPid"]) aggregate.mention[k] += mt[k] || 0;
+          aggregate.mention.uniquePids += mt.uniquePids || 0;
+        } catch (e) {
+          aggregate.failed++;
+          throw e;
+        }
+      };
+      try {
+        const job = startJob(s, "meta", items, worker, { label: "全管理OCメタ解析", aggregate });
+        return sendJson(res, 200, { id: job.id, total: items.length });
+      } catch (e) {
+        return sendJson(res, e?.status ?? 500, { error: String(e?.message ?? e) });
+      }
     }
 
     if (req.method === "GET" && url.pathname === "/api/chats") {

@@ -1101,10 +1101,46 @@
             <option value="mention">MENTION がある発言だけ</option>
           </select>
         </label>
+        <label class="burst-field">キー・値の検索
+          <span class="field-help">部分一致（本文・キー・値）</span>
+          <input id="metaSearch" type="search" placeholder="例: POLL / @All" autocomplete="off">
+        </label>
+        <label class="burst-field">送信者
+          <span class="field-help">自分 / pid の一部</span>
+          <input id="metaSender" type="search" placeholder="自分 or pid" autocomplete="off">
+        </label>
+        <label class="burst-field">CT
+          <span class="field-help">contentType</span>
+          <select id="metaCt"><option value="">すべての CT</option></select>
+        </label>
+        <label class="meta-full-chk"><input id="metaFullChk" type="checkbox"> 全体を読み直す</label>
         <button id="metaScanBtn" class="btn send" type="button">読み込んで解析</button>
       </div>
       <p id="metaScanMsg" class="msg" role="status" aria-live="polite"></p>
+      <div id="metaSnapInfo" class="meta-snap"></div>
+      <div class="meta-auto-row">
+        <button id="metaProbeBtn" class="btn ghost small" type="button">プローブ（MENTION+3キー）</button>
+        <button id="metaBoundaryBtn" class="btn ghost small" type="button">境界値テスト</button>
+        <button id="metaMentionTestBtn" class="btn ghost small" type="button">MENTIONパターン一括</button>
+        <button id="metaBulkBtn" class="btn ghost small" type="button">全管理OC一括スキャン</button>
+        <button id="metaBulkStopBtn" class="btn ghost small hidden" type="button">停止</button>
+      </div>
+      <p id="metaAutoMsg" class="msg" role="status" aria-live="polite"></p>
+      <div id="metaProbeOut" class="meta-probe-out"></div>
+      <div id="metaBulkOut" class="meta-bulk-out"></div>
       <div id="metaKeys" class="meta-keys"></div>
+      <details class="meta-fold" id="metaMentionBox" open>
+        <summary>MENTION 集計パネル</summary>
+        <div id="metaMentionStats" class="meta-mention-stats"></div>
+      </details>
+      <details class="meta-fold" id="metaStatsBox" open>
+        <summary>キー統計テーブル</summary>
+        <div id="metaStats" class="meta-stats"></div>
+      </details>
+      <details class="meta-fold" id="metaUnknownBox">
+        <summary>未知名キーダッシュボード（MENTION 以外）</summary>
+        <div id="metaUnknown" class="meta-unknown"></div>
+      </details>
       <div id="metaList" class="meta-list"></div>
     </div>
 
@@ -1113,9 +1149,17 @@
       <label class="field-label">本文（500 文字まで）
         <textarea id="metaSendText" rows="2" maxlength="500" placeholder="例: @All テスト"></textarea>
       </label>
+      <div id="metaMentionView" class="meta-mention-view"></div>
       <label class="field-label">contentMetadata（JSON オブジェクト）
         <textarea id="metaSendJson" rows="7" spellcheck="false" placeholder='{"MENTION": "{\"MENTIONEES\":[{\"S\":\"0\",\"E\":\"4\",\"A\":\"1\"}]}"}'></textarea>
       </label>
+      <div class="meta-tpl-save">
+        <input id="metaTplName" type="text" maxlength="40" placeholder="テンプレ名（保存用）" autocomplete="off">
+        <button id="metaTplSaveBtn" class="btn ghost small" type="button">保存</button>
+        <select id="metaTplSel" aria-label="保存したテンプレ"><option value="">保存したテンプレ…</option></select>
+        <button id="metaTplLoadBtn" class="btn ghost small" type="button">読込</button>
+        <button id="metaTplDelBtn" class="btn ghost small" type="button">削除</button>
+      </div>
       <div class="compose-foot meta-tpl-row">
         <button id="metaTplAllBtn" class="btn ghost small" type="button">テンプレ: @All</button>
         <button id="metaTplZeroBtn" class="btn ghost small" type="button">テンプレ: 不可視@</button>
@@ -1123,6 +1167,7 @@
         <button id="metaSendBtn" class="btn send" type="button">送って解析</button>
       </div>
       <p id="metaSendMsg" class="msg" role="status" aria-live="polite"></p>
+      <div id="metaEchoDiff" class="meta-diff"></div>
       <div id="metaEcho" class="meta-list"></div>
     </div>
   </div>
