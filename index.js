@@ -3954,12 +3954,15 @@ function metaRoomLabel() {
 }
 
 function refreshDevRoomTags() {
+  const mid = chatMidInput.value.trim();
+  const on = isChatMid(mid);
   for (const id of ["metaRoomTag", "cliRoom"]) {
     const el = $(id);
-    if (el) el.textContent = metaRoomLabel();
+    if (!el) continue;
+    el.textContent = metaRoomLabel();
+    if (id === "cliRoom") el.classList.toggle("cli-room-on", on);
   }
-  const mid = chatMidInput.value.trim();
-  cliCwd = isChatMid(mid) ? mid : null;
+  cliCwd = on ? mid : null;
   renderCliPrompt();
 }
 
@@ -5033,6 +5036,10 @@ $("cliHelpBtn").addEventListener("click", () => {
 $("cliClearBtn").addEventListener("click", () => {
   $("cliOut").replaceChildren();
   $("cliInput").focus();
+});
+$("cliOut").addEventListener("click", () => {
+  const sel = typeof window.getSelection === "function" ? String(window.getSelection() || "") : "";
+  if (!sel.trim()) $("cliInput").focus();
 });
 $("cliInput").addEventListener("keydown", (e) => {
   const input = $("cliInput");

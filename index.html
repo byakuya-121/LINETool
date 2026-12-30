@@ -1179,17 +1179,23 @@
       <span class="cli-title">byakuya@linetool: <span class="cli-title-path" id="cliTitlePath">~</span> — bash</span>
       <span class="cli-room" id="cliRoom">部屋: 未選択</span>
       <div class="cli-head-tools">
-        <button id="cliHelpBtn" class="btn ghost small" type="button">help</button>
-        <button id="cliClearBtn" class="btn ghost small" type="button">clear</button>
+        <button id="cliHelpBtn" class="btn ghost small" type="button" title="コマンド一覧">help</button>
+        <button id="cliClearBtn" class="btn ghost small" type="button" title="画面をクリア (Ctrl+L)">clear</button>
       </div>
     </div>
     <div class="cli-body">
       <div id="cliOut" class="cli-out" role="log" aria-live="polite"></div>
       <form id="cliForm" class="cli-form" autocomplete="off">
         <span class="cli-ps1" id="cliPs1" aria-hidden="true"><span class="ps-user">byakuya@linetool</span><span class="ps-colon">:</span><span class="ps-path" id="cliPs1Path">~</span><span class="ps-sig">$</span></span>
-        <input id="cliInput" class="cli-input" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Byakuya Tool CLI コマンド" placeholder="help｜↑↓ 履歴・Tab 補完・Ctrl+L クリア">
-        <button id="cliRunBtn" class="btn send small" type="submit" title="実行 (Enter)">⏎</button>
+        <input id="cliInput" class="cli-input" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Byakuya Tool CLI コマンド" placeholder="help でコマンド一覧">
+        <button id="cliRunBtn" class="cli-run" type="submit" title="実行 (Enter)" aria-label="実行">↵</button>
       </form>
+    </div>
+    <div class="cli-status">
+      <span class="cli-status-mode">bash</span>
+      <span>UTF-8</span>
+      <span class="cli-status-sep"></span>
+      <span class="cli-status-keys"><kbd>↑↓</kbd>履歴<kbd>Tab</kbd>補完<kbd>Ctrl+L</kbd>クリア</span>
     </div>
   </div>
 </section>
