@@ -3346,122 +3346,299 @@ function fillMetaCtOptions(messages) {
   sel.value = cts.includes(keep) ? keep : "";
 }
 
+function xlColLetter(i) {
+  let s = "";
+  let n = i;
+  do {
+    s = String.fromCharCode(65 + (n % 26)) + s;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return s;
+}
+
+// セルの見た目を1つ入れる: 文字列 / { text, cls, title } / { node }
+function xlPutItem(td, it) {
+  if (it === null || it === undefined) return;
+  if (typeof it !== "object") {
+    const span = document.createElement("span");
+    span.textContent = String(it);
+    td.appendChild(span);
+    return;
+  }
+  if (it.node) {
+    td.appendChild(it.node);
+    return;
+  }
+  const span = document.createElement("span");
+  span.textContent = String(it.text === undefined || it.text === null ? "" : it.text);
+  if (it.cls) span.className = it.cls;
+  if (it.title) span.title = it.title;
+  td.appendChild(span);
+}
+
+// Excel風の表: 上に列記号 A B C…、左に行番号、1マスずつ罫線で区切る
+function xlTable(opts) {
+  const columns = opts.columns || [];
+  const rows = opts.rows || [];
+  const wrap = document.createElement("div");
+  wrap.className = "xl-wrap" + (opts.wrapClass ? " " + opts.wrapClass : "");
+  const table = document.createElement("table");
+  table.className = "xl" + (opts.className ? " " + opts.className : "");
+  const thead = document.createElement("thead");
+  const trL = document.createElement("tr");
+  trL.className = "xl-letters";
+  const cornerL = document.createElement("th");
+  cornerL.className = "xl-corner";
+  cornerL.setAttribute("aria-hidden", "true");
+  trL.appendChild(cornerL);
+  columns.forEach((c, i) => {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.className = "xl-colhead" + (c.num ? " num" : "");
+    th.setAttribute("aria-hidden", "true");
+    th.textContent = xlColLetter(i);
+    trL.appendChild(th);
+  });
+  thead.appendChild(trL);
+  const trH = document.createElement("tr");
+  trH.className = "xl-heads";
+  const cornerH = document.createElement("th");
+  cornerH.className = "xl-corner";
+  cornerH.setAttribute("aria-hidden", "true");
+  trH.appendChild(cornerH);
+  columns.forEach((c) => {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.className = (c.num ? "num" : "") + (c.cls ? " " + c.cls : "");
+    th.textContent = c.label;
+    if (c.title) th.title = c.title;
+    trH.appendChild(th);
+  });
+  thead.appendChild(trH);
+  table.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  rows.forEach((row, ri) => {
+    const tr = document.createElement("tr");
+    const rh = document.createElement("th");
+    rh.scope = "row";
+    rh.className = "xl-rownum";
+    rh.textContent = String(ri + 1);
+    tr.appendChild(rh);
+    columns.forEach((c, ci) => {
+      const spec = row[ci];
+      const td = document.createElement("td");
+      let cls = c.num ? "num" : "";
+      if (spec && typeof spec === "object" && !Array.isArray(spec)) {
+        if (spec.cls && !spec.node) cls = (cls ? cls + " " : "") + spec.cls;
+        if (spec.title) td.title = spec.title;
+      }
+      td.className = cls;
+      if (spec === null || spec === undefined) {
+        // 空セル
+      } else if (Array.isArray(spec)) {
+        for (const it of spec) xlPutItem(td, it);
+      } else if (typeof spec === "object" && spec.node) {
+        td.appendChild(spec.node);
+      } else if (typeof spec === "object" && spec.items) {
+        for (const it of spec.items) xlPutItem(td, it);
+      } else if (typeof spec === "object") {
+        xlPutItem(td, spec);
+      } else {
+        td.textContent = String(spec);
+      }
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+// 数字をまとめたマス目（KPIストリップ）
+function fillKpiGrid(el, items) {
+  if (!el) return;
+  el.replaceChildren();
+  el.className = "xl-kpis";
+  for (const it of items || []) {
+    const label = it[0];
+    const val = it[1];
+    const cls = it[2] || "";
+    const title = it[3] || "";
+    const cell = document.createElement("div");
+    cell.className = "xl-kpi" + (cls ? " " + cls : "");
+    if (title) cell.title = title;
+    const lb = document.createElement("span");
+    lb.className = "xl-kpi-label";
+    lb.textContent = String(label);
+    const v = document.createElement("span");
+    v.className = "xl-kpi-val";
+    v.textContent = String(val);
+    cell.append(lb, v);
+    el.appendChild(cell);
+  }
+}
+
+function metaPct(n, d) {
+  const num = Number(n) || 0;
+  const den = Number(d) || 0;
+  if (den <= 0) return "—";
+  return Math.round((num / den) * 100) + "%";
+}
+
+// 割合バー付きのマス（表の中のグラフ）
+function xlBarCell(n, denom, text, warn) {
+  const wrap = document.createElement("div");
+  wrap.className = "xl-bar" + (warn ? " warn" : "");
+  const track = document.createElement("span");
+  const fill = document.createElement("i");
+  fill.style.width = Math.min(100, Math.round(((Number(n) || 0) / Math.max(1, Number(denom) || 0)) * 100)) + "%";
+  track.appendChild(fill);
+  const num = document.createElement("b");
+  num.textContent = text;
+  wrap.append(track, num);
+  return wrap;
+}
+
 function renderMetaAnalytics(messages) {
   const stats = metaComputeStats(messages);
-  // MENTION 集計パネル
+  const items = Array.isArray(messages) ? messages : [];
+  const keyList = Object.values(stats.keys).sort((a, b) => b.count - a.count);
+  const withMeta = items.filter((m) => m && Array.isArray(m.metadata) && m.metadata.length > 0).length;
+  // サマリー（数字をまとめたマス）
+  fillKpiGrid($("metaSummary"), [
+    ["発言", items.length, "", "解析の対象になった発言の数"],
+    ["メタデータ付き", withMeta, "accent2", "contentMetadata が1個以上ある発言の数"],
+    ["キーの種類", keyList.length, "", "出てきたキーの種類数"],
+    ["MENTION 付き", stats.mention.messages, "accent2", "MENTION が付いている発言の数"],
+    ["未知名キー", stats.unknown.length, stats.unknown.length ? "warn" : "", "MENTION 以外のキーの種類数"],
+  ]);
+  // MENTION 集計パネル（Excel風の表）
   const ms = $("metaMentionStats");
   if (ms) {
     ms.replaceChildren();
     const mt = stats.mention;
-    const rows = [
-      ["MENTION エントリ", mt.entries, mt.entries, false],
-      ["@All（A=1）", mt.allFlag, mt.allRate + "%", mt.allFlag > 0],
-      ["不可視@（S=0 E=1）", mt.invisible, "", false],
-      ["同一 pid 重複", mt.dupPid, "", mt.dupPid > 0],
-      ["範囲外 E / S<0", mt.outOfRange, "", mt.outOfRange > 0],
-      ["S > E（反転）", mt.sGtE, "", mt.sGtE > 0],
-      ["サロゲート分断", mt.splitSurrogate, "", mt.splitSurrogate > 0],
-      ["M 付き / ユニーク pid", mt.withPid, mt.uniquePids + " 人", false],
-      ["MENTION 付き発言", mt.messages, "", false],
-    ];
-    const denom = Math.max(1, mt.entries, mt.withPid);
     if (!mt.entries) {
       const p = document.createElement("p");
       p.className = "find-meta";
       p.textContent = "MENTION はまだありません";
       ms.appendChild(p);
     } else {
-      for (const [label, n, extra, warn] of rows) {
-        const row = document.createElement("div");
-        row.className = "meta-ms-row" + (warn ? " warn" : "");
-        const lb = document.createElement("span");
-        lb.className = "meta-ms-label";
-        lb.textContent = label;
-        const bar = document.createElement("span");
-        bar.className = "meta-ms-bar";
-        const fill = document.createElement("i");
-        fill.style.width = Math.min(100, Math.round((Number(n) || 0) / denom * 100)) + "%";
-        bar.appendChild(fill);
-        const val = document.createElement("span");
-        val.className = "meta-ms-val";
-        val.textContent = String(n) + (extra ? " " + extra : "");
-        row.append(lb, bar, val);
-        ms.appendChild(row);
-      }
+      const rows = [
+        ["MENTION エントリ", mt.entries, xlBarCell(mt.entries, mt.entries, "100%", false), "メンション指定（S/E の組）の合計"],
+        ["@All（A=1）", mt.allFlag, xlBarCell(mt.allFlag, mt.entries, mt.allRate + "%", false), "全員メンションの指定数と割合"],
+        ["不可視@（S=0 E=1）", mt.invisible, xlBarCell(mt.invisible, mt.entries, metaPct(mt.invisible, mt.entries), false), "見えない1文字に@を被せたもの"],
+        ["同一 pid 重複", mt.dupPid, xlBarCell(mt.dupPid, Math.max(1, mt.withPid), metaPct(mt.dupPid, Math.max(1, mt.withPid)), mt.dupPid > 0), "同じ人を1通で複数回@した数"],
+        ["範囲外 E / S<0", mt.outOfRange, xlBarCell(mt.outOfRange, mt.entries, metaPct(mt.outOfRange, mt.entries), mt.outOfRange > 0), "本文の外を指している指定"],
+        ["S > E（反転）", mt.sGtE, xlBarCell(mt.sGtE, mt.entries, metaPct(mt.sGtE, mt.entries), mt.sGtE > 0), "開始と終了が逆になっている指定"],
+        ["サロゲート分断", mt.splitSurrogate, xlBarCell(mt.splitSurrogate, mt.entries, metaPct(mt.splitSurrogate, mt.entries), mt.splitSurrogate > 0), "絵文字の途中で切れている指定"],
+        ["M 付き", mt.withPid, xlBarCell(mt.withPid, mt.entries, metaPct(mt.withPid, mt.entries), false), "相手の pid が指定されている数"],
+        ["ユニーク pid", mt.uniquePids, xlBarCell(mt.uniquePids, Math.max(1, mt.withPid), mt.uniquePids + " 人", false), "重複を除いた相手の人数"],
+        ["MENTION 付き発言", mt.messages, xlBarCell(mt.messages, items.length, metaPct(mt.messages, items.length), false), "MENTION が付いている発言の数"],
+      ];
+      const tableRows = rows.map((r) => {
+        const isWarn = r[2] && r[2].className && r[2].className.indexOf("warn") >= 0;
+        const numCls = [Number(r[1]) > 0 ? "" : "zero", isWarn ? "warn" : ""].filter(Boolean).join(" ");
+        const numCell = numCls ? { text: String(r[1]), cls: numCls } : String(r[1]);
+        return [
+          { text: r[0], cls: "xl-name" },
+          numCell,
+          { node: r[2] },
+          { text: r[3], cls: "xl-note" },
+        ];
+      });
+      ms.appendChild(xlTable({
+        columns: [
+          { label: "項目" },
+          { label: "件数", num: true, title: "数えた数" },
+          { label: "割合", title: "棒グラフとパーセント" },
+          { label: "意味", title: "何を数えているか" },
+        ],
+        rows: tableRows,
+      }));
     }
   }
-  // キー統計テーブル
+  // キー統計テーブル（Excel風）
   const stEl = $("metaStats");
   if (stEl) {
     stEl.replaceChildren();
-    const list = Object.values(stats.keys).sort((a, b) => b.count - a.count);
-    if (!list.length) {
+    if (!keyList.length) {
       const p = document.createElement("p");
       p.className = "find-meta";
       p.textContent = "メタデータ付きの発言はありません";
       stEl.appendChild(p);
     } else {
-      const table = document.createElement("table");
-      const thead = document.createElement("thead");
-      const hr = document.createElement("tr");
-      for (const h of ["キー", "出現", "送信者", "CT", "長さ", "最頻値"]) {
-        const th = document.createElement("th");
-        th.textContent = h;
-        hr.appendChild(th);
-      }
-      thead.appendChild(hr);
-      const tbody = document.createElement("tbody");
-      for (const st of list) {
-        const tr = document.createElement("tr");
-        const cells = [
-          st.key,
+      const rows = keyList.map((st) => {
+        const senders = st.senders || [];
+        const cts = st.contentTypes || [];
+        const topItems = (st.top || []).map((t) => ({
+          text: "×" + t.count + " " + metaClip(t.value, 48),
+          cls: "xl-tag",
+          title: t.value,
+        }));
+        return [
+          { text: st.key, cls: "key-cell", title: st.key },
           String(st.count),
-          st.senders.slice(0, 3).join(", ") + (st.senders.length > 3 ? "…" : ""),
-          st.contentTypes.join(", "),
+          senders.length
+            ? senders.slice(0, 3).map((sd, i) => ({
+                text: (i ? " / " : "") + (sd === "自分" ? "自分" : metaClip(sd, 16)),
+                cls: "xl-pid",
+                title: sd,
+              }))
+            : { text: "—", cls: "zero" },
+          cts.length ? cts.map((ct) => ({ text: ct, cls: "xl-tag" })) : { text: "—", cls: "zero" },
           st.minLen === st.maxLen ? String(st.minLen) : st.minLen + "〜" + st.maxLen,
-          st.top.map((t) => "×" + t.count + " " + metaClip(t.value, 48)).join(" / "),
+          topItems.length ? topItems : { text: "—", cls: "zero" },
         ];
-        cells.forEach((text, i) => {
-          const td = document.createElement("td");
-          if (i === 0) td.className = "mono";
-          td.textContent = text;
-          tr.appendChild(td);
-        });
-        tbody.appendChild(tr);
-      }
-      table.append(thead, tbody);
-      stEl.appendChild(table);
+      });
+      stEl.appendChild(xlTable({
+        columns: [
+          { label: "キー", title: "contentMetadata のキー名" },
+          { label: "出現", num: true, title: "このキーが出てきた回数" },
+          { label: "送信者", title: "このキーを付けた人（最大3人。マウスを乗せると全部見える）" },
+          { label: "CT", title: "contentType（発言の種類）" },
+          { label: "長さ", num: true, title: "値の文字数の最小〜最大" },
+          { label: "最頻値", title: "よく出てくる値と回数（最大3つ）" },
+        ],
+        rows,
+      }));
     }
   }
-  // 未知名キー
+  // 未知名キー（Excel風）
   const un = $("metaUnknown");
   if (un) {
     un.replaceChildren();
-    const list = stats.unknown.slice().sort((a, b) => b.count - a.count);
-    if (!list.length) {
+    const ulist = stats.unknown.slice().sort((a, b) => b.count - a.count);
+    if (!ulist.length) {
       const p = document.createElement("p");
       p.className = "find-meta";
       p.textContent = "MENTION 以外のキーはまだ見つかっていません";
       un.appendChild(p);
     } else {
-      for (const uk of list) {
-        const row = document.createElement("div");
-        row.className = "meta-unknown-row";
-        const name = document.createElement("span");
-        name.className = "meta-chip";
-        name.textContent = uk.key + " ×" + uk.count;
-        row.appendChild(name);
-        for (const sample of uk.samples) {
+      const rows = ulist.map((uk) => {
+        const btns = (uk.samples || []).map((sample) => {
           const b = document.createElement("button");
           b.type = "button";
           b.className = "meta-sample";
           b.title = "押すとテスト送信の JSON にこのキーと値を入れる";
           b.textContent = metaClip(sample, 60);
           b.addEventListener("click", () => metaAddKeyToEditor(uk.key, sample));
-          row.appendChild(b);
-        }
-        un.appendChild(row);
-      }
+          return { node: b };
+        });
+        return [
+          { text: uk.key, cls: "key-cell", title: uk.key },
+          String(uk.count),
+          btns.length ? btns : { text: "—", cls: "zero" },
+        ];
+      });
+      un.appendChild(xlTable({
+        columns: [
+          { label: "未知名キー", title: "MENTION 以外のキー" },
+          { label: "出現", num: true, title: "このキーが出てきた回数" },
+          { label: "サンプル値（押すと右の送信欄に入る）", title: "実際に部屋で使われていた値" },
+        ],
+        rows,
+      }));
     }
   }
   if ($("metaUnknownBox")) {
@@ -3623,12 +3800,23 @@ function renderMetaBulkAggregate(agg) {
   if (!out) return;
   out.replaceChildren();
   if (!agg) return;
+  const mt = agg.mention || {};
   const head = document.createElement("div");
   head.className = "diff-head";
-  const mt = agg.mention || {};
-  head.textContent = "全管理OC " + (agg.chats || 0) + " 部屋 / 発言 " + (agg.messages || 0) + " 件（メタあり " + (agg.withMeta || 0) + "）・失敗 " + (agg.failed || 0) +
-    " ・MENTION " + (mt.entries || 0) + "（@All " + (mt.allFlag || 0) + " / 不可視 " + (mt.invisible || 0) + " / 重複 " + (mt.dupPid || 0) + "）";
+  head.textContent = "全管理OCの横断ランキング";
   out.appendChild(head);
+  const kpi = document.createElement("div");
+  fillKpiGrid(kpi, [
+    ["部屋", agg.chats || 0, "", "スキャンした管理OCの数"],
+    ["発言", agg.messages || 0, "accent2", "読んだ発言の合計"],
+    ["メタあり", agg.withMeta || 0, "accent2", "contentMetadata が付いていた発言"],
+    ["失敗", agg.failed || 0, agg.failed ? "warn" : "", "読み込みに失敗した部屋"],
+    ["MENTION", mt.entries || 0, "", "メンション指定の合計"],
+    ["@All", mt.allFlag || 0, "", "@All（A=1）の数"],
+    ["不可視@", mt.invisible || 0, "", "S=0 E=1 の数"],
+    ["重複 pid", mt.dupPid || 0, mt.dupPid ? "warn" : "", "同じ人を1通で複数回@した数"],
+  ]);
+  out.appendChild(kpi);
   const keys = Object.values(agg.keys || {}).sort((a, b) => b.count - a.count);
   if (!keys.length) {
     const p = document.createElement("p");
@@ -3637,27 +3825,33 @@ function renderMetaBulkAggregate(agg) {
     out.appendChild(p);
     return;
   }
-  const table = document.createElement("table");
-  table.className = "meta-bulk-table";
-  const hr = document.createElement("tr");
-  for (const h of ["キー", "合計", "部屋数", "送信者", "長さ", "最頻値"]) {
-    const th = document.createElement("th");
-    th.textContent = h;
-    hr.appendChild(th);
-  }
-  table.appendChild(hr);
-  for (const k of keys) {
-    const top = k.top && !Array.isArray(k.top) ? Object.entries(k.top).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([v, c]) => "×" + c + " " + metaClip(v, 40)).join(" / ") : "";
-    const tr = document.createElement("tr");
-    const cells = [k.key, String(k.count), String((k.chats || []).length), ((k.senders || []).slice(0, 2).join(", ") + ((k.senders || []).length > 2 ? "…" : "")), k.minLen === k.maxLen ? String(k.minLen) : k.minLen + "〜" + k.maxLen, top];
-    for (const text of cells) {
-      const td = document.createElement("td");
-      td.textContent = text;
-      tr.appendChild(td);
-    }
-    table.appendChild(tr);
-  }
-  out.appendChild(table);
+  const rows = keys.map((k) => {
+    const topEntries = k.top && !Array.isArray(k.top) ? Object.entries(k.top).sort((a, b) => b[1] - a[1]).slice(0, 2) : [];
+    const topItems = topEntries.map(([v, c]) => ({ text: "×" + c + " " + metaClip(v, 40), cls: "xl-tag", title: v }));
+    const senders = k.senders || [];
+    return [
+      { text: k.key, cls: "key-cell", title: k.key },
+      String(k.count),
+      String((k.chats || []).length),
+      senders.length
+        ? senders.slice(0, 2).map((sd, i) => ({ text: (i ? " / " : "") + (sd === "自分" ? "自分" : metaClip(sd, 16)), cls: "xl-pid", title: sd }))
+        : { text: "—", cls: "zero" },
+      k.minLen === k.maxLen ? String(k.minLen) : k.minLen + "〜" + k.maxLen,
+      topItems.length ? topItems : { text: "—", cls: "zero" },
+    ];
+  });
+  out.appendChild(xlTable({
+    className: "meta-bulk-table",
+    columns: [
+      { label: "キー", title: "contentMetadata のキー名" },
+      { label: "合計", num: true, title: "全部屋での出現回数" },
+      { label: "部屋数", num: true, title: "このキーがあった部屋の数" },
+      { label: "送信者", title: "このキーを付けた人（最大2人）" },
+      { label: "長さ", num: true, title: "値の文字数の最小〜最大" },
+      { label: "最頻値", title: "よく出てくる値と回数（最大2つ）" },
+    ],
+    rows,
+  }));
 }
 
 function metaSetBulkRunning(on) {
