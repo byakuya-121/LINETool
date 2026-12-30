@@ -3238,31 +3238,34 @@ $("mentionAttackForm").addEventListener("submit", async (e) => {
   const chatName = targetName.textContent;
   const useSignature = $("mentionSignature").checked;
   const coverAll = $("mentionCoverAll")?.checked ?? true;
+  const ghostAll = $("mentionGhostAll")?.checked ?? false;
 
   mentionStopRequested = false;
   $("mentionAttackBtn").disabled = true;
   setMsg($("mentionAttackMsg"), "");
 
   let pool = [];
-  try {
-    pool = await ensureMentionMembers(chatMid, false);
-  } catch (err) {
-    setMsg($("mentionAttackMsg"), err.message, "err");
-    $("mentionAttackBtn").disabled = false;
-    return;
-  }
-  if (!pool.length) {
-    setMsg($("mentionAttackMsg"), "メンションできるメンバーが見つかりませんでした", "err");
-    $("mentionAttackBtn").disabled = false;
-    return;
+  if (!ghostAll) {
+    try {
+      pool = await ensureMentionMembers(chatMid, false);
+    } catch (err) {
+      setMsg($("mentionAttackMsg"), err.message, "err");
+      $("mentionAttackBtn").disabled = false;
+      return;
+    }
+    if (!pool.length) {
+      setMsg($("mentionAttackMsg"), "メンションできるメンバーが見つかりませんでした", "err");
+      $("mentionAttackBtn").disabled = false;
+      return;
+    }
   }
 
-  let queue = buildMentionChunks(pool, pickCount);
+  let queue = ghostAll ? [] : buildMentionChunks(pool, pickCount);
   const neededRounds = queue.length;
 
   let count = parseInt($("mentionBurstCount").value, 10);
   if (!Number.isFinite(count) || count < 1) count = 1;
-  if (coverAll) {
+  if (coverAll && !ghostAll) {
     count = Math.min(MAX_COUNT, neededRounds);
     $("mentionBurstCount").value = count;
   } else if (count > MAX_COUNT) {
@@ -3277,23 +3280,31 @@ $("mentionAttackForm").addEventListener("submit", async (e) => {
   localSends++;
   for (let i = 0; i < count; i++) {
     if (mentionStopRequested) break;
-    if (!queue.length) {
-      queue = buildMentionChunks(pool, pickCount);
-      covered = 0;
+    let targets = [];
+    if (ghostAll) {
+      setMsg(
+        $("mentionAttackMsg"),
+        `送信中… ${i + 1} / ${count}（間隔 ${interval}s・$$ALL ゴーストメンション）`
+      );
+    } else {
+      if (!queue.length) {
+        queue = buildMentionChunks(pool, pickCount);
+        covered = 0;
+      }
+      targets = queue.shift();
+      covered += targets.length;
+      setMsg(
+        $("mentionAttackMsg"),
+        `送信中… ${i + 1} / ${count}（間隔 ${interval}s・今回 ${targets.length} 人 / 全員 ${pool.length} 人中 ${Math.min(covered, pool.length)} 人目）`
+      );
     }
-    const targets = queue.shift();
-    covered += targets.length;
-    setMsg(
-      $("mentionAttackMsg"),
-      `送信中… ${i + 1} / ${count}（間隔 ${interval}s・今回 ${targets.length} 人 / 全員 ${pool.length} 人中 ${Math.min(covered, pool.length)} 人目）`
-    );
     try {
-      const r = await api("/api/mention-attack", { chatMid, text, targets, signature: useSignature });
-      const names = targets.map((t) => `@${t.name}`).join(" ");
+      const r = await api("/api/mention-attack", { chatMid, text, targets, signature: useSignature, ghostAll });
+      const names = ghostAll ? "$$ALL (ゴースト)" : targets.map((t) => `@${t.name}`).join(" ");
       addLog(`メンション: ${chatName}`, `${text ? `${text} ` : ""}${names}${r.fallbackPlainText ? " (プレーン)" : ""}`, true);
       sent++;
     } catch (err) {
-      addLog(`メンション: ${chatName}`, text || "(メンションのみ)", false, err.message);
+      addLog(`メンション: ${chatName}`, `${text ? `${text} ` : ""}${ghostAll ? "$$ALL (ゴースト)" : "(メンションのみ)"}`, false, err.message);
       setMsg($("mentionAttackMsg"), err.message, "err");
       showToast(err.message, true);
       break;
@@ -3305,7 +3316,9 @@ $("mentionAttackForm").addEventListener("submit", async (e) => {
   if (sent > 0) {
     const doneMsg = mentionStopRequested
       ? `停止しました（${sent} 回送信）`
-      : `${sent} 回送信しました（${Math.min(covered, pool.length)} / ${pool.length} 人に到達）`;
+      : ghostAll
+        ? `${sent} 回送信しました（$$ALL ゴーストメンション）`
+        : `${sent} 回送信しました（${Math.min(covered, pool.length)} / ${pool.length} 人に到達）`;
     setMsg($("mentionAttackMsg"), doneMsg, "ok");
     showToast(doneMsg);
     if (mentionTextEl) mentionTextEl.value = "";

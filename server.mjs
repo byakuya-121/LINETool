@@ -1256,13 +1256,33 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "POST" && url.pathname === "/api/mention-attack") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
-      const { chatMid, text, targets, signature } = await readJson(req);
+      const { chatMid, text, targets, signature, ghostAll } = await readJson(req);
       if (!isChatMid(chatMid)) {
         return sendJson(res, 400, { error: "オープンチャットの ID（m で始まる文字列）が正しくありません" });
       }
+      const ghost = ghostAll === true;
       const list = Array.isArray(targets) ? targets.filter((t) => t && typeof t.pid === "string" && t.pid) : [];
-      if (!list.length) {
+      if (!ghost && !list.length) {
         return sendJson(res, 400, { error: "メンション対象がありません" });
+      }
+
+      // $$ALL ゴーストメンション: 本文に $$ALL を付けて普通のメッセージとして送るだけ
+      if (ghost) {
+        let ghostBody = typeof text === "string" ? text.trim() : "";
+        if (signature) {
+          const suffix = `\n\n${SIGNATURE}`;
+          if (ghostBody.length + suffix.length + 6 <= 500) ghostBody = `${ghostBody}${suffix}`;
+        }
+        const GHOST_TOKEN = "$$ALL";
+        ghostBody = ghostBody ? `${ghostBody}\n${GHOST_TOKEN}` : GHOST_TOKEN;
+        if (ghostBody.length > 500) ghostBody = `${ghostBody.slice(0, 500 - GHOST_TOKEN.length - 1)}\n${GHOST_TOKEN}`;
+        try {
+          const chat = await s.client.getSquareChat(chatMid);
+          await chat.sendMessage(ghostBody);
+          return sendJson(res, 200, { ok: true, ghostAll: true });
+        } catch (e) {
+          return sendJson(res, 500, { error: `ゴーストメンション送信に失敗しました: ${e?.message ?? e}` });
+        }
       }
 
       const mentionEntries = list.map((t) => ({
