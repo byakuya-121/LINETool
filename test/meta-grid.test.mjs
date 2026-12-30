@@ -108,6 +108,11 @@ test("metadata analytics render into Excel-style grids", () => {
 
 test("metadata room ships the beginner help panel", () => {
   assert.match(html, /<details class="meta-help" id="metaHelpBox" open>/);
+  // ヘルプは 2 カラムの左枠に入れず、Room 全体の幅で表示する
+  assert.match(html, /<div class="meta-dev">\s*<details class="meta-help" id="metaHelpBox" open>/);
+  const mainIdx = html.indexOf('<div class="card meta-dev-main">');
+  const helpEnd = html.indexOf('</details>\n    <div class="card meta-dev-main">');
+  assert.ok(helpEnd > 0 && helpEnd < mainIdx, "help panel must sit above the two-column room");
   for (const phrase of [
     "メタデータ（contentMetadata）って何？",
     "使い方（4ステップ）",
@@ -125,6 +130,9 @@ test("metadata room ships the beginner help panel", () => {
 
 test("help and Excel grid styles exist and CSS has no stray quote", () => {
   assert.match(css, /\.meta-help > summary \{/);
+  assert.match(css, /\.meta-dev > \.meta-help \{ grid-column: 1 \/ -1; margin: 0; \}/);
+  assert.match(css, /\.meta-help-card:nth-child\(3\), \.meta-help-card:nth-child\(4\) \{ grid-column: 1 \/ -1; \}/);
+  assert.match(css, /\.meta-help \.xl-help th, \.meta-help \.xl-help td \{[^}]*padding: 7px 11px;/);
   assert.match(css, /\.xl-wrap \{/);
   assert.match(css, /\.xl thead tr\.xl-letters th \{/);
   assert.match(css, /\.xl thead tr\.xl-heads th \{ top: 19px; \}/);

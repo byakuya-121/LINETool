@@ -1080,6 +1080,62 @@
 </section>
 <section class="panel" data-panel="metainspect">
   <div class="meta-dev">
+    <details class="meta-help" id="metaHelpBox" open>
+      <summary>ヘルプ：メタデータ解析とは？（はじめての人用）<span class="meta-help-tip">クリックで開閉</span></summary>
+      <div class="meta-help-grid">
+        <section class="meta-help-card">
+          <h4>1. メタデータ（contentMetadata）って何？</h4>
+          <p>LINEの発言は <b>本文</b> と <b>付箋（メタデータ）</b> の2枚セットです。付箋には <code>キー → 文字列</code> の形で「この本文をどう扱うか」の指示が書かれています。ふつうのチャット画面には見えません。</p>
+          <div class="meta-help-example">
+            <div><span>本文</span><code>@All テスト</code></div>
+            <div><span>メタデータ</span><code>MENTION = {"MENTIONEES":[{"S":"0","E":"4","A":"1"}]}</code></div>
+            <div><span>意味</span><code>0〜4文字目を「@All（全員メンション）」として扱う</code></div>
+          </div>
+          <p>この部屋では、付箋を集めて中身を開き（解析）、自分で付箋を書いて送り、サーバーに保存された姿と見比べます。</p>
+        </section>
+        <section class="meta-help-card">
+          <h4>2. 使い方（4ステップ）</h4>
+          <ol class="meta-help-steps">
+            <li><b>部屋を選ぶ</b> — 左の参加中オープンチャットから選ぶ</li>
+            <li><b>「読み込んで解析」</b> — 直近の発言を読み取るだけ。ここでは何も送信しません</li>
+            <li><b>下のExcel風の表を見る</b> — キーごとの出現数・@All率・未知のキーをマス目で確認</li>
+            <li><b>確かめたい時だけ右で送る</b> — 本文とメタデータを書いて「送って解析」。<b>実際に部屋へ1通届きます</b></li>
+          </ol>
+          <div class="meta-help-legend" aria-label="echo差分の色の見方">
+            <span class="lg same">緑 = そのまま保存</span>
+            <span class="lg dropped">赤 = 消された</span>
+            <span class="lg added">青 = 足された</span>
+            <span class="lg changed">橙 = 値が変わった</span>
+          </div>
+        </section>
+        <section class="meta-help-card">
+          <h4>3. データの扱い（送る？残る？）</h4>
+          <table class="xl-help">
+            <tr><th>操作</th><th>部屋に送信</th><th>データの行き先</th></tr>
+            <tr><td>読み込んで解析</td><td>しない（読むだけ）</td><td>LINE → このツールのサーバー経由で画面へ。前回スキャンの目印だけ<b>このブラウザ</b>に保存</td></tr>
+            <tr><td>スナップショット</td><td>しない</td><td><b>このブラウザ</b>（localStorage）に保存。別の端末や人には引き継がれない</td></tr>
+            <tr><td>送って解析 / プローブ / 境界値 / MENTIONパターン</td><td><b>する（部屋の全員が見る）</b></td><td>送った内容はLINEの部屋に残る。保存後の姿（echo）を拾い直して画面に表示</td></tr>
+            <tr><td>全管理OC一括スキャン</td><td>しない（読むだけ）</td><td>管理OCの直近200件を読む。集計は実行中の画面表示のみ</td></tr>
+          </table>
+          <p>入力できる上限：本文 <b>500文字</b> ／ メタデータの値1つ <b>4000文字</b> ／ キー <b>30個</b> ／ 一括テスト <b>20件</b>（1.1秒間隔）。</p>
+        </section>
+        <section class="meta-help-card">
+          <h4>4. 用語ミニ辞典</h4>
+          <table class="xl-help">
+            <tr><td>contentMetadata</td><td>本文にくっつく「キー→文字列」の付箋。LINEは基本そのまま通す</td></tr>
+            <tr><td>キー</td><td>付箋の見出し（MENTION、STKVER など）。知らない見出しは「未知名キー」に出る</td></tr>
+            <tr><td>CT</td><td>contentType。発言の種類の番号（テキスト・システム通知など）</td></tr>
+            <tr><td>MENTION</td><td>メンションの命令書。<code>MENTIONEES</code> という配列が入っている</td></tr>
+            <tr><td>S / E</td><td>本文の何文字目〜何文字目をメンションにするか（開始 / 終了）</td></tr>
+            <tr><td>M</td><td>メンションされる相手の pid（ユーザーID）。空なら相手指定なし</td></tr>
+            <tr><td>A=1</td><td>「@All（全員）」フラグ</td></tr>
+            <tr><td>不可視@</td><td>見えない1文字（ゼロ幅スペース）に@を被せる技。S=0 E=1、見た目は普通の文</td></tr>
+            <tr><td>プローブ</td><td>MENTION＋未知キーを1通に混ぜて送り、消されるか残るかを自動で調べるテスト</td></tr>
+            <tr><td>最頻値</td><td>そのキーで一番よく出てきた値と回数（例：×3 true）</td></tr>
+          </table>
+        </section>
+      </div>
+    </details>
     <div class="card meta-dev-main">
       <div class="dev-bar">
         <div class="dev-title">
@@ -1094,62 +1150,6 @@
         </div>
       </div>
       <p class="step-help">選んだ部屋の直近発言から contentMetadata を集めて復元します。読み込むだけでは送信しません。キーのチップを押すと右のテスト送信にそのキーが入ります。発言の「送信欄へ」で本文とメタデータをそのまま送信欄に読み込めます。</p>
-      <details class="meta-help" id="metaHelpBox" open>
-        <summary>ヘルプ：メタデータ解析とは？（はじめての人用）<span class="meta-help-tip">クリックで開閉</span></summary>
-        <div class="meta-help-grid">
-          <section class="meta-help-card">
-            <h4>1. メタデータ（contentMetadata）って何？</h4>
-            <p>LINEの発言は <b>本文</b> と <b>付箋（メタデータ）</b> の2枚セットです。付箋には <code>キー → 文字列</code> の形で「この本文をどう扱うか」の指示が書かれています。ふつうのチャット画面には見えません。</p>
-            <div class="meta-help-example">
-              <div><span>本文</span><code>@All テスト</code></div>
-              <div><span>メタデータ</span><code>MENTION = {"MENTIONEES":[{"S":"0","E":"4","A":"1"}]}</code></div>
-              <div><span>意味</span><code>0〜4文字目を「@All（全員メンション）」として扱う</code></div>
-            </div>
-            <p>この部屋では、付箋を集めて中身を開き（解析）、自分で付箋を書いて送り、サーバーに保存された姿と見比べます。</p>
-          </section>
-          <section class="meta-help-card">
-            <h4>2. 使い方（4ステップ）</h4>
-            <ol class="meta-help-steps">
-              <li><b>部屋を選ぶ</b> — 左の参加中オープンチャットから選ぶ</li>
-              <li><b>「読み込んで解析」</b> — 直近の発言を読み取るだけ。ここでは何も送信しません</li>
-              <li><b>下のExcel風の表を見る</b> — キーごとの出現数・@All率・未知のキーをマス目で確認</li>
-              <li><b>確かめたい時だけ右で送る</b> — 本文とメタデータを書いて「送って解析」。<b>実際に部屋へ1通届きます</b></li>
-            </ol>
-            <div class="meta-help-legend" aria-label="echo差分の色の見方">
-              <span class="lg same">緑 = そのまま保存</span>
-              <span class="lg dropped">赤 = 消された</span>
-              <span class="lg added">青 = 足された</span>
-              <span class="lg changed">橙 = 値が変わった</span>
-            </div>
-          </section>
-          <section class="meta-help-card">
-            <h4>3. データの扱い（送る？残る？）</h4>
-            <table class="xl-help">
-              <tr><th>操作</th><th>部屋に送信</th><th>データの行き先</th></tr>
-              <tr><td>読み込んで解析</td><td>しない（読むだけ）</td><td>LINE → このツールのサーバー経由で画面へ。前回スキャンの目印だけ<b>このブラウザ</b>に保存</td></tr>
-              <tr><td>スナップショット</td><td>しない</td><td><b>このブラウザ</b>（localStorage）に保存。別の端末や人には引き継がれない</td></tr>
-              <tr><td>送って解析 / プローブ / 境界値 / MENTIONパターン</td><td><b>する（部屋の全員が見る）</b></td><td>送った内容はLINEの部屋に残る。保存後の姿（echo）を拾い直して画面に表示</td></tr>
-              <tr><td>全管理OC一括スキャン</td><td>しない（読むだけ）</td><td>管理OCの直近200件を読む。集計は実行中の画面表示のみ</td></tr>
-            </table>
-            <p>入力できる上限：本文 <b>500文字</b> ／ メタデータの値1つ <b>4000文字</b> ／ キー <b>30個</b> ／ 一括テスト <b>20件</b>（1.1秒間隔）。</p>
-          </section>
-          <section class="meta-help-card">
-            <h4>4. 用語ミニ辞典</h4>
-            <table class="xl-help">
-              <tr><td>contentMetadata</td><td>本文にくっつく「キー→文字列」の付箋。LINEは基本そのまま通す</td></tr>
-              <tr><td>キー</td><td>付箋の見出し（MENTION、STKVER など）。知らない見出しは「未知名キー」に出る</td></tr>
-              <tr><td>CT</td><td>contentType。発言の種類の番号（テキスト・システム通知など）</td></tr>
-              <tr><td>MENTION</td><td>メンションの命令書。<code>MENTIONEES</code> という配列が入っている</td></tr>
-              <tr><td>S / E</td><td>本文の何文字目〜何文字目をメンションにするか（開始 / 終了）</td></tr>
-              <tr><td>M</td><td>メンションされる相手の pid（ユーザーID）。空なら相手指定なし</td></tr>
-              <tr><td>A=1</td><td>「@All（全員）」フラグ</td></tr>
-              <tr><td>不可視@</td><td>見えない1文字（ゼロ幅スペース）に@を被せる技。S=0 E=1、見た目は普通の文</td></tr>
-              <tr><td>プローブ</td><td>MENTION＋未知キーを1通に混ぜて送り、消されるか残るかを自動で調べるテスト</td></tr>
-              <tr><td>最頻値</td><td>そのキーで一番よく出てきた値と回数（例：×3 true）</td></tr>
-            </table>
-          </section>
-        </div>
-      </details>
       <div class="meta-scan-row">
         <label class="burst-field">読み込む件数
           <span class="field-help">1〜200 件（新しい発言から）</span>
