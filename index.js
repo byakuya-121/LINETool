@@ -1876,6 +1876,11 @@ $("adminNotesDelBtn").addEventListener("click", (e) => askAdminConfirm("notes", 
 $("adminNotesAllBtn").addEventListener("click", (e) => askAdminConfirm("notes-all", undefined, e.currentTarget, $("adminNoteMsg")));
 
 // ---------- ダッシュボード ----------
+// 開発者ダッシュボード（LINE OpenChatRoom解析 と配下のRoom）でだけ背景アニメーションを出す
+const DEV_BG_PANELS = new Set(["roomlab", "metainspect", "btcli"]);
+function setDevBackdrop(name) {
+  document.body.classList.toggle("dev-space", DEV_BG_PANELS.has(name));
+}
 const dash = $("dash");
 const dashBack = $("dashBack");
 const isChatMid = (v) => typeof v === "string" && /^m[0-9A-Za-z]{10,}$/.test(v);
@@ -1904,6 +1909,7 @@ function openPanel(name) {
   if (name === "overview") loadOverview();
   const targetPanel = document.querySelector(`.panel[data-panel="${name}"]`);
   if (!targetPanel) return;
+  setDevBackdrop(name);
   sendCard.classList.toggle("admin-mode", name === "admintool");
   dash.classList.add("hidden");
   dashBack.classList.remove("hidden");
@@ -1925,6 +1931,7 @@ function openPanel(name) {
 }
 
 function showDashboard() {
+  setDevBackdrop("");
   sendCard.classList.remove("admin-mode");
   document.querySelectorAll(".panel").forEach((p) => p.classList.remove("on"));
   $("targetBar").classList.add("hidden");

@@ -3159,3 +3159,111 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
 .meta-bulk-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .meta-bulk-table th, .meta-bulk-table td { text-align: left; padding: 3px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.07); word-break: break-all; }
 .meta-bulk-table th { color: var(--neon-2); }
+'
+/* ---------- 開発者ダッシュボード限定の背景アニメーション ---------- */
+/* body.dev-space は openPanel() が roomlab / metainspect / btcli のときだけ付ける */
+.dev-fx {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+}
+body.dev-space .dev-fx { display: block; }
+.dev-fx::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(58% 55% at 10% 0%, rgba(var(--neon-rgb), 0.18), transparent 62%),
+    radial-gradient(52% 50% at 92% 100%, rgba(var(--neon2-rgb), 0.15), transparent 60%),
+    radial-gradient(40% 36% at 70% 8%, rgba(var(--neon3-rgb), 0.09), transparent 70%);
+  animation: devFxGlow 12s ease-in-out infinite alternate;
+}
+@keyframes devFxGlow {
+  from { opacity: 0.65; }
+  to { opacity: 1; }
+}
+.dev-fx-grid {
+  position: absolute;
+  inset: -48px;
+  background-image:
+    linear-gradient(rgba(var(--neon-rgb), 0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--neon-rgb), 0.14) 1px, transparent 1px);
+  background-size: 48px 48px;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 16%, #000 84%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 16%, #000 84%, transparent);
+  animation: devFxDrift 10s linear infinite;
+}
+@keyframes devFxDrift {
+  to { transform: translate3d(48px, 48px, 0); }
+}
+.dev-fx-beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -40vh;
+  height: 40vh;
+  background: linear-gradient(180deg,
+    transparent 0%,
+    rgba(var(--neon2-rgb), 0.06) 36%,
+    rgba(var(--neon-rgb), 0.2) 49%,
+    rgba(var(--neon-rgb), 0.42) 50%,
+    rgba(var(--neon-rgb), 0.2) 51%,
+    rgba(var(--neon2-rgb), 0.06) 64%,
+    transparent 100%);
+  mix-blend-mode: screen;
+  animation: devFxSweep 9s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes devFxSweep {
+  0% { transform: translateY(0); opacity: 0; }
+  8% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { transform: translateY(150vh); opacity: 0; }
+}
+.dev-fx-rain {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 18%, #000 78%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 18%, #000 78%, transparent);
+}
+.dev-fx-rain i {
+  position: absolute;
+  top: -32px;
+  bottom: -32px;
+  width: 1px;
+  background: repeating-linear-gradient(180deg,
+    rgba(var(--neon-rgb), 0.5) 0 3px,
+    transparent 3px 16px,
+    rgba(var(--neon2-rgb), 0.3) 16px 18px,
+    transparent 18px 32px);
+  background-size: 1px 32px;
+  opacity: var(--op, 0.45);
+  animation: devFxFall var(--dur, 10s) linear infinite;
+  animation-delay: var(--delay, 0s);
+}
+@keyframes devFxFall {
+  from { transform: translate3d(0, -32px, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+.dev-fx-rain i:nth-child(1) { left: 6%; --dur: 5.5s; --op: 0.55; --delay: -1.2s; }
+.dev-fx-rain i:nth-child(2) { left: 18%; --dur: 8.5s; --op: 0.28; --delay: -4.1s; }
+.dev-fx-rain i:nth-child(3) { left: 30%; --dur: 6.5s; --op: 0.45; --delay: -2.6s; }
+.dev-fx-rain i:nth-child(4) { left: 44%; --dur: 11s; --op: 0.22; --delay: -7.3s; }
+.dev-fx-rain i:nth-child(5) { left: 58%; --dur: 7.2s; --op: 0.4; --delay: -0.4s; }
+.dev-fx-rain i:nth-child(6) { left: 70%; --dur: 9.4s; --op: 0.26; --delay: -5.5s; }
+.dev-fx-rain i:nth-child(7) { left: 83%; --dur: 6s; --op: 0.5; --delay: -3s; }
+.dev-fx-rain i:nth-child(8) { left: 94%; --dur: 10.5s; --op: 0.3; --delay: -8.2s; }
+.dev-fx-scan {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 3px);
+}
+html[data-theme="byakuya"] body.dev-space .dev-fx { opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) {
+  .dev-fx, .dev-fx * { animation: none !important; }
+  .dev-fx::before { opacity: 0.85; }
+  .dev-fx-grid { transform: translate3d(24px, 24px, 0); }
+  .dev-fx-beam { top: 28vh; opacity: 0.55; }
+}
