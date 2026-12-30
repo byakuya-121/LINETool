@@ -833,7 +833,7 @@
             <div class="step-head"><span class="step-no">2</span><div><h3>送信の設定</h3><p class="step-help">1 回だけなら、そのままで大丈夫です。連続で送る場合だけ変更してください。</p></div></div>
             <div class="burst-row">
               <label class="burst-field">回数
-                <span class="field-help">1〜12 回（空欄や 1 なら 1 回）</span>
+                <span class="field-help">1〜100 回（空欄や 1 なら 1 回）</span>
                 <input id="burstCount" type="number" min="1" max="100" value="1">
               </label>
               <label class="burst-field">間隔（秒）
@@ -939,8 +939,8 @@
           <textarea id="noteText" rows="3" maxlength="500" placeholder="ノートの内容を入力" required></textarea>
           <div class="burst-row">
             <label class="burst-field">回数
-              <span class="field-help">1〜12 回</span>
-              <input id="noteCount" type="number" min="1" max="12" value="1">
+              <span class="field-help">1〜100 回</span>
+              <input id="noteCount" type="number" min="1" max="100" value="1">
             </label>
             <label class="burst-field">間隔（秒）
               <span class="field-help">0.5 秒以上（空欄なら 4 秒）</span>
