@@ -3508,12 +3508,17 @@ function metaMentionChecks(text, list) {
   });
 }
 
-function metaParseEditorMention() {
+function metaJsonEditor() {
   const raw = $("metaSendJson").value.trim();
-  if (!raw) return [];
-  let obj;
-  try { obj = JSON.parse(raw); } catch { return []; }
-  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return [];
+  if (!raw) return {};
+  try {
+    const obj = JSON.parse(raw);
+    return obj && typeof obj === "object" && !Array.isArray(obj) ? obj : {};
+  } catch { return {}; }
+}
+
+function metaParseEditorMention() {
+  const obj = metaJsonEditor();
   let mv = obj.MENTION;
   if (!mv) return [];
   if (typeof mv === "string") {
@@ -3522,7 +3527,136 @@ function metaParseEditorMention() {
   return mv && Array.isArray(mv.MENTIONEES) ? mv.MENTIONEES : [];
 }
 
-function renderMetaMentionPreview() {
+function metaWriteMentionList(list, opts = {}) {
+  const obj = metaJsonEditor();
+  obj.MENTION = JSON.stringify({ MENTIONEES: list });
+  $("metaSendJson").value = JSON.stringify(obj, null, 2);
+  metaRemixRebase(list);
+  metaRenderMentionViewBox();
+  if (opts.rebuildTable) metaRenderMentionEditorBox(list, $("metaSendText").value);
+}
+
+// リミックス: 「送信欄へ」で読み込んだ文の S/E を、本文の書き換えに追従させる
+let metaRemix = null;
+
+function metaRemixWordsFrom(text, list) {
+  return (list || []).map((me) => {
+    const S = Number(me && me.S), E = Number(me && me.E);
+    const word = Number.isInteger(S) && Number.isInteger(E) && S >= 0 && E <= text.length && E >= S ? text.slice(S, E) : "";
+    return { S, E, word };
+  });
+}
+
+function metaRemixRebase(list) {
+  if (!metaRemix) return;
+  const text = $("metaSendText").value;
+  const arr = list || metaParseEditorMention();
+  metaRemix.lastText = text;
+  metaRemix.words = metaRemixWordsFrom(text, arr);
+}
+
+// newText の中から word を探し、prevPos に一番近い（重なり合わない）位置を返す
+function metaFindWordNear(text, word, prevPos, used) {
+  if (!word) return -1;
+  let best = -1;
+  let bestDist = Infinity;
+  let from = 0;
+  while (from <= text.length) {
+    const pos = text.indexOf(word, from);
+    if (pos < 0) break;
+    const clash = (used || []).some(([a, b]) => pos < b && pos + word.length > a);
+    if (!clash) {
+      const dist = Math.abs(pos - (Number.isFinite(prevPos) ? prevPos : 0));
+      if (dist < bestDist) { best = pos; bestDist = dist; }
+    }
+    from = pos + Math.max(1, word.length);
+  }
+  return best;
+}
+
+function metaRemixSync() {
+  if (!metaRemix) return false;
+  const cur = $("metaSendText").value;
+  if (cur === metaRemix.lastText) return false;
+  const list = metaParseEditorMention();
+  if (list.length !== metaRemix.words.length) {
+    metaRemixRebase(list);
+    return false;
+  }
+  const used = [];
+  let changed = false;
+  const next = list.map((me, i) => {
+    const word = metaRemix.words[i] && metaRemix.words[i].word;
+    if (!word) return me;
+    const pref = Number.isFinite(Number(me.S)) ? Number(me.S) : 0;
+    const pos = metaFindWordNear(cur, word, pref, used);
+    if (pos < 0) return me;
+    used.push([pos, pos + word.length]);
+    const S = String(pos), E = String(pos + word.length);
+    if (String(me.S) !== S || String(me.E) !== E) {
+      changed = true;
+      return Object.assign({}, me, { S, E });
+    }
+    return me;
+  });
+  metaRemix.lastText = cur;
+  metaRemix.words = metaRemixWordsFrom(cur, next);
+  if (changed) {
+    const obj = metaJsonEditor();
+    obj.MENTION = JSON.stringify({ MENTIONEES: next });
+    $("metaSendJson").value = JSON.stringify(obj, null, 2);
+  }
+  return changed;
+}
+
+function renderMetaRemixBar() {
+  const bar = $("metaRemixBar");
+  if (!bar) return;
+  bar.replaceChildren();
+  if (!metaRemix) { bar.classList.add("hidden"); return; }
+  bar.classList.remove("hidden");
+  const span = document.createElement("span");
+  span.textContent = "🔀 リミックス中: 本文を書き換えると S/E が同じ語に追従します（元の発言 #" + String(metaRemix.id || "?").slice(-6) + "）";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn ghost small";
+  btn.textContent = "追従を解除";
+  btn.addEventListener("click", () => {
+    metaRemix = null;
+    renderMetaRemixBar();
+    setMsg($("metaSendMsg"), "リミックスの追従を解除しました（S/E はそのまま）", "ok");
+  });
+  bar.append(span, btn);
+}
+
+function metaShiftMention(i, field, delta) {
+  const list = metaParseEditorMention();
+  const me = list[i];
+  if (!me) return;
+  const cur = Number(me[field]);
+  let nv = (Number.isFinite(cur) ? cur : 0) + delta;
+  if (nv < 0) nv = 0;
+  me[field] = String(nv);
+  metaWriteMentionList(list, { rebuildTable: true });
+  setMsg($("metaSendMsg"), "#" + (i + 1) + " の " + field + " を " + nv + " にしました", "ok");
+}
+
+function metaUpdateSelInfo() {
+  const el = $("metaSelInfo");
+  const ta = $("metaSendText");
+  if (!el || !ta) return;
+  const S = ta.selectionStart, E = ta.selectionEnd;
+  if (typeof S === "number" && typeof E === "number" && E > S) {
+    const sel = ta.value.slice(S, E);
+    el.textContent = "選択中: 「" + (sel.length > 40 ? sel.slice(0, 40) + "…" : sel) + "」 S=" + S + " E=" + E + "（" + (E - S) + " 字）";
+    el.classList.add("on");
+  } else {
+    el.textContent = "本文の語をドラッグ（スマホは長押し）で選択して「選択語を@化」→ S/E が自動計算されます";
+    el.classList.remove("on");
+  }
+}
+
+function metaRenderMentionViewBox() {
   const box = $("metaMentionView");
   if (!box) return;
   box.replaceChildren();
@@ -3543,11 +3677,161 @@ function renderMetaMentionPreview() {
   for (const c of metaMentionChecks(text, list)) {
     const row = document.createElement("div");
     row.className = "meta-mv-row" + (c.flags.length ? " bad" : "");
+    const txt = document.createElement("span");
+    txt.className = "mv-row-txt";
     const who = c.M ? "M=" + c.M : "M=なし（全員）";
     const shown = c.utf16 === null ? "(範囲不正)" : "「" + (c.utf16 === "" ? "∅" : c.utf16) + "」";
-    row.textContent = "#" + (c.i + 1) + " S=" + c.S + " E=" + c.E + " " + shown + " " + who + " A=" + (c.A ?? "0") + (c.flags.length ? " ⚠ " + c.flags.join(" / ") : " ✓");
+    txt.textContent = "#" + (c.i + 1) + " S=" + c.S + " E=" + c.E + " " + shown + " " + who + " A=" + (c.A ?? "0") + (c.flags.length ? " ⚠ " + c.flags.join(" / ") : " ✓");
+    const shifts = document.createElement("span");
+    shifts.className = "mv-shifts";
+    const mk = (label, field, delta, title) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "mv-shift";
+      b.textContent = label;
+      b.title = title;
+      b.addEventListener("click", () => metaShiftMention(c.i, field, delta));
+      return b;
+    };
+    shifts.append(
+      mk("S−", "S", -1, "S を 1 減らす"),
+      mk("S+", "S", 1, "S を 1 増やす"),
+      mk("E−", "E", -1, "E を 1 減らす"),
+      mk("E+", "E", 1, "E を 1 増やす")
+    );
+    row.append(txt, shifts);
     box.appendChild(row);
   }
+}
+
+function metaRenderMentionEditorBox(list, text) {
+  const box = $("metaMentionEditor");
+  if (!box) return;
+  box.replaceChildren();
+  const wrap = document.createElement("div");
+  wrap.className = "mv-ed-wrap";
+  const title = document.createElement("div");
+  title.className = "mv-ed-title";
+  title.textContent = "MENTION パラメータ表（S / E / M / A を直接編集）";
+  wrap.appendChild(title);
+  const scroll = document.createElement("div");
+  scroll.className = "mv-ed-scroll";
+  const tbl = document.createElement("table");
+  tbl.className = "meta-mv-table";
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  for (const label of ["#", "語", "S", "E", "ずらし", "相手 (M)", "A", ""]) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = label;
+    hr.appendChild(th);
+  }
+  thead.appendChild(hr);
+  tbl.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  (list || []).forEach((me, i) => {
+    const tr = document.createElement("tr");
+    const td = (cls) => { const c = document.createElement("td"); if (cls) c.className = cls; tr.appendChild(c); return c; };
+    td("num").textContent = String(i + 1);
+    const wordTd = td("mv-word");
+    const refreshWord = () => {
+      const S = Number(me.S), E = Number(me.E);
+      wordTd.textContent = Number.isInteger(S) && Number.isInteger(E) && S >= 0 && E >= S && E <= text.length
+        ? "「" + (text.slice(S, E) || "∅") + "」"
+        : "(範囲不正)";
+    };
+    refreshWord();
+    const sTd = td();
+    const sInp = document.createElement("input");
+    sInp.type = "number"; sInp.step = "1"; sInp.min = "0"; sInp.className = "mv-num";
+    sInp.value = me && me.S !== undefined ? String(me.S) : "";
+    sInp.setAttribute("aria-label", "#" + (i + 1) + " S");
+    sInp.addEventListener("input", () => {
+      me.S = sInp.value;
+      metaWriteMentionList(list);
+      refreshWord();
+    });
+    sTd.appendChild(sInp);
+    const eTd = td();
+    const eInp = document.createElement("input");
+    eInp.type = "number"; eInp.step = "1"; eInp.min = "0"; eInp.className = "mv-num";
+    eInp.value = me && me.E !== undefined ? String(me.E) : "";
+    eInp.setAttribute("aria-label", "#" + (i + 1) + " E");
+    eInp.addEventListener("input", () => {
+      me.E = eInp.value;
+      metaWriteMentionList(list);
+      refreshWord();
+    });
+    eTd.appendChild(eInp);
+    const shTd = td();
+    const shifts = document.createElement("span");
+    shifts.className = "mv-shifts";
+    for (const [label, field, delta, tip] of [["S−", "S", -1, "S-1"], ["S+", "S", 1, "S+1"], ["E−", "E", -1, "E-1"], ["E+", "E", 1, "E+1"]]) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "mv-shift"; b.textContent = label; b.title = tip;
+      b.addEventListener("click", () => metaShiftMention(i, field, delta));
+      shifts.appendChild(b);
+    }
+    shTd.appendChild(shifts);
+    const mTd = td();
+    const mInp = document.createElement("input");
+    mInp.type = "text"; mInp.value = me && me.M !== undefined && me.M !== null ? String(me.M) : "";
+    mInp.placeholder = me && String(me.A ?? "0") === "1" ? "A=1（全員）" : "pid / 空=全員";
+    mInp.setAttribute("list", "metaMentionPidList");
+    mInp.setAttribute("aria-label", "#" + (i + 1) + " M");
+    mInp.addEventListener("input", () => {
+      const v = mInp.value.trim();
+      if (v) me.M = v; else delete me.M;
+      metaWriteMentionList(list);
+    });
+    mTd.appendChild(mInp);
+    const aTd = td("num");
+    const aInp = document.createElement("input");
+    aInp.type = "checkbox";
+    aInp.checked = String((me && me.A) ?? "0") === "1";
+    aInp.setAttribute("aria-label", "#" + (i + 1) + " A=1（@All）");
+    aInp.addEventListener("change", () => {
+      me.A = aInp.checked ? "1" : "0";
+      metaWriteMentionList(list);
+    });
+    aTd.appendChild(aInp);
+    const delTd = td();
+    const del = document.createElement("button");
+    del.type = "button"; del.className = "btn ghost small mv-del"; del.textContent = "×"; del.title = "この行を削除";
+    del.addEventListener("click", () => {
+      const cur = metaParseEditorMention();
+      cur.splice(i, 1);
+      metaWriteMentionList(cur, { rebuildTable: true });
+      renderMetaRemixBar();
+    });
+    delTd.appendChild(del);
+    tbody.appendChild(tr);
+  });
+  tbl.appendChild(tbody);
+  scroll.appendChild(tbl);
+  wrap.appendChild(scroll);
+  const addBtn = document.createElement("button");
+  addBtn.type = "button";
+  addBtn.className = "btn ghost small mv-add";
+  addBtn.textContent = "＋ MENTION 行を追加（選択範囲があればそこに）";
+  addBtn.addEventListener("click", () => {
+    const ta = $("metaSendText");
+    const cur = metaParseEditorMention();
+    const S = typeof ta.selectionStart === "number" ? ta.selectionStart : 0;
+    const E = typeof ta.selectionEnd === "number" ? ta.selectionEnd : 0;
+    cur.push({ S: String(S), E: String(E > S ? E : S), A: "0" });
+    metaWriteMentionList(cur, { rebuildTable: true });
+    renderMetaRemixBar();
+  });
+  wrap.appendChild(addBtn);
+  box.appendChild(wrap);
+}
+
+function renderMetaMentionPreview() {
+  metaRenderMentionViewBox();
+  metaRenderMentionEditorBox(metaParseEditorMention(), $("metaSendText").value);
+  renderMetaRemixBar();
+  metaUpdateSelInfo();
 }
 
 function metaComputeStats(messages) {
@@ -3564,7 +3848,6 @@ function metaComputeStats(messages) {
       let st = keyStats[kv.key];
       if (!st) st = keyStats[kv.key] = { key: kv.key, count: 0, senders: [], contentTypes: [], minLen: len, maxLen: len, values: {} };
       st.count++;
-      if (!st.senders.includes(sender)) st.senders.push(sender);
       if (!st.contentTypes.includes(ctKey)) st.contentTypes.push(ctKey);
       if (len < st.minLen) st.minLen = len;
       if (len > st.maxLen) st.maxLen = len;
@@ -4312,6 +4595,7 @@ function metaTplApply(name) {
   $("metaSendText").value = t.text || "";
   $("metaSendJson").value = t.json || "";
   $("metaTplName").value = n;
+  metaRemixRebase();
   renderMetaMentionPreview();
   return n;
 }
@@ -4541,13 +4825,18 @@ function metaLoadToEditor(m) {
   const obj = {};
   for (const kv of m.metadata) obj[kv.key] = kv.raw;
   $("metaSendJson").value = Object.keys(obj).length ? JSON.stringify(obj, null, 2) : "";
+  // リミックス開始: 読み込んだ時点の語を基準にして、以降の本文編集で S/E を追従させる
+  metaRemix = { id: m.id || "", lastText: "", words: [] };
+  metaRemixRebase();
   renderMetaMentionPreview();
-  setMsg($("metaSendMsg"), "この発言の本文とメタデータを送信欄へ読み込みました", "ok");
+  setMsg($("metaSendMsg"), "この発言の本文とメタデータを送信欄へ読み込みました（リミックス: 本文を書き換えると S/E が同じ語に追従）", "ok");
 }
 
 function openMetaPanel() {
   refreshDevRoomTags();
+  metaEnsureMembers();
   renderMetaMentionPreview();
+  vchatRender();
   const mid = chatMidInput.value.trim();
   if (!isChatMid(mid)) setMsg($("metaScanMsg"), "左の「参加中のオープンチャット」から m... の部屋を選んでください", "err");
 }
@@ -4597,6 +4886,8 @@ async function metaScan(limit, opts = {}) {
   renderMetaKeys(keys);
   renderMetaList();
   refreshDevRoomTags();
+  vchatIngest(messages);
+  if (metaMembersMid !== chatMid || !metaMembers.length) metaLoadMembers(chatMid);
   return metaLast;
 }
 
@@ -4623,8 +4914,29 @@ for (const id of ["metaSearch", "metaSender"]) {
   if (el) el.addEventListener("input", renderMetaList);
 }
 if ($("metaCt")) $("metaCt").addEventListener("change", renderMetaList);
-$("metaSendText").addEventListener("input", renderMetaMentionPreview);
-$("metaSendJson").addEventListener("input", renderMetaMentionPreview);
+$("metaSendText").addEventListener("input", () => {
+  metaRemixSync();
+  metaUpdateSelInfo();
+  renderMetaMentionPreview();
+});
+$("metaSendJson").addEventListener("input", () => {
+  metaRemixRebase();
+  renderMetaMentionPreview();
+});
+for (const evName of ["select", "keyup", "mouseup", "touchend"]) {
+  const ta = $("metaSendText");
+  if (ta) ta.addEventListener(evName, metaUpdateSelInfo);
+}
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("selectionchange", () => {
+    if (typeof document.activeElement !== "undefined" && document.activeElement === $("metaSendText")) metaUpdateSelInfo();
+  });
+}
+if ($("metaMentionBuildBtn")) {
+  $("metaMentionBuildBtn").addEventListener("click", () => {
+    try { metaMentionBuild(); } catch (err) { setMsg($("metaSendMsg"), err.message, "err"); }
+  });
+}
 $("metaProbeBtn").addEventListener("click", async () => {
   const btn = $("metaProbeBtn");
   btn.disabled = true;
@@ -4658,6 +4970,464 @@ $("metaTplDelBtn").addEventListener("click", () => {
 });
 metaTplRefresh();
 
+// ---------- メンション・ビルダー / 仮想LINE OpenChat / 荒らし・実戦向け ----------
+let metaMembers = [];
+let metaMembersMid = "";
+let metaMembersLoading = null;
+
+function metaMemberName(pid) {
+  const p = String(pid || "");
+  if (!p) return "";
+  if (metaLast && metaLast.myPid && p === String(metaLast.myPid)) return "自分";
+  const hit = metaMembers.find((m) => String(m.pid) === p);
+  if (hit) return (hit.name || "(名前なし)") + (hit.me ? "（自分）" : "");
+  return p;
+}
+
+function renderMentionTargetOptions() {
+  const sel = $("metaMentionTarget");
+  const dl = $("metaMentionPidList");
+  if (!sel) return;
+  const keep = sel.value;
+  sel.replaceChildren();
+  const add = (v, label) => {
+    const o = document.createElement("option");
+    o.value = v;
+    o.textContent = label;
+    sel.appendChild(o);
+  };
+  add("__all__", "@All（A=1・全員）");
+  add("__none__", "全員（Mなし）");
+  for (const m of metaMembers) {
+    add(String(m.pid), (m.name || "(名前なし)") + (m.me ? "・自分" : "") + " (" + String(m.pid).slice(-8) + ")");
+  }
+  if (keep && Array.from(sel.children || []).some((o) => o.value === keep)) sel.value = keep;
+  if (dl) {
+    dl.replaceChildren();
+    for (const m of metaMembers) {
+      const o = document.createElement("option");
+      o.value = String(m.pid);
+      o.label = m.name || "";
+      dl.appendChild(o);
+    }
+  }
+}
+
+async function metaLoadMembers(chatMid, force) {
+  if (!isChatMid(chatMid)) return;
+  if (!force && metaMembersMid === chatMid && metaMembers.length) return;
+  metaMembersMid = chatMid;
+  metaMembersLoading = api("/api/meta/members?chatMid=" + encodeURIComponent(chatMid)).then((r) => {
+    if (metaMembersMid !== chatMid) return;
+    metaMembers = Array.isArray(r.members) ? r.members : [];
+    if (r.myPid && metaLast && metaLast.chatMid === chatMid && !metaLast.myPid) metaLast.myPid = r.myPid;
+    renderMentionTargetOptions();
+    if (metaLast && metaLast.chatMid === chatMid) vchatRender();
+  }).catch(() => {
+    metaMembers = [];
+    renderMentionTargetOptions();
+  }).finally(() => { metaMembersLoading = null; });
+  return metaMembersLoading;
+}
+
+function metaEnsureMembers() {
+  const mid = chatMidInput.value.trim();
+  if (!isChatMid(mid)) {
+    if (metaMembersMid) {
+      metaMembers = [];
+      metaMembersMid = "";
+      renderMentionTargetOptions();
+    }
+    return;
+  }
+  if (metaMembersMid !== mid && !metaMembersLoading) metaLoadMembers(mid);
+}
+
+// 本文の選択範囲から S/E を計算し、MENTIONEES に1件追記する
+function metaMentionBuild() {
+  const ta = $("metaSendText");
+  const text = ta.value;
+  const S = typeof ta.selectionStart === "number" ? ta.selectionStart : 0;
+  const E = typeof ta.selectionEnd === "number" ? ta.selectionEnd : 0;
+  if (E <= S) throw new Error("本文の語をドラッグ（スマホは長押し）で選択してから「選択語を@化」を押してください");
+  const list = metaParseEditorMention().slice();
+  const manualPid = ($("metaMentionPid") && $("metaMentionPid").value.trim()) || "";
+  const selVal = $("metaMentionTarget") ? $("metaMentionTarget").value : "__all__";
+  let entry;
+  if (manualPid) entry = { S: String(S), E: String(E), M: manualPid, A: "0" };
+  else if (selVal === "__all__") entry = { S: String(S), E: String(E), A: "1" };
+  else if (selVal === "__none__") entry = { S: String(S), E: String(E), A: "0" };
+  else entry = { S: String(S), E: String(E), M: selVal, A: "0" };
+  list.push(entry);
+  metaWriteMentionList(list, { rebuildTable: true });
+  renderMetaRemixBar();
+  setMsg($("metaSendMsg"), "「" + text.slice(S, E) + "」を @化 しました（S=" + S + " E=" + E + (entry.M ? " M=" + entry.M : "") + " A=" + entry.A + "）", "ok");
+  return entry;
+}
+
+// ---------- 仮想LINE OpenChat ----------
+let vchatMessages = [];
+let vchatSeen = new Set();
+
+function vchatKey(m) {
+  if (m && m.id) return "id:" + String(m.id);
+  const metas = m && Array.isArray(m.metadata) ? m.metadata.map((kv) => kv.key + "=" + kv.raw).join("|") : "";
+  return "x:" + String((m && m.createdTime) || 0) + ":" + String((m && m.text) || "") + ":" + metas;
+}
+
+function vchatIngest(list) {
+  let added = 0;
+  for (const m of list || []) {
+    if (!m || typeof m !== "object") continue;
+    const key = vchatKey(m);
+    if (vchatSeen.has(key)) continue;
+    vchatSeen.add(key);
+    vchatMessages.push(m);
+    added++;
+  }
+  vchatMessages.sort((a, b) => {
+    const ta = Number(a && a.createdTime) || 0, tb = Number(b && b.createdTime) || 0;
+    if (ta && tb && ta !== tb) return ta - tb;
+    return 0;
+  });
+  if (vchatMessages.length > 150) vchatMessages = vchatMessages.slice(-150);
+  if (added) vchatRender();
+  return added;
+}
+
+function vchatRenderText(el, text, list) {
+  el.replaceChildren();
+  const s = String(text || "");
+  const marks = new Array(s.length).fill(null);
+  for (const me of list || []) {
+    const S = Number(me && me.S), E = Number(me && me.E);
+    if (Number.isInteger(S) && Number.isInteger(E) && S >= 0 && E > S && E <= s.length) {
+      for (let i = S; i < E; i++) if (!marks[i]) marks[i] = me;
+    }
+  }
+  const ZW = "\u200b";
+  let i = 0;
+  const appendChunk = (holder, chunk) => {
+    const parts = chunk.split(ZW);
+    parts.forEach((p, idx) => {
+      if (idx > 0) {
+        const zw = document.createElement("span");
+        zw.className = "vchat-zw";
+        zw.textContent = "ZW";
+        zw.title = "ゼロ幅スペース (U+200B)";
+        holder.appendChild(zw);
+      }
+      if (p) holder.appendChild(document.createTextNode(p));
+    });
+  };
+  while (i < s.length) {
+    const me = marks[i];
+    let j = i + 1;
+    while (j < s.length && marks[j] === me) j++;
+    const chunk = s.slice(i, j);
+    const holder = me ? document.createElement("mark") : document.createElement("span");
+    if (me) {
+      holder.className = "vchat-mention" + (String(me.A ?? "0") === "1" ? " vchat-atall" : "");
+      holder.title = "S=" + me.S + " E=" + me.E + (me.M ? " M=" + me.M : " A=1");
+    } else {
+      holder.className = "vchat-plain";
+    }
+    appendChunk(holder, chunk);
+    el.appendChild(holder);
+    i = j;
+  }
+}
+
+function vchatBubble(m, forceRaw) {
+  const mine = !!(m.mine || (metaLast && metaLast.myPid && m.from && String(m.from) === String(metaLast.myPid)));
+  const row = document.createElement("article");
+  row.className = "vchat-row" + (mine ? " mine" : "");
+  const who = document.createElement("div");
+  who.className = "vchat-who";
+  const fromName = mine ? "自分" : (metaMemberName(m.from) || (m.from ? String(m.from).slice(0, 10) : "送信者不明"));
+  who.textContent = fromName;
+  who.title = String(m.from || "");
+  row.appendChild(who);
+
+  const bubble = document.createElement("div");
+  bubble.className = "vchat-bubble";
+  const mentionList = metaMentionOf(m);
+  if (m.text) vchatRenderText(bubble, m.text, mentionList || []);
+  else bubble.textContent = "（本文なし）";
+  row.appendChild(bubble);
+
+  const metaLine = document.createElement("div");
+  metaLine.className = "vchat-meta";
+  const time = document.createElement("span");
+  time.textContent = metaTime(m.createdTime);
+  metaLine.appendChild(time);
+  const ct = document.createElement("span");
+  ct.textContent = "CT " + (m.contentType === null || m.contentType === undefined ? "?" : m.contentType);
+  metaLine.appendChild(ct);
+  const metas = Array.isArray(m.metadata) ? m.metadata : [];
+  const mkBadge = (cls, text, title) => {
+    const b = document.createElement("span");
+    b.className = "vchat-badge" + (cls ? " " + cls : "");
+    b.textContent = text;
+    if (title) b.title = title;
+    metaLine.appendChild(b);
+  };
+  if (mentionList && mentionList.length) {
+    const hasAll = mentionList.some((me) => String((me && me.A) ?? "0") === "1");
+    const hasInvis = mentionList.some((me) => String(me && me.S) === "0" && String(me && me.E) === "1");
+    mkBadge("", "@" + mentionList.length + "件", "MENTIONEES " + mentionList.length + " 件");
+    if (hasAll) mkBadge("warn", "@All");
+    if (hasInvis) mkBadge("warn", "不可視@");
+  }
+  for (const kv of metas) {
+    if (kv.key === "MENTION") continue;
+    mkBadge("", kv.key, kv.kind || "text");
+  }
+  if (!metas.length) mkBadge("", "メタデータなし");
+  row.appendChild(metaLine);
+
+  const det = document.createElement("details");
+  det.className = "vchat-raw";
+  if (forceRaw) det.open = true;
+  const sum = document.createElement("summary");
+  sum.textContent = "サーバー側の保存姿（id / metadata " + metas.length + " キー / 生JSON）";
+  det.appendChild(sum);
+  const body = document.createElement("div");
+  body.className = "vchat-raw-body";
+
+  const field = (label, val) => {
+    const d = document.createElement("div");
+    d.className = "vchat-field";
+    const k = document.createElement("span");
+    k.textContent = label;
+    const v = document.createElement("span");
+    v.textContent = val;
+    d.append(k, v);
+    body.appendChild(d);
+  };
+  field("id", String(m.id || "（なし）"));
+  field("from", String(m.from || "（なし）") + (metaMemberName(m.from) ? " / " + metaMemberName(m.from) : ""));
+  field("contentType", String(m.contentTypeRaw !== undefined ? m.contentTypeRaw : m.contentType));
+  field("createdTime", String(m.createdTime || "（なし）") + (m.createdTime ? " / " + metaTime(m.createdTime) : ""));
+  if (m.threadMid) field("threadMid", String(m.threadMid));
+  if (m.eventType) field("eventType", String(m.eventType));
+
+  for (const kv of metas) {
+    const mb = document.createElement("div");
+    mb.style.display = "grid";
+    mb.style.gap = "2px";
+    const kb = document.createElement("div");
+    kb.className = "vchat-field";
+    const k = document.createElement("span");
+    k.textContent = kv.key + " [" + (kv.kind || "text") + " · " + String(kv.raw || "").length + "字]";
+    const v = document.createElement("span");
+    v.textContent = "";
+    kb.append(k, v);
+    mb.appendChild(kb);
+    mb.appendChild(metaCodeEl(String(kv.raw == null ? "" : kv.raw)));
+    if (kv.key === "MENTION") {
+      let mv = kv.parsed;
+      if (!mv || typeof mv !== "object") { try { mv = JSON.parse(kv.raw); } catch { mv = null; } }
+      if (mv && Array.isArray(mv.MENTIONEES) && mv.MENTIONEES.length) mb.appendChild(metaMentionTable(m, mv.MENTIONEES));
+    }
+    body.appendChild(mb);
+  }
+  if (m._sentMeta) {
+    const dbox = document.createElement("div");
+    dbox.className = "meta-diff";
+    body.appendChild(dbox);
+    renderMetaDiffInto(dbox, m._sentMeta, metas, "送信前 → 保存後");
+  }
+  const rawTitle = document.createElement("div");
+  rawTitle.className = "vchat-field";
+  rawTitle.textContent = "生データ（message 全体）";
+  body.appendChild(rawTitle);
+  body.appendChild(metaCodeEl(JSON.stringify(m.raw || m, null, 2)));
+  det.appendChild(body);
+  row.appendChild(det);
+  return row;
+}
+
+function vchatRender() {
+  const log = $("vchatLog");
+  if (!log) return;
+  log.replaceChildren();
+  const metaOnly = !!($("vchatMetaOnlyChk") && $("vchatMetaOnlyChk").checked);
+  const forceRaw = !!($("vchatRawChk") && $("vchatRawChk").checked);
+  const list = vchatMessages.filter((m) => !metaOnly || (Array.isArray(m.metadata) && m.metadata.length));
+  if (!list.length) {
+    const p = document.createElement("p");
+    p.className = "msg";
+    p.textContent = "まだ発言がありません。送信するか「解析結果から読み込む」で直近の発言を読み込みます";
+    log.appendChild(p);
+    return;
+  }
+  for (const m of list) log.appendChild(vchatBubble(m, forceRaw));
+  log.scrollTop = log.scrollHeight;
+}
+
+if ($("vchatRawChk")) $("vchatRawChk").addEventListener("change", vchatRender);
+if ($("vchatMetaOnlyChk")) $("vchatMetaOnlyChk").addEventListener("change", vchatRender);
+if ($("vchatClearBtn")) $("vchatClearBtn").addEventListener("click", () => {
+  vchatMessages = [];
+  vchatSeen = new Set();
+  vchatRender();
+  setMsg($("vchatMsg"), "仮想LINE OpenChat の表示をクリアしました", "ok");
+});
+if ($("vchatRefreshBtn")) $("vchatRefreshBtn").addEventListener("click", () => {
+  if (!metaLast || !Array.isArray(metaLast.messages)) return setMsg($("vchatMsg"), "先に「読み込んで解析」を押してください", "err");
+  const n = vchatIngest(metaLast.messages);
+  setMsg($("vchatMsg"), n ? n + " 件の発言を仮想LINE OpenChat に読み込みました" : "新しい発言はありませんでした", "ok");
+});
+
+// ---------- 荒らし・実戦向け: 不可視@自動スキャン / 消える通知プローブ ----------
+function renderInvisibleScanResults(r) {
+  const out = $("metaInvisOut");
+  if (!out) return;
+  out.replaceChildren();
+  const s = r.summary || {};
+  const head = document.createElement("div");
+  head.className = "diff-head";
+  head.textContent = "不可視@自動スキャン: 不可視@ " + (s.invisibleSent || 0) + " 件 / 通常文 " + (s.plainSent || 0) + " 件 送信";
+  out.appendChild(head);
+  const badges = document.createElement("div");
+  badges.className = "probe-badges";
+  const badge = (cls, text) => {
+    const b = document.createElement("span");
+    b.className = "probe-badge " + cls;
+    b.textContent = text;
+    badges.appendChild(b);
+  };
+  badge(s.invisibleSent && s.mentionKept === s.invisibleSent ? "survived" : "err", "MENTION(S0E1) 生存 " + (s.mentionKept || 0) + "/" + (s.invisibleSent || 0));
+  badge(s.invisibleSent && s.zeroKept === s.invisibleSent ? "survived" : "err", "ゼロ幅 生存 " + (s.zeroKept || 0) + "/" + (s.invisibleSent || 0));
+  badge(s.plainGotMention ? "changed" : "survived", s.plainGotMention ? "通常文に MENTION 付与 " + s.plainGotMention : "通常文は付与なし");
+  badge(s.textChanged ? "changed" : "survived", s.textChanged ? "本文正規化 " + s.textChanged + " 件" : "本文そのまま");
+  if (s.errors) badge("err", "エラー " + s.errors);
+  out.appendChild(badges);
+  for (const item of r.results || []) {
+    const card = document.createElement("div");
+    card.className = "probe-item " + (item.error ? "err" : "ok");
+    const title = document.createElement("div");
+    title.className = "probe-title";
+    title.textContent = item.label + " — " + (item.error ? item.error : (item.kind === "invisible" ? "不可視@文" : "通常文"));
+    card.appendChild(title);
+    if (item.ok && item.checks) {
+      const c = item.checks;
+      const detail = document.createElement("div");
+      detail.className = "probe-detail";
+      detail.textContent = "echo: " + (c.echo ? "あり" : "なし")
+        + " / MENTION: " + (c.mentionKey ? "あり" : "なし")
+        + " / S0E1: " + (c.s0e1 ? "あり" : "なし")
+        + " / ゼロ幅: " + (item.kind === "plain" ? "—" : (c.zeroWidth ? "維持" : "消えた"))
+        + " / 本文: " + (c.textSame ? "一致" : (c.normalized ? "変化" : "—"));
+      card.appendChild(detail);
+      if (c.mentionEntries) {
+        const pre = document.createElement("div");
+        pre.className = "probe-detail";
+        pre.textContent = "保存後の MENTION: " + JSON.stringify(c.mentionEntries);
+        card.appendChild(pre);
+      }
+    }
+    out.appendChild(card);
+  }
+}
+
+if ($("metaInvisBtn")) $("metaInvisBtn").addEventListener("click", async () => {
+  const btn = $("metaInvisBtn");
+  btn.disabled = true;
+  setMsg($("metaInvisMsg"), "不可視@文と通常文を交互に送信して echo を比較しています…");
+  try {
+    const chatMid = metaRequireMid();
+    const baseText = ($("metaInvisText") && $("metaInvisText").value.trim()) || "不可視テスト";
+    const pairs = parseInt($("metaInvisPairs") && $("metaInvisPairs").value, 10) || 1;
+    const r = await api("/api/meta/invisible-scan", {
+      chatMid, baseText, pairs,
+      myPid: (metaLast && metaLast.myPid) || "",
+    });
+    renderInvisibleScanResults(r);
+    for (const item of r.results || []) if (item.echo) vchatIngest([item.echo]);
+    const s = r.summary || {};
+    const verdict = s.invisibleSent && s.mentionKept === s.invisibleSent && s.zeroKept === s.invisibleSent && !s.plainGotMention && !s.textChanged
+      ? "正規化なし（不可視@がそのまま残りました）"
+      : "一部が正規化/付与されました（詳細を確認）";
+    setMsg($("metaInvisMsg"), "完了: " + verdict, "ok");
+    addLog("不可視@自動スキャン", baseText, true);
+  } catch (err) {
+    setMsg($("metaInvisMsg"), err.message, "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+function renderVanishResult(r) {
+  const out = $("metaVanishOut");
+  if (!out) return;
+  out.replaceChildren();
+  const head = document.createElement("div");
+  head.className = "diff-head";
+  head.textContent = "消える通知プローブ: " + (r.destroyed ? "削除OK" : "削除失敗") + " / messageId=" + (r.messageId || "なし");
+  out.appendChild(head);
+  const badges = document.createElement("div");
+  badges.className = "probe-badges";
+  const badge = (cls, text) => {
+    const b = document.createElement("span");
+    b.className = "probe-badge " + cls;
+    b.textContent = text;
+    badges.appendChild(b);
+  };
+  badge(r.echo ? "survived" : "err", r.echo ? "echo 取得（" + (r.echo.metadata || []).length + " キー）" : "echo なし");
+  badge(r.destroyed ? "survived" : "err", r.destroyed ? "destroyMessage 成功" : ("削除失敗: " + (r.destroyError || "不明")));
+  if (r.diff) {
+    if (r.diff.survived.length) badge("survived", "そのまま " + r.diff.survived.length);
+    if (r.diff.dropped.length) badge("dropped", "消えた " + r.diff.dropped.length);
+    if (r.diff.added.length) badge("added", "足された " + r.diff.added.length);
+    if (r.diff.changed.length) badge("changed", "変更 " + r.diff.changed.length);
+  }
+  out.appendChild(badges);
+  if (r.echo) {
+    const box = document.createElement("div");
+    box.className = "vanish-echo";
+    box.appendChild(metaItem(r.echo));
+    out.appendChild(box);
+  }
+}
+
+if ($("metaVanishBtn")) $("metaVanishBtn").addEventListener("click", async () => {
+  const btn = $("metaVanishBtn");
+  btn.disabled = true;
+  setMsg($("metaVanishMsg"), "送信 → echo 確認 → 即削除 を実行しています…");
+  try {
+    const chatMid = metaRequireMid();
+    let text = "";
+    let metadata = {};
+    const useEditor = !!($("metaVanishEditor") && $("metaVanishEditor").checked);
+    if (useEditor) {
+      const ed = metaCollectEditor();
+      text = ed.text;
+      metadata = ed.metadata;
+    } else {
+      text = $("metaVanishText") ? $("metaVanishText").value : "";
+      if (!text.trim()) throw new Error("消える通知の本文を入れてください");
+      const at = text.indexOf("@All");
+      if (at >= 0) metadata = { MENTION: JSON.stringify({ MENTIONEES: [{ S: String(at), E: String(at + 4), A: "1" }] }) };
+    }
+    const r = await api("/api/meta/vanish", { chatMid, text, metadata });
+    renderVanishResult(r);
+    if (r.echo) {
+      r.echo._sentMeta = metadata;
+      vchatIngest([r.echo]);
+    }
+    setMsg($("metaVanishMsg"), r.destroyed
+      ? "送信→echo確認→削除まで成功しました（通知だけ飛んで部屋には残っていません）"
+      : "送信しましたが削除に失敗しました: " + (r.destroyError || "不明"), r.destroyed ? "ok" : "err");
+    addLog("消える通知プローブ", text || "(本文なし)", !!r.destroyed, r.destroyed ? "" : (r.destroyError || ""));
+  } catch (err) {
+    setMsg($("metaVanishMsg"), err.message, "err");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 function metaCollectEditor() {
   const text = $("metaSendText").value;
   const raw = $("metaSendJson").value.trim();
@@ -4682,6 +5452,8 @@ async function metaSend(chatMid, text, metadata) {
       : "（キーは全てそのまま）";
     setMsg($("metaSendMsg"), "送信しました。保存された contentMetadata を " + r.echo.metadata.length + " キー読み取れました" + note, "ok");
     $("metaEcho").appendChild(metaItem(r.echo));
+    r.echo._sentMeta = metadata;
+    vchatIngest([r.echo]);
   } else {
     setMsg($("metaSendMsg"), "送信しました（保存後の内容は拾えませんでした。「読み込んで解析」を押すと出る場合があります）");
   }
@@ -4723,6 +5495,7 @@ $("metaTplAllBtn").addEventListener("click", () => {
   } catch {}
   obj.MENTION = JSON.stringify({ MENTIONEES: [{ S: String(start), E: String(end), A: "1" }] });
   $("metaSendJson").value = JSON.stringify(obj, null, 2);
+  metaRemixRebase();
   renderMetaMentionPreview();
   setMsg($("metaSendMsg"), "@All の位置に合わせた MENTION を入れました", "ok");
 });
@@ -4743,6 +5516,7 @@ $("metaTplZeroBtn").addEventListener("click", () => {
   if (pid) entry.M = pid; else entry.M = "自分のpid";
   obj.MENTION = JSON.stringify({ MENTIONEES: [entry] });
   $("metaSendJson").value = JSON.stringify(obj, null, 2);
+  metaRemixRebase();
   renderMetaMentionPreview();
   setMsg($("metaSendMsg"), pid
     ? "先頭の不可視文字に自分のメンションを仕込みました"
@@ -4751,6 +5525,7 @@ $("metaTplZeroBtn").addEventListener("click", () => {
 
 $("metaTplClearBtn").addEventListener("click", () => {
   $("metaSendJson").value = "";
+  metaRemixRebase();
   renderMetaMentionPreview();
   setMsg($("metaSendMsg"), "メタデータを空にしました（contentMetadata なしで送ります）", "ok");
 });

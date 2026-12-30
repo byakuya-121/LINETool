@@ -3592,3 +3592,96 @@ html[data-theme="byakuya"] body.dev-space .dev-fx { opacity: 0.5; }
 .xl-kpi-val { font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: 18px; font-weight: 700; color: var(--neon); font-variant-numeric: tabular-nums; }
 .xl-kpi.accent2 .xl-kpi-val { color: var(--neon-2); }
 .xl-kpi.warn .xl-kpi-val { color: #ffb45e; }
+
+/* ---------- メンション・ビルダー / パラメータ表 / リミックス ---------- */
+.mb-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; align-items: stretch; }
+.mb-bar select, .mb-bar input { min-width: 0; box-sizing: border-box; min-height: 34px; padding: 5px 8px; font-size: 12.5px; border-radius: 8px; }
+.mb-bar select { flex: 1 1 170px; }
+.mb-bar input { flex: 1 1 130px; font-family: ui-monospace, Consolas, "Courier New", monospace; }
+.mb-bar .btn { flex: 0 1 auto; min-height: 34px; white-space: nowrap; }
+.meta-sel-info { font-size: 11.5px; color: #9aa4bf; margin: 2px 0 6px; line-height: 1.5; word-break: break-word; }
+.meta-sel-info.on { color: var(--neon-2); }
+.meta-remix-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin: 6px 0; padding: 6px 8px; border: 1px solid rgba(122, 162, 247, 0.4); border-radius: 8px; background: rgba(var(--neon-rgb), 0.08); font-size: 11.5px; color: var(--neon-2); line-height: 1.5; }
+.meta-remix-bar.hidden { display: none; }
+.meta-mv-editor { margin: 6px 0 8px; }
+.mv-ed-title { font-size: 11px; color: var(--neon-2); margin-bottom: 4px; }
+.mv-ed-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid rgba(var(--neon-rgb), 0.16); border-radius: 8px; background: rgba(0, 0, 0, 0.18); }
+.meta-mv-table { width: 100%; min-width: 540px; border-collapse: collapse; font-size: 11.5px; }
+.meta-mv-table th, .meta-mv-table td { border: 1px solid rgba(var(--neon-rgb), 0.14); padding: 4px 5px; text-align: left; vertical-align: middle; }
+.meta-mv-table th { color: var(--neon-2); background: rgba(var(--neon-rgb), 0.08); white-space: nowrap; font-weight: 600; }
+.meta-mv-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.meta-mv-table .mv-word { max-width: 130px; word-break: break-all; color: var(--ink); }
+.meta-mv-table input[type="number"], .meta-mv-table input[type="text"] { width: 100%; box-sizing: border-box; min-height: 30px; padding: 3px 6px; font-size: 12px; border-radius: 6px; }
+.meta-mv-table input.mv-num { width: 58px; }
+.meta-mv-table input[type="checkbox"] { width: 18px; height: 18px; }
+.mv-add { margin-top: 6px; width: 100%; min-height: 34px; }
+.mv-del { min-width: 30px; min-height: 30px; padding: 0 6px; }
+.meta-mv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.mv-row-txt { flex: 1 1 200px; min-width: 0; }
+.mv-shifts { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.mv-shift { min-width: 28px; height: 26px; padding: 0 4px; font-size: 10.5px; font-family: ui-monospace, Consolas, monospace; color: var(--neon-2); background: rgba(var(--neon-rgb), 0.08); border: 1px solid rgba(var(--neon-rgb), 0.3); border-radius: 5px; cursor: pointer; line-height: 1; }
+.mv-shift:hover { background: rgba(var(--neon-rgb), 0.18); color: var(--ink); }
+
+/* ---------- 右カラム（テスト送信 + 仮想LINE OpenChat） ---------- */
+.meta-side-col { display: grid; gap: 14px; min-width: 0; align-content: start; }
+.meta-side-col.meta-dev-side { position: static; }
+.meta-virtual { min-width: 0; }
+.vchat-tools { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 4px 0 8px; }
+.vchat-tools .btn { min-height: 32px; }
+.vchat-log { max-height: 440px; overflow-y: auto; border: 1px solid rgba(var(--neon-rgb), 0.16); border-radius: 10px; padding: 10px; background: rgba(6, 10, 18, 0.55); display: flex; flex-direction: column; gap: 10px; }
+.vchat-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.vchat-row.mine { align-items: flex-end; }
+.vchat-who { font-size: 10.5px; color: #8b96b8; padding: 0 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vchat-bubble { max-width: 88%; padding: 7px 10px; border-radius: 12px 12px 12px 3px; background: rgba(40, 48, 68, 0.85); color: var(--ink); font-size: 13px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; border: 1px solid rgba(255, 255, 255, 0.06); }
+.vchat-row.mine .vchat-bubble { border-radius: 12px 12px 3px 12px; background: linear-gradient(135deg, rgba(6, 199, 85, 0.22), rgba(6, 199, 85, 0.12)); border-color: rgba(6, 199, 85, 0.35); }
+.vchat-bubble .vchat-mention { background: rgba(95, 155, 234, 0.16); color: #8fb8ff; border-radius: 3px; padding: 0 1px; font-weight: 600; }
+.vchat-bubble .vchat-mention.vchat-atall { color: #ffd7a1; background: rgba(255, 180, 94, 0.18); }
+.vchat-zw { display: inline-block; font-size: 9px; line-height: 1; padding: 1px 3px; margin: 0 1px; border: 1px dashed #ffb45e; border-radius: 3px; color: #ffd7a1; vertical-align: middle; font-family: ui-monospace, Consolas, monospace; }
+.vchat-meta { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 0 4px; font-size: 10px; color: #8b96b8; }
+.vchat-badge { font-size: 9.5px; padding: 0 5px; border-radius: 999px; border: 1px solid rgba(var(--neon-rgb), 0.3); color: var(--neon-2); background: rgba(var(--neon-rgb), 0.08); white-space: nowrap; }
+.vchat-badge.warn { border-color: rgba(255, 180, 94, 0.45); color: #ffd7a1; }
+.vchat-raw { width: 100%; max-width: 100%; margin-top: 2px; }
+.vchat-raw > summary { cursor: pointer; font-size: 10.5px; color: var(--neon-2); font-family: ui-monospace, Consolas, monospace; padding: 2px 4px; }
+.vchat-raw-body { display: grid; gap: 6px; margin-top: 4px; padding: 8px; border: 1px solid rgba(var(--neon-rgb), 0.16); border-radius: 8px; background: rgba(0, 0, 0, 0.28); min-width: 0; }
+.vchat-field { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px; font-size: 11px; font-family: ui-monospace, Consolas, monospace; word-break: break-all; }
+.vchat-field > span:first-child { color: var(--neon-2); }
+.vchat-raw-body .meta-code, .vchat-raw-body .meta-tree { max-height: 220px; }
+
+/* ---------- 荒らし・実戦向け ---------- */
+.meta-agro .agro-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-top: 6px; }
+.agro-tool { border: 1px solid rgba(var(--neon-rgb), 0.14); border-radius: 8px; padding: 8px 10px; background: rgba(0, 0, 0, 0.16); min-width: 0; }
+.agro-tool h4 { margin: 0 0 4px; font-size: 12.5px; color: var(--neon-2); }
+.agro-tool .step-help { margin: 0 0 6px; font-size: 11.5px; line-height: 1.6; }
+.agro-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; }
+.agro-row .burst-field { flex: 1 1 150px; min-width: 0; }
+.agro-row input[type="text"], .agro-row input[type="number"] { width: 100%; box-sizing: border-box; min-height: 34px; padding: 5px 8px; font-size: 12.5px; border-radius: 8px; }
+.agro-row .btn { min-height: 34px; }
+.agro-row .meta-full-chk { flex: 1 1 100%; padding-bottom: 0; }
+.vanish-echo { margin-top: 8px; }
+
+@media (max-width: 600px) {
+  .mb-bar select, .mb-bar input { flex: 1 1 100%; min-height: 42px; font-size: 16px; }
+  .mb-bar .btn { flex: 1 1 100%; min-height: 42px; font-size: 14px; }
+  .meta-sel-info { font-size: 12px; }
+  .meta-test textarea { font-size: 16px; min-height: 64px; }
+  .meta-mv-table { min-width: 480px; }
+  .meta-mv-table input[type="number"], .meta-mv-table input[type="text"] { min-height: 36px; font-size: 16px; }
+  .mv-shift { min-width: 36px; height: 34px; font-size: 12px; }
+  .mv-del { min-width: 36px; min-height: 34px; }
+  .mv-add { min-height: 40px; font-size: 13px; }
+  .agro-tool { padding: 10px; }
+  .agro-row input[type="text"], .agro-row input[type="number"] { min-height: 42px; font-size: 16px; }
+  .agro-row .burst-field { flex: 1 1 100%; }
+  .agro-row .btn { flex: 1 1 100%; min-height: 42px; font-size: 14px; }
+  .vchat-tools .btn { min-height: 38px; }
+  .vchat-log { max-height: 60vh; padding: 8px; }
+  .vchat-bubble { max-width: 94%; font-size: 14px; }
+  .vchat-field { grid-template-columns: 84px minmax(0, 1fr); }
+  .meta-dev-side .meta-list { max-height: 50vh; }
+  .meta-scan-row .btn, .meta-auto-row .btn { min-height: 40px; }
+  .meta-scan-row .burst-field { flex: 1 1 100%; }
+  .meta-scan-row input, .meta-scan-row select { font-size: 16px; min-height: 40px; }
+  .meta-tpl-save input, .meta-tpl-save select { min-height: 38px; font-size: 16px; }
+  .compose-foot.meta-tpl-row .btn { flex: 1 1 calc(50% - 6px); min-height: 40px; }
+  .meta-viewer, .vchat-raw-body .meta-code, .vchat-raw-body .meta-tree { max-width: 100%; }
+}

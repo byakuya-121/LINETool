@@ -1748,6 +1748,189 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, chatMid, sent: { text, contentMetadata }, echo, diff });
     }
 
+    // メンション・ビルダー用: 部屋メンバー一覧（pid / 名前）。管理者でなくても読める
+    if (req.method === "GET" && url.pathname === "/api/meta/members") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const chatMid = url.searchParams.get("chatMid") ?? "";
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      try {
+        const chat = await s.client.getSquareChat(chatMid);
+        const members = await fetchMembers(s, chat);
+        let myPid = "";
+        try {
+          const squareMid = String(chat.raw?.squareMid ?? "");
+          if (squareMid.startsWith("s")) {
+            const sq = await s.client.base.square.getSquare({ squareMid });
+            myPid = String(sq?.myMembership?.squareMemberMid ?? "");
+          }
+        } catch {}
+        return sendJson(res, 200, {
+          chatMid, myPid,
+          members: members.map((m) => ({
+            pid: String(m.pid ?? ""),
+            name: m.name || "",
+            role: m.role ?? null,
+            me: !!myPid && String(m.pid) === myPid,
+          })),
+        });
+      } catch (e) {
+        return sendJson(res, 500, { error: `メンバー一覧の取得に失敗しました: ${e?.message ?? e}` });
+      }
+    }
+
+    // メッセージ即削除（消える通知プローブ / 手動削除用）
+    if (req.method === "POST" && url.pathname === "/api/meta/destroy") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const body = await readJson(req, 16 * 1024);
+      const chatMid = String(body?.chatMid ?? "");
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      const messageId = String(body?.messageId ?? "");
+      if (!/^\d{5,}$/.test(messageId)) return sendJson(res, 400, { error: "メッセージ ID が正しくありません" });
+      const threadMid = String(body?.threadMid ?? "");
+      const base = s.client.base ?? s.client;
+      try {
+        await base.square.destroyMessage({ squareChatMid: chatMid, messageId, ...(threadMid ? { threadMid } : {}) });
+      } catch (e) {
+        try { await base.square.destroyMessage({ squareChatMid: chatMid, messageId }); }
+        catch (e2) { return sendJson(res, 500, { error: `削除に失敗しました: ${e2?.message ?? e2}` }); }
+      }
+      return sendJson(res, 200, { ok: true, messageId, destroyed: true });
+    }
+
+    // 消える通知プローブ: 送信 → echo 取得 → 即削除を1回で行う
+    if (req.method === "POST" && url.pathname === "/api/meta/vanish") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const body = await readJson(req, 64 * 1024);
+      const chatMid = String(body?.chatMid ?? "");
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      const text = typeof body?.text === "string" ? body.text : "";
+      if (text.length > 500) return sendJson(res, 400, { error: "本文は 500 文字までです" });
+      const built = buildMetaInput(body?.metadata);
+      if (built.error) return sendJson(res, 400, { error: built.error });
+      const contentMetadata = built.contentMetadata;
+      if (!text && !built.entries.length) return sendJson(res, 400, { error: "本文かメタデータのどちらかを入れてください" });
+      const base = s.client.base ?? s.client;
+      const startedAt = Date.now();
+      let sendResult = null;
+      try {
+        if (base?.square?.sendMessage) {
+          sendResult = await base.square.sendMessage({ squareChatMid: chatMid, text, ...(built.entries.length ? { contentMetadata } : {}) });
+        } else {
+          const chat = await s.client.getSquareChat(chatMid);
+          sendResult = await chat.sendMessage(text);
+        }
+      } catch (e) {
+        return sendJson(res, 500, { error: `送信に失敗しました: ${e?.message ?? e}` });
+      }
+      const sentIds = collectSentIds(sendResult);
+      let echo = null;
+      try { echo = await findMetaEcho(base, chatMid, text, sentIds, startedAt); } catch {}
+      const diff = diffMetaValues(contentMetadata, echo);
+      const messageId = String(echo?.id || sentIds[0] || "");
+      let destroyed = false;
+      let destroyError = "";
+      if (!messageId) {
+        destroyError = "送信したメッセージの ID を拾えませんでした";
+      } else {
+        try {
+          await base.square.destroyMessage({ squareChatMid: chatMid, messageId, ...(echo?.threadMid ? { threadMid: echo.threadMid } : {}) });
+          destroyed = true;
+        } catch {
+          try {
+            await base.square.destroyMessage({ squareChatMid: chatMid, messageId });
+            destroyed = true;
+          } catch (e2) {
+            destroyError = `削除に失敗しました: ${e2?.message ?? e2}`;
+          }
+        }
+      }
+      return sendJson(res, 200, {
+        ok: true, chatMid, sent: { text, contentMetadata }, echo, diff,
+        messageId, destroyed, destroyError,
+      });
+    }
+
+    // 不可視@自動スキャン: 不可視@文（ゼロ幅 + MENTION S0 E1）と通常文（空白なし）を交互に送り、
+    // echo で正規化されないか（キーが消されないか・S/E が書き換わらないか）を自動比較する
+    if (req.method === "POST" && url.pathname === "/api/meta/invisible-scan") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const body = await readJson(req, 64 * 1024);
+      const chatMid = String(body?.chatMid ?? "");
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      const ZW = "\u200b";
+      const baseRaw = typeof body?.baseText === "string" && body.baseText.trim() ? body.baseText : "不可視テスト";
+      const baseText = baseRaw.slice(0, 480);
+      const pairsNum = Number(body?.pairs);
+      const pairs = Number.isInteger(pairsNum) ? Math.min(5, Math.max(1, pairsNum)) : 1;
+      const gapMs = 1200;
+      const base = s.client.base ?? s.client;
+      let myPid = typeof body?.myPid === "string" ? body.myPid : "";
+      if (!myPid) {
+        try {
+          const chat = await s.client.getSquareChat(chatMid);
+          const squareMid = String(chat.raw?.squareMid ?? "");
+          if (squareMid.startsWith("s")) {
+            const sq = await base.square.getSquare({ squareMid });
+            myPid = String(sq?.myMembership?.squareMemberMid ?? "");
+          }
+        } catch {}
+      }
+      const invisText = ZW + baseText;
+      const plainText = baseText;
+      const invisEntry = { S: "0", E: "1", ...(myPid ? { M: myPid } : {}), A: "0" };
+      const sequence = [];
+      for (let i = 0; i < pairs; i++) {
+        sequence.push({ kind: "invisible", label: `不可視@ #${i + 1}`, text: invisText, metadata: { MENTION: JSON.stringify({ MENTIONEES: [invisEntry] }) } });
+        sequence.push({ kind: "plain", label: `通常文 #${i + 1}`, text: plainText, metadata: {} });
+      }
+      const results = [];
+      for (let i = 0; i < sequence.length; i++) {
+        const item = sequence[i];
+        const startedAt = Date.now();
+        try {
+          const sendResult = await base.square.sendMessage({ squareChatMid: chatMid, text: item.text, ...(Object.keys(item.metadata).length ? { contentMetadata: item.metadata } : {}) });
+          let echo = null;
+          try { echo = await findMetaEcho(base, chatMid, item.text, collectSentIds(sendResult), startedAt); } catch {}
+          const diff = diffMetaValues(item.metadata, echo);
+          const echoText = echo ? String(echo.text ?? "") : null;
+          const echoMention = echo ? (echo.metadata || []).find((kv) => kv.key === "MENTION") : null;
+          let echoEntries = null;
+          if (echoMention) {
+            try {
+              const o = JSON.parse(echoMention.raw);
+              echoEntries = o && Array.isArray(o.MENTIONEES) ? o.MENTIONEES : null;
+            } catch {}
+          }
+          const checks = {
+            echo: !!echo,
+            mentionKey: !!echoMention,
+            s0e1: !!(echoEntries && echoEntries.some((me) => String(me && me.S) === "0" && String(me && me.E) === "1")),
+            zeroWidth: echoText !== null ? echoText.startsWith(ZW) : false,
+            textSame: echoText !== null ? echoText === item.text : false,
+            normalized: echoText !== null && echoText !== item.text,
+            mentionEntries: echoEntries,
+          };
+          results.push({ kind: item.kind, label: item.label, ok: true, text: item.text, metadata: item.metadata, echo, diff, checks });
+        } catch (e) {
+          results.push({ kind: item.kind, label: item.label, error: `送信に失敗しました: ${e?.message ?? e}` });
+        }
+        if (i < sequence.length - 1) await sleepMs(gapMs);
+      }
+      const invis = results.filter((r) => r.kind === "invisible" && r.ok);
+      const plain = results.filter((r) => r.kind === "plain" && r.ok);
+      const summary = {
+        total: results.length,
+        invisibleSent: invis.length,
+        plainSent: plain.length,
+        mentionKept: invis.filter((r) => r.checks.mentionKey && r.checks.s0e1).length,
+        zeroKept: invis.filter((r) => r.checks.zeroWidth).length,
+        textChanged: results.filter((r) => r.ok && r.checks.normalized).length,
+        plainGotMention: plain.filter((r) => r.checks.mentionKey).length,
+        errors: results.filter((r) => r.error).length,
+      };
+      return sendJson(res, 200, { ok: true, chatMid, myPid, baseText, results, summary });
+    }
+
     // プローブ送信: 1通ずつ送って echo とキー単位で比較。batch で複数パターンをまとめて検証できる
     if (req.method === "POST" && url.pathname === "/api/meta/probe") {
       if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });

@@ -556,7 +556,7 @@
             <span class="tile-sub">1文字ずつ、コードと見えない文字を調べる</span>
           </button>
           <button class="tile" type="button" data-panel="roomlab">
-            <span class="tile-ico">{}</span>
+            <span class="tile-ico">{/}</span>
             <span class="tile-name">LINE OpenChatRoom解析</span>
             <span class="tile-sub">OpenChatの部屋を解析するRoomを選ぶ</span>
           </button>
@@ -1066,7 +1066,7 @@
     <!-- 解析Roomを追加するときは、ここに data-panel 付きの tile を足し、同じ名前の section.panel を下に用意する -->
     <div class="tiles" id="roomTiles">
       <button class="tile" type="button" data-panel="metainspect">
-        <span class="tile-ico">{}</span>
+        <span class="tile-ico">{/}</span>
         <span class="tile-name">メタデータ解析Room</span>
         <span class="tile-sub">contentMetadata を復元して中身を見る・送って確かめる</span>
       </button>
@@ -1099,7 +1099,7 @@
             <li><b>部屋を選ぶ</b> — 左の参加中オープンチャットから選ぶ</li>
             <li><b>「読み込んで解析」</b> — 直近の発言を読み取るだけ。ここでは何も送信しません</li>
             <li><b>下のExcel風の表を見る</b> — キーごとの出現数・@All率・未知のキーをマス目で確認</li>
-            <li><b>確かめたい時だけ右で送る</b> — 本文とメタデータを書いて「送って解析」。<b>実際に部屋へ1通届きます</b></li>
+            <li><b>確かめたい時だけ右で送る</b> — 本文を選択して「選択語を@化」、下のパラメータ表で S/E/M/A を直接編集して「送って解析」。<b>実際に部屋へ1通届きます</b>。送った発言は右の下「仮想LINE OpenChat」で LINE の見た目とサーバー保存データを並べて確認できます</li>
           </ol>
           <div class="meta-help-legend" aria-label="echo差分の色の見方">
             <span class="lg same">緑 = そのまま保存</span>
@@ -1115,6 +1115,8 @@
             <tr><td>読み込んで解析</td><td>しない（読むだけ）</td><td>LINE → このツールのサーバー経由で画面へ。前回スキャンの目印だけ<b>このブラウザ</b>に保存</td></tr>
             <tr><td>スナップショット</td><td>しない</td><td><b>このブラウザ</b>（localStorage）に保存。別の端末や人には引き継がれない</td></tr>
             <tr><td>送って解析 / プローブ / 境界値 / MENTIONパターン</td><td><b>する（部屋の全員が見る）</b></td><td>送った内容はLINEの部屋に残る。保存後の姿（echo）を拾い直して画面に表示</td></tr>
+            <tr><td>不可視@自動スキャン</td><td><b>する（交互に複数通）</b></td><td>不可視@文と通常文を送り、保存後の echo を自動比較。発言は部屋に残る</td></tr>
+            <tr><td>消える通知プローブ</td><td><b>する → 即削除</b></td><td>送信→echo確認のあと destroyMessage で削除。通知だけ飛ばして痕跡を残さない</td></tr>
             <tr><td>全管理OC一括スキャン</td><td>しない（読むだけ）</td><td>管理OCの直近200件を読む。集計は実行中の画面表示のみ</td></tr>
           </table>
           <p>入力できる上限：本文 <b>500文字</b> ／ メタデータの値1つ <b>4000文字</b> ／ キー <b>30個</b> ／ 一括テスト <b>20件</b>（1.1秒間隔）。</p>
@@ -1139,7 +1141,7 @@
     <div class="card meta-dev-main">
       <div class="dev-bar">
         <div class="dev-title">
-          <span class="step-no">{}</span>
+          <span class="step-no">{/}</span>
           <h3>メタデータ解析Room</h3>
           <span class="dev-tag">DEV</span>
         </div>
@@ -1206,14 +1208,65 @@
         <div id="metaUnknown" class="meta-unknown"></div>
       </details>
       <div id="metaList" class="meta-list"></div>
+
+      <details class="meta-fold meta-agro" id="metaAgroBox" open>
+        <summary>荒らし・実戦向け（範囲ずらし / 不可視@自動スキャン / 消える通知プローブ）</summary>
+        <div class="agro-grid">
+          <section class="agro-tool">
+            <h4>範囲ずらしショートカット</h4>
+            <p class="step-help">送信欄の MENTION プレビューと下のパラメータ表に付いた <code>S− S+ E− E+</code> で S/E を 1 ずつ動かせます。サロゲートペアのずれ検証がワンクリック。</p>
+          </section>
+          <section class="agro-tool">
+            <h4>不可視@自動スキャン</h4>
+            <p class="step-help">ゼロ幅スペース + MENTION(S=0 E=1 M=自分) の不可視@文と、空白なしの通常文を交互に送り、echo で正規化されないかを自動比較します。</p>
+            <div class="agro-row">
+              <label class="burst-field">基本文
+                <input id="metaInvisText" type="text" maxlength="480" value="不可視テスト" autocomplete="off">
+              </label>
+              <label class="burst-field">ペア数
+                <input id="metaInvisPairs" type="number" min="1" max="5" value="1">
+              </label>
+              <button id="metaInvisBtn" class="btn ghost small" type="button">不可視@自動スキャン</button>
+            </div>
+            <p id="metaInvisMsg" class="msg" role="status" aria-live="polite"></p>
+            <div id="metaInvisOut" class="meta-probe-out"></div>
+          </section>
+          <section class="agro-tool">
+            <h4>「消える通知」プローブ</h4>
+            <p class="step-help">送信 → echo 確認 → 即削除 destroyMessage を1ボタンで。通知だけ飛ばして部屋に痕跡を残しません。</p>
+            <div class="agro-row">
+              <label class="burst-field">本文
+                <input id="metaVanishText" type="text" maxlength="500" value="@All 消える通知" autocomplete="off">
+              </label>
+              <label class="meta-full-chk"><input id="metaVanishEditor" type="checkbox"> 送信欄の本文・メタデータを使う</label>
+              <button id="metaVanishBtn" class="btn ghost small" type="button">消える通知プローブ</button>
+            </div>
+            <p id="metaVanishMsg" class="msg" role="status" aria-live="polite"></p>
+            <div id="metaVanishOut" class="meta-probe-out"></div>
+          </section>
+        </div>
+      </details>
     </div>
 
-    <div class="card meta-test meta-dev-side">
+    <div class="meta-side-col meta-dev-side">
+    <div class="card meta-test">
       <div class="step-head"><span class="step-no">送</span><div><h3>メタデータ付きテスト送信</h3><p class="step-help">本文と contentMetadata を自由に組んで1通送り、サーバーに保存された内容をそのまま拾い直します。</p></div></div>
       <label class="field-label">本文（500 文字まで）
         <textarea id="metaSendText" rows="2" maxlength="500" placeholder="例: @All テスト"></textarea>
       </label>
+      <div class="mb-bar">
+        <select id="metaMentionTarget" aria-label="メンションの相手">
+          <option value="__all__">@All（A=1・全員）</option>
+          <option value="__none__">全員（Mなし）</option>
+        </select>
+        <input id="metaMentionPid" type="text" placeholder="pid 手入力（任意）" autocomplete="off" spellcheck="false" list="metaMentionPidList">
+        <datalist id="metaMentionPidList"></datalist>
+        <button id="metaMentionBuildBtn" class="btn ghost small" type="button">選択語を@化</button>
+      </div>
+      <div id="metaSelInfo" class="meta-sel-info">本文の語をドラッグ（スマホは長押し）で選択して「選択語を@化」→ S/E が自動計算されます</div>
+      <div id="metaRemixBar" class="meta-remix-bar hidden"></div>
       <div id="metaMentionView" class="meta-mention-view"></div>
+      <div id="metaMentionEditor" class="meta-mv-editor"></div>
       <label class="field-label">contentMetadata（JSON オブジェクト）
         <textarea id="metaSendJson" rows="7" spellcheck="false" placeholder='{"MENTION": "{\"MENTIONEES\":[{\"S\":\"0\",\"E\":\"4\",\"A\":\"1\"}]}"}'></textarea>
       </label>
@@ -1233,6 +1286,19 @@
       <p id="metaSendMsg" class="msg" role="status" aria-live="polite"></p>
       <div id="metaEchoDiff" class="meta-diff"></div>
       <div id="metaEcho" class="meta-list"></div>
+    </div>
+
+    <div class="card meta-virtual" id="vchatCard">
+      <div class="step-head"><span class="step-no">💬</span><div><h3>仮想LINE OpenChat</h3><p class="step-help">送信した発言を LINE の吹き出しとして再現し、同じ発言のサーバー保存データ（echo の生データ）と並べて検証できます。</p></div></div>
+      <div class="vchat-tools">
+        <label class="meta-full-chk"><input id="vchatRawChk" type="checkbox"> サーバー保存データも常に表示</label>
+        <label class="meta-full-chk"><input id="vchatMetaOnlyChk" type="checkbox"> メタデータ付きだけ</label>
+        <button id="vchatRefreshBtn" class="btn ghost small" type="button">解析結果から読み込む</button>
+        <button id="vchatClearBtn" class="btn ghost small" type="button">クリア</button>
+      </div>
+      <div id="vchatLog" class="vchat-log" aria-label="仮想LINE OpenChat"></div>
+      <p id="vchatMsg" class="msg" role="status" aria-live="polite"></p>
+    </div>
     </div>
   </div>
 </section>

@@ -1,0 +1,263 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const js = readFileSync(new URL("../index.js", import.meta.url), "utf8");
+const server = readFileSync(new URL("../server.mjs", import.meta.url), "utf8");
+const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const css = readFileSync(new URL("../style.css", import.meta.url), "utf8");
+
+class El {
+  constructor(tag) {
+    this.tagName = String(tag || "div").toUpperCase();
+    this.children = [];
+    this.className = "";
+    this.textContent = "";
+    this.title = "";
+    this.value = "";
+    this.checked = false;
+    this.type = "";
+    this.style = {};
+    this.attrs = {};
+    this.hidden = false;
+    this.open = false;
+    this.listeners = {};
+    this.classNameSet = new Set();
+    const self = this;
+    this.classList = {
+      add(...cs) { for (const c of cs) self.classNameSet.add(c); },
+      remove(...cs) { for (const c of cs) self.classNameSet.delete(c); },
+      toggle(c, on) { if (on === undefined ? !self.classNameSet.has(c) : on) self.classNameSet.add(c); else self.classNameSet.delete(c); },
+      contains(c) { return self.classNameSet.has(c); },
+    };
+  }
+  appendChild(c) { this.children.push(c); return c; }
+  append(...cs) { for (const c of cs) this.appendChild(c); }
+  replaceChildren(...cs) { this.children = []; this.append(...cs); }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  addEventListener(type, fn) {
+    if (!this.listeners[type]) this.listeners[type] = [];
+    this.listeners[type].push(fn);
+  }
+  fire(type, ev) {
+    for (const fn of this.listeners[type] || []) fn(ev || { target: this, currentTarget: this });
+  }
+  get text() {
+    return this.textContent + this.children.map((c) => (c.text !== undefined ? c.text : String(c))).join("");
+  }
+  findAll(pred, out = []) {
+    if (pred(this)) out.push(this);
+    for (const c of this.children) if (c && typeof c.findAll === "function") c.findAll(pred, out);
+    return out;
+  }
+}
+
+const els = {};
+const $ = (id) => els[id] || (els[id] = new El("div"));
+for (const id of ["metaSendText", "metaSendJson", "metaMentionTarget", "metaMentionView", "metaMentionEditor", "metaRemixBar", "metaSelInfo", "metaMentionPid"]) {
+  const e = new El("input");
+  e.value = "";
+  els[id] = e;
+}
+els.metaMentionTarget.appendChild(Object.assign(new El("option"), { value: "__all__" }));
+els.metaMentionTarget.value = "__all__";
+
+const ctx = {
+  document: {
+    createElement: (t) => new El(t),
+    createTextNode: (t) => ({ text: String(t) }),
+    addEventListener: () => {},
+    activeElement: null,
+  },
+  $,
+  navigator: {},
+  Promise,
+  setTimeout,
+  clearTimeout,
+  console,
+  metaLast: null,
+  chatMidInput: Object.assign(new El("input"), { value: "m123" }),
+  isChatMid: () => true,
+  api: () => Promise.resolve({ members: [] }),
+  setMsg: () => {},
+  addLog: () => {},
+  showToast: () => {},
+  metaTime: (t) => (t ? "00:00" : ""),
+  metaCodeEl: (t) => Object.assign(new El("pre"), { textContent: String(t) }),
+  metaMentionTable: () => new El("table"),
+  renderMetaDiffInto: () => {},
+};
+
+const start1 = js.indexOf("function metaMentionOf(m) {");
+const end1 = js.indexOf("function metaComputeStats(messages) {");
+assert.ok(start1 > 0 && end1 > start1, "preview helpers must exist");
+const start2 = js.indexOf("// ---------- メンション・ビルダー");
+const end2 = js.indexOf("function metaCollectEditor() {");
+assert.ok(start2 > 0 && end2 > start2, "builder / virtual chat block must exist");
+const exported = "{ metaMentionBuild, metaFindWordNear, metaRemixSync, metaRemixRebase, metaShiftMention, metaWriteMentionList, metaParseEditorMention, metaJsonEditor, renderMetaMentionPreview, vchatRenderText }";
+vm.createContext(ctx);
+vm.runInContext(
+  js.slice(start1, end1) + "\n" + js.slice(start2, end2) + "\n;globalThis.__mb = " + exported + ";",
+  ctx
+);
+const mb = ctx.__mb;
+const setRemix = (v) => vm.runInContext("metaRemix = " + JSON.stringify(v) + ";", ctx);
+const resetEditor = (text, mentionees) => {
+  els.metaSendText.value = text;
+  els.metaSendJson.value = mentionees
+    ? JSON.stringify({ MENTION: JSON.stringify({ MENTIONEES: mentionees }) }, null, 2)
+    : "";
+  mb.metaRemixRebase();
+};
+const mentionFromJson = () => JSON.parse(JSON.parse(els.metaSendJson.value).MENTION).MENTIONEES;
+
+test("metaMentionBuild computes S/E from the selected range and appends a mention", () => {
+  resetEditor("@All テスト", []);
+  els.metaSendText.selectionStart = 0;
+  els.metaSendText.selectionEnd = 4;
+  els.metaMentionTarget.value = "__all__";
+  els.metaMentionPid.value = "";
+  const entry = mb.metaMentionBuild();
+  assert.equal(entry.S, "0");
+  assert.equal(entry.E, "4");
+  assert.equal(entry.A, "1");
+  assert.equal(entry.M, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(mentionFromJson())), [{ S: "0", E: "4", A: "1" }]);
+
+  resetEditor("hello 太郎", []);
+  els.metaSendText.selectionStart = 6;
+  els.metaSendText.selectionEnd = 8;
+  els.metaMentionTarget.value = "p999";
+  els.metaSendPid = undefined;
+  const e2 = mb.metaMentionBuild();
+  assert.deepEqual(JSON.parse(JSON.stringify(e2)), { S: "6", E: "8", M: "p999", A: "0" });
+  assert.equal(mentionFromJson().length, 1);
+
+  els.metaSendText.selectionStart = 2;
+  els.metaSendText.selectionEnd = 2;
+  assert.throws(() => mb.metaMentionBuild(), /選択/);
+});
+
+test("metaShiftMention moves S/E by ±1 and clamps at 0", () => {
+  resetEditor("abcd", [{ S: "1", E: "3", A: "0" }]);
+  mb.metaShiftMention(0, "S", -1);
+  assert.equal(mentionFromJson()[0].S, "0");
+  mb.metaShiftMention(0, "S", -1);
+  assert.equal(mentionFromJson()[0].S, "0", "S must not go below 0");
+  mb.metaShiftMention(0, "E", 1);
+  assert.equal(mentionFromJson()[0].E, "4");
+  mb.metaShiftMention(0, "E", -1);
+  assert.equal(mentionFromJson()[0].E, "3");
+});
+
+test("remix follows the same word when the text is edited around it", () => {
+  els.metaSendText.value = "abc テスト xyz";
+  els.metaSendJson.value = JSON.stringify({ MENTION: JSON.stringify({ MENTIONEES: [{ S: "4", E: "7", M: "p1", A: "0" }] }) }, null, 2);
+  // start remix like metaLoadToEditor does
+  setRemix({ id: "42", lastText: "", words: [] });
+  mb.metaRemixRebase();
+  els.metaSendText.value = "前文 abc テスト xyz";
+  assert.equal(mb.metaRemixSync(), true);
+  let list = mentionFromJson();
+  assert.equal(list[0].S, "7");
+  assert.equal(list[0].E, "10");
+  assert.equal(list[0].M, "p1");
+  assert.equal(list[0].A, "0");
+  // editing after the word keeps the same S/E
+  els.metaSendText.value = "前文 abc テスト xyz !!";
+  assert.equal(mb.metaRemixSync(), false);
+  list = mentionFromJson();
+  assert.equal(list[0].S, "7");
+  assert.equal(list[0].E, "10");
+  // duplicate word: pick the occurrence closest to the old position
+  els.metaSendText.value = "テスト 前文 abc テスト xyz";
+  mb.metaRemixSync();
+  list = mentionFromJson();
+  assert.equal(els.metaSendText.value.slice(Number(list[0].S), Number(list[0].E)), "テスト");
+  assert.equal(list[0].S, "11");
+  // word removed: S/E stay as-is so the preview can warn
+  els.metaSendText.value = "前文 abc xyz";
+  mb.metaRemixSync();
+  list = mentionFromJson();
+  assert.equal(list[0].S, "11");
+  assert.equal(list[0].E, "14");
+});
+
+test("remix finds the nearest word and ignores overlapping used ranges", () => {
+  const used = [];
+  const p1 = mb.metaFindWordNear("@a @a @a", "@a", 4, used);
+  assert.equal(p1, 3);
+  used.push([p1, p1 + 2]);
+  const p2 = mb.metaFindWordNear("@a @a @a", "@a", 3, used);
+  assert.ok(p2 === 0 || p2 === 6);
+  assert.equal(mb.metaFindWordNear("abc", "zzz", 0, []), -1);
+});
+
+test("editable parameter table renders S/E/M/A controls and updates JSON on input", () => {
+  resetEditor("@All テスト", [{ S: "0", E: "4", A: "1" }]);
+  mb.renderMetaMentionPreview();
+  const table = els.metaMentionEditor.findAll((el) => el.className === "meta-mv-table")[0];
+  assert.ok(table, "parameter table must render");
+  const nums = table.findAll((el) => el.tagName === "INPUT" && el.type === "number");
+  assert.equal(nums.length, 2, "S and E number inputs");
+  const texts = table.findAll((el) => el.tagName === "INPUT" && el.type === "text");
+  assert.equal(texts.length, 1, "M input");
+  const checks = table.findAll((el) => el.tagName === "INPUT" && el.type === "checkbox");
+  assert.equal(checks.length, 1, "A checkbox");
+  const shifts = table.findAll((el) => el.className === "mv-shift");
+  assert.equal(shifts.length, 4, "S-/S+/E-/E+ buttons");
+  nums[0].value = "1";
+  nums[0].fire("input");
+  assert.equal(mentionFromJson()[0].S, "1");
+  nums[1].value = "6";
+  nums[1].fire("input");
+  assert.equal(mentionFromJson()[0].E, "6");
+  texts[0].value = "p77";
+  texts[0].fire("input");
+  assert.equal(mentionFromJson()[0].M, "p77");
+  checks[0].checked = false;
+  checks[0].fire("change");
+  assert.equal(mentionFromJson()[0].A, "0");
+  // preview view also exposes per-row shift buttons
+  const viewShifts = els.metaMentionView.findAll((el) => el.className === "mv-shift");
+  assert.equal(viewShifts.length, 4);
+});
+
+test("vchatRenderText marks mention spans and shows zero-width characters as chips", () => {
+  const el = new El("div");
+  mb.vchatRenderText(el, "\u200b@All テスト", [{ S: "1", E: "5", A: "1" }]);
+  const marks = el.findAll((e) => e.tagName === "MARK");
+  assert.equal(marks.length, 1);
+  assert.ok(marks[0].className.includes("vchat-atall"));
+  assert.equal(marks[0].text, "@All");
+  const zw = el.findAll((e) => e.className === "vchat-zw");
+  assert.equal(zw.length, 1);
+  assert.equal(zw[0].textContent, "ZW");
+  assert.ok(el.text.includes("テスト"));
+});
+
+test("server exposes members / destroy / vanish / invisible-scan endpoints", () => {
+  assert.ok(server.includes('url.pathname === "/api/meta/members"'));
+  assert.ok(server.includes('url.pathname === "/api/meta/destroy"'));
+  assert.ok(server.includes('url.pathname === "/api/meta/vanish"'));
+  assert.ok(server.includes('url.pathname === "/api/meta/invisible-scan"'));
+  assert.ok(server.includes("destroyMessage({ squareChatMid: chatMid, messageId"));
+  assert.ok(server.includes("mentionKept"));
+  assert.ok(server.includes("plainGotMention"));
+});
+
+test("HTML ships mention builder, virtual LINE OpenChat, agro tools and mobile CSS", () => {
+  for (const id of ["metaMentionTarget", "metaMentionPid", "metaMentionBuildBtn", "metaMentionEditor", "metaRemixBar", "vchatCard", "vchatLog", "vchatRawChk", "metaAgroBox", "metaInvisBtn", "metaInvisOut", "metaVanishBtn", "metaVanishOut"]) {
+    assert.ok(html.includes('id="' + id + '"'), id + " should exist in index.html");
+  }
+  assert.ok(html.includes("{/}"), "dashboard brace icon is {/}");
+  assert.ok(!html.includes('class="tile-ico">{}</span>'));
+  assert.ok(css.includes(".meta-mv-table"));
+  assert.ok(css.includes(".vchat-log"));
+  assert.ok(css.includes(".meta-agro"));
+  const mobile = css.slice(css.indexOf("@media (max-width: 600px)", css.indexOf(".vanish-echo")));
+  assert.ok(mobile.includes(".mb-bar select"), "mobile block enlarges builder controls");
+  assert.ok(mobile.includes("min-height: 42px"));
+  assert.ok(mobile.includes("font-size: 16px"));
+});
