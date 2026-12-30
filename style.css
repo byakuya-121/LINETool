@@ -3750,3 +3750,59 @@ html[data-theme="byakuya"] body.dev-space .dev-fx { opacity: 0.5; }
   .compose-foot.meta-tpl-row .btn { flex: 1 1 calc(50% - 6px); min-height: 40px; }
   .meta-viewer, .vchat-raw-body .meta-code, .vchat-raw-body .meta-tree { max-width: 100%; }
 }
+
+/* ---------- メンバー解析Room ---------- */
+.member-lab { display: grid; gap: 12px; }
+.mem-help { margin: 0; }
+.mem-table .xl-wrap, .mem-xl { max-height: 62vh; }
+.mem-xl table.xl, .mem-table table.xl { min-width: 760px; }
+.mem-ico { display: inline-flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 50%; flex: 0 0 auto; color: #fff; font-weight: 700; background: #334; font-family: system-ui, sans-serif; vertical-align: middle; }
+.mem-ico.sm { width: 26px; height: 26px; font-size: 12px; }
+.mem-ico.lg { width: 72px; height: 72px; font-size: 28px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
+.mem-ico img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mem-name-btn { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 600; padding: 0; cursor: pointer; text-align: left; }
+.mem-name-btn:hover .mem-name-txt, .mem-name-btn:focus-visible .mem-name-txt { color: var(--neon-2); text-decoration: underline; }
+.mem-me-tag { font-size: 9.5px; padding: 0 5px; border-radius: 999px; background: rgba(var(--neon2-rgb), 0.16); border: 1px solid rgba(var(--neon2-rgb), 0.5); color: var(--neon-2); }
+.mem-role.r1 { color: #ffb45e; font-weight: 700; }
+.mem-role.r2 { color: #7aa2f7; font-weight: 600; }
+.mem-role.r10 { color: #9aa4bf; }
+.mem-pid { font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: 11px; color: #c8d3f5; white-space: nowrap; }
+.mem-badge { display: inline-block; font-size: 10.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16); white-space: nowrap; }
+.mem-badge.none { color: #5c6688; border-color: transparent; }
+.mem-badge.added { color: #39ff9c; border-color: rgba(57, 255, 156, 0.5); background: rgba(57, 255, 156, 0.1); }
+.mem-badge.removed { color: #ff6b81; border-color: rgba(255, 107, 129, 0.5); background: rgba(255, 107, 129, 0.1); }
+.mem-badge.changed { color: #ffb45e; border-color: rgba(255, 180, 94, 0.5); background: rgba(255, 180, 94, 0.1); }
+.mem-diff { display: grid; gap: 5px; margin: 4px 0 8px; font-size: 12px; }
+.mem-diff:empty { display: none; }
+.mem-diff-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mem-diff-title { color: #9aa4bf; font-size: 11.5px; }
+.mem-diff-line { margin: 0; color: #9aa4bf; font-size: 11.5px; }
+.mem-diff-list { margin: 0; padding-left: 4px; list-style: none; display: grid; gap: 2px; max-height: 120px; overflow: auto; }
+.mem-diff-list .diff-added { color: #39ff9c; }
+.mem-diff-list .diff-removed { color: #ff6b81; }
+.mem-diff-list .diff-changed { color: #ffb45e; }
+.mem-detail { margin-top: 12px; padding: 12px; border: 1px solid rgba(var(--neon-rgb), 0.25); border-radius: 10px; background: rgba(10, 15, 28, 0.78); display: grid; gap: 10px; }
+.mem-detail.hidden { display: none; }
+.mem-detail-head { display: flex; align-items: center; gap: 12px; }
+.mem-detail-title { flex: 1 1 auto; min-width: 0; }
+.mem-detail-name { font-size: 16px; font-weight: 700; color: var(--ink); word-break: break-word; }
+.mem-detail-sub { font-size: 11.5px; color: #9aa4bf; }
+.mem-detail-close { flex: 0 0 auto; }
+.mem-fields { margin: 0; display: grid; gap: 5px; }
+.mem-field { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: start; font-size: 12px; }
+.mem-field dt { color: #8b96b8; }
+.mem-field dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; word-break: break-all; color: var(--ink); }
+.mem-pid-full { font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: 11.5px; }
+.mem-url { font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: 11px; color: #7aa2f7; }
+.mem-raw > summary { cursor: pointer; font-size: 12px; color: var(--neon-2); }
+.mem-raw-body { display: grid; gap: 6px; margin-top: 6px; }
+.mem-raw-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mem-json { margin: 0; padding: 10px; max-height: 280px; overflow: auto; border-radius: 8px; background: rgba(4, 7, 15, 0.75); border: 1px solid rgba(255, 255, 255, 0.1); font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; color: #c8d3f5; }
+@media (max-width: 600px) {
+  .mem-field { grid-template-columns: 76px minmax(0, 1fr); }
+  .mem-detail { padding: 10px; }
+  .mem-ico.lg { width: 58px; height: 58px; font-size: 22px; }
+  .mem-scan-row .btn, .mem-scan-row select, .mem-scan-row input { min-height: 42px; font-size: 16px; }
+  .mem-scan-row .burst-field { flex: 1 1 100%; }
+  .mem-scan-row .btn { flex: 1 1 100%; }
+}

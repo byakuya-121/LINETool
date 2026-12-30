@@ -372,6 +372,33 @@ async function fetchMembers(s, chat) {
   return out;
 }
 
+// メンバー解析Room用: アイコンの URL を1つに寄せる（元の値も残して詳細で見せる）
+function memberIconOf(m) {
+  if (!m) return { url: "", raw: "" };
+  const raw = [m.profileImageUrl, m.profileImageObsHash, m.pictureUrl, m.picturePath, m.avatarUrl]
+    .find((v) => typeof v === "string" && v.trim());
+  if (!raw) return { url: "", raw: "" };
+  const v = raw.trim();
+  if (/^https?:\/\//i.test(v)) return { url: v, raw: v };
+  if (v.startsWith("//")) return { url: "https:" + v, raw: v };
+  if (v.startsWith("/")) return { url: "https://profile.line-scdn.net" + v, raw: v };
+  return { url: "https://obs.line-scdn.net/" + v, raw: v };
+}
+
+function toMemberDetail(m) {
+  const icon = memberIconOf(m);
+  return {
+    pid: String(m.squareMemberMid ?? m.pid ?? ""),
+    name: m.displayName || m.name || "(名前なし)",
+    role: normalizeRole(m.role),
+    joinedAt: Number(m.createdAt ?? m.joinedAt ?? 0) || 0,
+    iconUrl: icon.url,
+    iconRaw: icon.raw,
+    coverUrl: typeof m.coverImageUrl === "string" ? m.coverImageUrl : "",
+    state: m.squareMembershipState === undefined || m.squareMembershipState === null ? null : Number(m.squareMembershipState),
+  };
+}
+
 // 自分が管理者(1)か副管理者(2)でなければ 403。
 // profile.mid（u...）とオープンチャットのメンバー ID（p...）は別物なので、myMembership で判定する。
 async function requireAdmin(s, chatMid) {
@@ -1775,6 +1802,72 @@ const server = http.createServer(async (req, res) => {
         });
       } catch (e) {
         return sendJson(res, 500, { error: `メンバー一覧の取得に失敗しました: ${e?.message ?? e}` });
+      }
+    }
+
+    // メンバー解析Room: 名前・参加日時・PID・権限・アイコン画像をまとめて返す
+    if (req.method === "GET" && url.pathname === "/api/memberlab/members") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const chatMid = url.searchParams.get("chatMid") ?? "";
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      try {
+        const chat = await s.client.getSquareChat(chatMid);
+        const refs = await chat.getMembers();
+        const members = [];
+        for (let i = 0; i < refs.length; i += 10) {
+          members.push(...await Promise.all(refs.slice(i, i + 10).map(async (ref) => {
+            let full = ref;
+            const haveIcon = !!memberIconOf(ref).url;
+            const haveDate = Number(ref.createdAt ?? ref.joinedAt ?? 0) > 0;
+            if (!haveIcon || !haveDate) {
+              try {
+                const { squareMember } = await s.client.base.square.getSquareMember({ squareMemberMid: ref.squareMemberMid });
+                if (squareMember) full = { ...ref, ...squareMember, displayName: squareMember.displayName || ref.displayName };
+              } catch {}
+            }
+            return toMemberDetail(full);
+          })));
+        }
+        let myPid = "";
+        let myRole = null;
+        let chatName = String(chat.raw?.name ?? "");
+        try {
+          const squareMid = String(chat.raw?.squareMid ?? "");
+          if (squareMid.startsWith("s")) {
+            const sq = await s.client.base.square.getSquare({ squareMid });
+            myPid = String(sq?.myMembership?.squareMemberMid ?? "");
+            if (sq?.myMembership?.role !== undefined && sq?.myMembership?.role !== null) myRole = normalizeRole(sq.myMembership.role);
+            if (!chatName && sq?.square?.name) chatName = String(sq.square.name);
+          }
+        } catch {}
+        for (const m of members) m.me = !!myPid && m.pid === myPid;
+        members.sort((a, b) => (a.role - b.role) || ((b.joinedAt || 0) - (a.joinedAt || 0)) || a.name.localeCompare(b.name, "ja"));
+        return sendJson(res, 200, {
+          ok: true, chatMid, chatName, memberCount: refs.length, myPid, myRole,
+          fetchedAt: Date.now(), members,
+        });
+      } catch (e) {
+        return sendJson(res, 500, { error: `メンバー一覧の取得に失敗しました: ${e?.message ?? e}` });
+      }
+    }
+
+    // メンバー解析Room: 1人の詳細（生の squareMember を含む）
+    if (req.method === "GET" && url.pathname === "/api/memberlab/member") {
+      if (!s.client) return sendJson(res, 401, { error: "先にログインしてください" });
+      const chatMid = url.searchParams.get("chatMid") ?? "";
+      const pid = url.searchParams.get("pid") ?? "";
+      if (!isChatMid(chatMid)) return sendJson(res, 400, { error: "オープンチャットの ID が正しくありません" });
+      if (!/^[0-9A-Za-z_-]{6,80}$/.test(pid)) return sendJson(res, 400, { error: "メンバーの ID が正しくありません" });
+      try {
+        const { squareMember } = await s.client.base.square.getSquareMember({ squareMemberMid: pid });
+        if (!squareMember) return sendJson(res, 404, { error: "メンバーが見つかりませんでした" });
+        return sendJson(res, 200, {
+          ok: true, chatMid, pid,
+          detail: toMemberDetail(squareMember),
+          raw: squareMember,
+        });
+      } catch (e) {
+        return sendJson(res, 500, { error: `メンバー詳細の取得に失敗しました: ${e?.message ?? e}` });
       }
     }
 

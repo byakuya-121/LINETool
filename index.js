@@ -1877,7 +1877,7 @@ $("adminNotesAllBtn").addEventListener("click", (e) => askAdminConfirm("notes-al
 
 // ---------- ダッシュボード ----------
 // 開発者ダッシュボード（LINE OpenChatRoom解析 と配下のRoom）でだけ背景アニメーションを出す
-const DEV_BG_PANELS = new Set(["roomlab", "metainspect", "btcli"]);
+const DEV_BG_PANELS = new Set(["roomlab", "metainspect", "btcli", "memberlab"]);
 function setDevBackdrop(name) {
   document.body.classList.toggle("dev-space", DEV_BG_PANELS.has(name));
 }
@@ -1895,6 +1895,7 @@ function openPanel(name) {
   closeDetail();
   if (name !== "btcli" && typeof cliMetaWatchStop === "function") cliMetaWatchStop(true);
   if (name === "metainspect") openMetaPanel();
+  if (name === "memberlab") openMemberPanel();
   if (name === "btcli") openCliPanel();
   if (name === "notesearch") fillNoteRooms();
   if (name === "admintool") openAdminTool();
@@ -1914,7 +1915,7 @@ function openPanel(name) {
   dash.classList.add("hidden");
   dashBack.classList.remove("hidden");
   dashBack.textContent = roomParentOf(name) ? "← Room一覧に戻る" : "← 機能一覧に戻る";
-  $("targetBar").classList.toggle("hidden", !(name === "send" || name === "note" || name === "mentionattack" || name === "readcheck" || name === "metainspect" || name === "btcli"));
+  $("targetBar").classList.toggle("hidden", !(name === "send" || name === "note" || name === "mentionattack" || name === "readcheck" || name === "metainspect" || name === "memberlab" || name === "btcli"));
   document.querySelectorAll(".panel").forEach((panel) => {
     panel.classList.toggle("on", panel === targetPanel);
   });
@@ -4799,7 +4800,7 @@ function metaRoomLabel() {
 function refreshDevRoomTags() {
   const mid = chatMidInput.value.trim();
   const on = isChatMid(mid);
-  for (const id of ["metaRoomTag", "cliRoom"]) {
+  for (const id of ["metaRoomTag", "memRoomTag", "cliRoom"]) {
     const el = $(id);
     if (!el) continue;
     el.textContent = metaRoomLabel();
@@ -5877,11 +5878,396 @@ $("metaCopyJsonBtn").addEventListener("click", async () => {
 
 $("metaCliBtn").addEventListener("click", () => openPanel("btcli"));
 
+// ---------- メンバー解析Room ----------
+const MEM_STATE_LABEL = { 1: "参加申請中", 2: "参加中", 3: "拒否", 4: "退会", 5: "追放", 6: "認証済み", 7: "参加処理中" };
+const MEM_SNAP_PREFIX = "lt_memberlab_snap_";
+let memLast = null;
+let memReqSeq = 0;
+
+function memSnapKey(chatMid) { return MEM_SNAP_PREFIX + chatMid; }
+function memLoadSnap(chatMid) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(memSnapKey(chatMid)) || "null");
+    if (raw && Array.isArray(raw.members)) return raw;
+  } catch {}
+  return null;
+}
+function memSaveSnap(chatMid, snap) {
+  try { localStorage.setItem(memSnapKey(chatMid), JSON.stringify(snap)); } catch {}
+}
+function memRoleLabel(role) {
+  return (ROLE_LABEL[role] && ROLE_LABEL[role][0]) || `不明（値: ${role}）`;
+}
+function memStateLabel(state) {
+  if (state === null || state === undefined) return "—";
+  return MEM_STATE_LABEL[state] || `状態 ${state}`;
+}
+function memInitial(name) {
+  const s = String(name || "").trim();
+  if (!s) return "?";
+  return Array.from(s.replace(/^[\s@]+/, ""))[0] || "?";
+}
+function memHue(pid) {
+  let h = 0;
+  for (const ch of String(pid || "")) h = (h * 31 + ch.codePointAt(0)) % 360;
+  return h;
+}
+function memEl(tag, cls, text) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text !== undefined && text !== null) el.textContent = String(text);
+  return el;
+}
+function memAvatar(m, size) {
+  const wrap = memEl("span", "mem-ico " + (size || "sm"));
+  const putInitial = () => {
+    wrap.textContent = memInitial(m.name);
+    wrap.classList.add("fallback");
+    wrap.style.background = `hsl(${memHue(m.pid)} 58% 38%)`;
+  };
+  if (m.iconUrl) {
+    const img = document.createElement("img");
+    img.src = m.iconUrl;
+    img.alt = "";
+    img.loading = "lazy";
+    img.referrerPolicy = "no-referrer";
+    img.addEventListener("error", () => { img.remove(); putInitial(); });
+    wrap.appendChild(img);
+  } else putInitial();
+  return wrap;
+}
+function memFmtDate(ms) {
+  if (!ms) return "—";
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "—";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function memDays(ms) {
+  if (!ms) return "—";
+  const days = Math.floor(Math.max(0, Date.now() - ms) / 86400000);
+  return days === 0 ? "今日" : `${days + 1}日目`;
+}
+function memShortPid(pid) {
+  const s = String(pid || "");
+  return s.length > 14 ? s.slice(0, 8) + "…" + s.slice(-4) : s;
+}
+
+// 前回のスナップショット（localStorage）と今の一覧を突き合わせる
+function memComputeDiff(prevSnap, members) {
+  const prev = prevSnap && Array.isArray(prevSnap.members) ? prevSnap.members : null;
+  if (!prev) return null;
+  const before = new Map(prev.map((m) => [String(m.pid), m]));
+  const after = new Map(members.map((m) => [String(m.pid), m]));
+  const added = members.filter((m) => !before.has(m.pid)).map((m) => ({ pid: m.pid, name: m.name }));
+  const removed = prev.filter((m) => !after.has(String(m.pid))).map((m) => ({ pid: String(m.pid), name: m.name || "(名前なし)" }));
+  const changed = [];
+  for (const m of members) {
+    const b = before.get(m.pid);
+    if (!b) continue;
+    const fields = [];
+    if ((b.name || "") !== (m.name || "")) fields.push({ key: "名前", from: b.name || "", to: m.name || "" });
+    if (Number(b.role) !== Number(m.role)) fields.push({ key: "権限", from: memRoleLabel(Number(b.role)), to: memRoleLabel(Number(m.role)) });
+    if ((b.iconUrl || "") !== (m.iconUrl || "")) fields.push({ key: "アイコン", from: b.iconUrl ? "あり" : "なし", to: m.iconUrl ? "あり" : "なし" });
+    if (fields.length) changed.push({ pid: m.pid, name: m.name, fields });
+  }
+  return { at: prevSnap.at || 0, added, removed, changed, beforeCount: prev.length };
+}
+
+function memFilteredMembers() {
+  if (!memLast) return [];
+  const q = ($("memSearch") && $("memSearch").value.trim().toLowerCase()) || "";
+  const fil = $("memRoleFilter") ? $("memRoleFilter").value : "all";
+  const sort = $("memSort") ? $("memSort").value : "role";
+  const list = memLast.members.filter((m) => {
+    if (fil === "me" && !m.me) return false;
+    if (fil === "icon" && !m.iconUrl) return false;
+    if (fil === "dated" && !m.joinedAt) return false;
+    if (/^\d+$/.test(fil) && Number(m.role) !== Number(fil)) return false;
+    if (q && !(m.name || "").toLowerCase().includes(q) && !String(m.pid).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const byRole = (a, b) => (a.role - b.role) || ((b.joinedAt || 0) - (a.joinedAt || 0)) || a.name.localeCompare(b.name, "ja");
+  if (sort === "new") list.sort((a, b) => ((b.joinedAt || 0) - (a.joinedAt || 0)) || byRole(a, b));
+  else if (sort === "old") list.sort((a, b) => ((a.joinedAt || 9e15) - (b.joinedAt || 9e15)) || byRole(a, b));
+  else if (sort === "name") list.sort((a, b) => a.name.localeCompare(b.name, "ja"));
+  else if (sort === "pid") list.sort((a, b) => String(a.pid).localeCompare(String(b.pid)));
+  else list.sort(byRole);
+  return list;
+}
+
+function memDiffBadgeFor(m) {
+  const d = memLast && memLast.diff;
+  const badge = memEl("span", "mem-badge");
+  if (!d) { badge.textContent = "—"; badge.classList.add("none"); return badge; }
+  if (d.added.some((x) => x.pid === m.pid)) { badge.textContent = "新規"; badge.classList.add("added"); return badge; }
+  const ch = d.changed.find((x) => x.pid === m.pid);
+  if (ch) {
+    badge.textContent = ch.fields.map((f) => (f.key === "名前" ? "改名" : f.key === "権限" ? "権限" : "画像")).join("・");
+    badge.classList.add("changed");
+    badge.title = ch.fields.map((f) => `${f.key}: ${f.from} → ${f.to}`).join("\n");
+    return badge;
+  }
+  badge.textContent = "—";
+  badge.classList.add("none");
+  return badge;
+}
+
+function renderMemberSummary() {
+  const sum = $("memSummary");
+  if (!sum) return;
+  if (!memLast) { fillKpiGrid(sum, []); return; }
+  const ms = memLast.members;
+  const cnt = (role) => ms.filter((m) => Number(m.role) === role).length;
+  const d = memLast.diff;
+  fillKpiGrid(sum, [
+    ["メンバー数", ms.length, "", "この部屋のメンバー数"],
+    ["管理者", cnt(1), "warn"],
+    ["副管理者", cnt(2), "accent2"],
+    ["メンバー", cnt(10)],
+    ["アイコンあり", ms.filter((m) => m.iconUrl).length],
+    ["参加日あり", ms.filter((m) => m.joinedAt).length],
+    ["新規", d ? d.added.length : "—", d && d.added.length ? "warn" : "", "前回の読み込みから増えた人"],
+    ["退出", d ? d.removed.length : "—", d && d.removed.length ? "warn" : "", "前回の読み込みからいなくなった人"],
+    ["変更", d ? d.changed.length : "—", d && d.changed.length ? "warn" : "", "名前・権限・アイコンの変化"],
+  ]);
+}
+
+function renderMemberDiff() {
+  const box = $("memDiffBox");
+  if (!box) return;
+  box.replaceChildren();
+  if (!memLast) return;
+  const on = $("memDiffChk") ? $("memDiffChk").checked : true;
+  if (!on) return;
+  const d = memLast.diff;
+  if (!d) {
+    box.appendChild(memEl("p", "mem-diff-line", "前回の記録はありません（次に読み込んだときから差分が出ます）"));
+    return;
+  }
+  const head = memEl("div", "mem-diff-head");
+  head.appendChild(memEl("span", "mem-diff-title", `前回（${memFmtDate(d.at)}・${d.beforeCount}人）との比較`));
+  head.appendChild(memEl("span", "mem-badge added", `新規 ${d.added.length}`));
+  head.appendChild(memEl("span", "mem-badge removed", `退出 ${d.removed.length}`));
+  head.appendChild(memEl("span", "mem-badge changed", `変更 ${d.changed.length}`));
+  box.appendChild(head);
+  if (!d.added.length && !d.removed.length && !d.changed.length) {
+    box.appendChild(memEl("p", "mem-diff-line", "前回から変化はありません"));
+    return;
+  }
+  const list = memEl("ul", "mem-diff-list");
+  for (const a of d.added) list.appendChild(memEl("li", "diff-added", `＋ 参加: ${a.name}`));
+  for (const r of d.removed) list.appendChild(memEl("li", "diff-removed", `− 退出: ${r.name}`));
+  for (const c of d.changed) list.appendChild(memEl("li", "diff-changed", `〜 ${c.name}: ${c.fields.map((f) => `${f.key} ${f.from} → ${f.to}`).join(" / ")}`));
+  box.appendChild(list);
+}
+
+function renderMemberTable() {
+  const box = $("memTable");
+  if (!box) return;
+  if (!memLast) { box.replaceChildren(); return; }
+  const list = memFilteredMembers();
+  if (!list.length) {
+    box.replaceChildren(memEl("p", "msg", "条件に合うメンバーがいません"));
+    return;
+  }
+  const rows = list.map((m) => {
+    const nameBtn = memEl("button", "mem-name-btn");
+    nameBtn.type = "button";
+    nameBtn.appendChild(memEl("span", "mem-name-txt", m.name));
+    if (m.me) nameBtn.appendChild(memEl("span", "mem-me-tag", "自分"));
+    nameBtn.title = "押すと詳細を開きます";
+    nameBtn.addEventListener("click", () => { memOpenDetail(m.pid).catch((err) => setMsg($("memMsg"), err.message, "err")); });
+    const pidCell = memEl("span", "mem-pid", memShortPid(m.pid));
+    pidCell.title = m.pid;
+    return [
+      { node: memAvatar(m, "sm") },
+      { node: nameBtn },
+      { text: memRoleLabel(m.role), cls: "mem-role r" + m.role, title: "role = " + m.role },
+      { node: pidCell },
+      { text: memFmtDate(m.joinedAt), cls: m.joinedAt ? "" : "zero", title: m.joinedAt ? new Date(m.joinedAt).toISOString() : "参加日時は取得できませんでした" },
+      { text: memDays(m.joinedAt), cls: m.joinedAt ? "" : "zero" },
+      { text: memStateLabel(m.state), cls: m.state === null || m.state === 2 ? "" : "warn" },
+      { node: memDiffBadgeFor(m) },
+    ];
+  });
+  box.replaceChildren(xlTable({
+    columns: [
+      { label: "アイコン" }, { label: "名前" }, { label: "権限" }, { label: "PID" },
+      { label: "参加日" }, { label: "在籍" }, { label: "状態" }, { label: "前回比" },
+    ],
+    rows,
+    wrapClass: "mem-xl",
+  }));
+}
+
+function renderMemberLab() {
+  renderMemberSummary();
+  renderMemberDiff();
+  renderMemberTable();
+  refreshDevRoomTags();
+}
+
+function openMemberPanel() {
+  refreshDevRoomTags();
+  const mid = chatMidInput.value.trim();
+  if (!isChatMid(mid)) {
+    setMsg($("memMsg"), "左の「参加中のオープンチャット」から m... の部屋を選んでください", "err");
+    renderMemberLab();
+    return;
+  }
+  if (memLast && memLast.chatMid !== mid) {
+    memLast = null;
+    if ($("memDetail")) { $("memDetail").classList.add("hidden"); $("memDetail").replaceChildren(); }
+  }
+  if (!memLast) setMsg($("memMsg"), "「メンバーを読み込む」を押してください（読み込むだけ・送信しません）");
+  renderMemberLab();
+}
+
+async function memLoad(silent) {
+  const chatMid = metaRequireMid();
+  const seq = ++memReqSeq;
+  const btn = $("memLoadBtn");
+  if (btn) btn.disabled = true;
+  if (!silent) setMsg($("memMsg"), "メンバーを読み込んでいます…");
+  try {
+    const r = await api("/api/memberlab/members?chatMid=" + encodeURIComponent(chatMid));
+    if (seq !== memReqSeq) return memLast;
+    const prevSnap = memLoadSnap(chatMid);
+    const members = Array.isArray(r.members) ? r.members : [];
+    const diff = memComputeDiff(prevSnap, members);
+    memLast = {
+      chatMid, chatName: r.chatName || "", myPid: r.myPid || "", myRole: r.myRole ?? null,
+      fetchedAt: r.fetchedAt || Date.now(), members, prevAt: prevSnap ? prevSnap.at || 0 : 0, diff,
+    };
+    memSaveSnap(chatMid, {
+      at: memLast.fetchedAt,
+      members: members.map((m) => ({ pid: m.pid, name: m.name, role: m.role, joinedAt: m.joinedAt || 0, iconUrl: m.iconUrl || "" })),
+    });
+    if ($("memDetail")) { $("memDetail").classList.add("hidden"); $("memDetail").replaceChildren(); }
+    renderMemberLab();
+    if (!silent) {
+      setMsg($("memMsg"), `${members.length} 人のメンバーを読み込みました（画像あり ${members.filter((m) => m.iconUrl).length} 人・参加日あり ${members.filter((m) => m.joinedAt).length} 人）`, "ok");
+    }
+    return memLast;
+  } catch (err) {
+    if (!silent) setMsg($("memMsg"), err.message, "err");
+    throw err;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function memOpenDetail(pid) {
+  const box = $("memDetail");
+  if (!box || !memLast) return;
+  const m = memLast.members.find((x) => x.pid === pid);
+  if (!m) return;
+  const chatMid = memLast.chatMid;
+  box.classList.remove("hidden");
+  box.replaceChildren();
+  const head = memEl("div", "mem-detail-head");
+  head.appendChild(memAvatar(m, "lg"));
+  const tt = memEl("div", "mem-detail-title");
+  tt.append(
+    memEl("div", "mem-detail-name", m.name + (m.me ? "（自分）" : "")),
+    memEl("div", "mem-detail-sub", `${memRoleLabel(m.role)} ・ ${memStateLabel(m.state)}`)
+  );
+  const close = memEl("button", "btn ghost small mem-detail-close", "閉じる");
+  close.type = "button";
+  close.addEventListener("click", () => { box.classList.add("hidden"); box.replaceChildren(); });
+  head.append(tt, close);
+  box.appendChild(head);
+
+  const dl = memEl("dl", "mem-fields");
+  const addField = (label, value, opts = {}) => {
+    const row = memEl("div", "mem-field");
+    row.appendChild(memEl("dt", "", label));
+    const dd = memEl("dd");
+    dd.appendChild(memEl("span", opts.cls || "", value));
+    if (opts.copy) {
+      const cp = memEl("button", "btn ghost small", "コピー");
+      cp.type = "button";
+      cp.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(String(value)); showToast(label + "をコピーしました"); }
+        catch (e) { showToast("コピーに失敗しました: " + e.message, true); }
+      });
+      dd.appendChild(cp);
+    }
+    row.appendChild(dd);
+    dl.appendChild(row);
+  };
+  addField("名前", m.name, { copy: true });
+  addField("PID", m.pid, { cls: "mem-pid-full", copy: true });
+  addField("権限", `${memRoleLabel(m.role)}（role = ${m.role}）`);
+  addField("参加日", m.joinedAt ? `${memFmtDate(m.joinedAt)}（${memDays(m.joinedAt)}）` : "取得できませんでした");
+  addField("状態", `${memStateLabel(m.state)}${m.state === null ? "" : `（state = ${m.state}）`}`);
+  addField("アイコンURL", m.iconUrl || "なし", { cls: "mem-url", copy: !!m.iconUrl });
+  if (m.iconRaw && m.iconRaw !== m.iconUrl) addField("アイコン元の値", m.iconRaw, { cls: "mem-url" });
+  if (m.coverUrl) addField("カバー画像", m.coverUrl, { cls: "mem-url" });
+  box.appendChild(dl);
+
+  const rawBox = memEl("details", "mem-raw");
+  rawBox.appendChild(memEl("summary", "", "生データ（squareMember の全項目）"));
+  const body = memEl("div", "mem-raw-body", "読み込み中…");
+  rawBox.appendChild(body);
+  box.appendChild(rawBox);
+  try {
+    const r = await api("/api/memberlab/member?chatMid=" + encodeURIComponent(chatMid) + "&pid=" + encodeURIComponent(pid));
+    body.replaceChildren();
+    const bar = memEl("div", "mem-raw-bar");
+    bar.appendChild(memEl("span", "xl-note", `取得 ${memFmtDate(Date.now())}`));
+    const copyJson = memEl("button", "btn ghost small", "JSONコピー");
+    copyJson.type = "button";
+    copyJson.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(JSON.stringify(r.raw, null, 2)); showToast("JSONをコピーしました"); }
+      catch (err) { showToast("コピーに失敗しました: " + err.message, true); }
+    });
+    bar.appendChild(copyJson);
+    body.appendChild(bar);
+    body.appendChild(memEl("pre", "mem-json", JSON.stringify(r.raw, null, 2)));
+    body.appendChild(memEl("p", "xl-note", "項目: " + Object.keys(r.raw || {}).join(" / ")));
+  } catch (err) {
+    body.textContent = "生データを取得できませんでした: " + err.message;
+  }
+}
+
+async function memCopyTsv() {
+  if (!memLast) throw new Error("先に「メンバーを読み込む」を押してください");
+  const list = memFilteredMembers();
+  if (!list.length) throw new Error("コピーするメンバーがいません");
+  const lines = [["名前", "権限", "PID", "参加日", "在籍", "状態", "アイコンURL"].join("\t")];
+  for (const m of list) {
+    lines.push([
+      m.name, memRoleLabel(m.role), m.pid,
+      m.joinedAt ? memFmtDate(m.joinedAt) : "", memDays(m.joinedAt),
+      memStateLabel(m.state), m.iconUrl || "",
+    ].join("\t"));
+  }
+  await navigator.clipboard.writeText(lines.join("\n"));
+}
+
+$("memLoadBtn").addEventListener("click", () => { memLoad(false).catch(() => {}); });
+for (const id of ["memRoleFilter", "memSort", "memSearch", "memDiffChk"]) {
+  const elx = $(id);
+  if (elx) elx.addEventListener("input", () => renderMemberLab());
+}
+$("memCopyBtn").addEventListener("click", async () => {
+  try {
+    await memCopyTsv();
+    setMsg($("memMsg"), "表をTSVでコピーしました（Excelに貼れます）", "ok");
+    showToast("表をTSVでコピーしました");
+  } catch (err) {
+    setMsg($("memMsg"), err.message, "err");
+  }
+});
+$("memCliBtn").addEventListener("click", () => openPanel("btcli"));
+
 // ---------- Byakuya Tool CLI (Linux terminal) ----------
 const CLI_HISTORY_KEY = "lt_btcli_history";
 const CLI_MAX_LINES = 400;
 const cliBootAt = Date.now();
-const CLI_BUILTINS = ["help", "man", "ls", "rooms", "cd", "use", "pwd", "tree", "grep", "scan", "send", "meta", "cat", "status", "echo", "history", "clear", "whoami", "id", "hostname", "uname", "date", "uptime", "ps", "which", "sudo", "exit", "logout"];
+const CLI_BUILTINS = ["help", "man", "ls", "rooms", "members", "member", "cd", "use", "pwd", "tree", "grep", "scan", "send", "meta", "cat", "status", "echo", "history", "clear", "whoami", "id", "hostname", "uname", "date", "uptime", "ps", "which", "sudo", "exit", "logout"];
 const CLI_HELP = [
   ["help | man <cmd>", "コマンド一覧 / 個別の使い方"],
   ["ls [検索語] [-l]", "部屋一覧（-l で詳細表示・番号つき）"],
@@ -5905,6 +6291,8 @@ const CLI_HELP = [
   ["meta watch [秒] | stop", "新着メタデータを定期確認（既定 5 秒）"],
   ["meta probe [boundary|mention]", "プローブ送信・境界値・MENTION パターン一括テスト"],
   ["meta unknown", "MENTION 以外のキー一覧"],
+  ["members [検索語]", "メンバー一覧（名前・権限・参加日・PID・アイコン有無）"],
+  ["member <番号|名前|pid>", "メンバー1人の詳細（アイコンURL・生データ）"],
   ["send <本文> ...", "meta send と同じ"],
   ["echo <文>", "$PWD $HOME $USER $ROOM $HOSTNAME を展開"],
   ["history | !!", "コマンド履歴 / 直前のコマンドを再実行"],
@@ -6551,6 +6939,61 @@ function cliMetaTplCmd(rest) {
   throw new Error("使い方: meta tpl all|zero|direct|clear|save <名>|use <名>|ls|del <名>");
 }
 
+async function cliEnsureMembers() {
+  const chatMid = metaRequireMid();
+  if (!memLast || memLast.chatMid !== chatMid) await memLoad(true);
+  return memLast;
+}
+
+function cliMembersSorted() {
+  return (memLast ? memLast.members.slice() : []).sort((a, b) => (a.role - b.role) || ((b.joinedAt || 0) - (a.joinedAt || 0)) || a.name.localeCompare(b.name, "ja"));
+}
+
+async function cliMembersCmd(arg) {
+  await cliEnsureMembers();
+  const base = cliMembersSorted();
+  const q = String(arg || "").trim().toLowerCase();
+  const list = base.filter((m) => !q || (m.name || "").toLowerCase().includes(q) || String(m.pid).toLowerCase().includes(q) || memRoleLabel(m.role).includes(q));
+  if (!list.length) return cliAppend("該当するメンバーがいません", "cli-dim");
+  cliAppend(`メンバー ${list.length} / ${base.length} 人  （番号·権限·名前·参加日·PID）`, "cli-dim");
+  list.forEach((m, i) => {
+    cliAppendParts([
+      { t: String(i + 1).padStart(3) + " ", cls: "cli-dim" },
+      { t: (m.iconUrl ? "🖼" : "▫") + " ", cls: "" },
+      { t: memRoleLabel(m.role), cls: m.role === 1 ? "cli-ok" : (m.role === 2 ? "cli-key" : "cli-dim") },
+      { t: "  " + (m.name || "(名前なし)") + (m.me ? " (自分)" : ""), cls: "cli-ok" },
+      { t: "  " + (m.joinedAt ? memFmtDate(m.joinedAt) + " (" + memDays(m.joinedAt) + ")" : "参加日不明"), cls: "cli-dim" },
+      { t: "  " + m.pid, cls: "cli-dim" },
+    ]);
+  });
+  cliAppend("member <番号|名前|pid> で詳細（アイコンURL・生データ）", "cli-dim");
+}
+
+async function cliMemberCmd(arg) {
+  await cliEnsureMembers();
+  const base = cliMembersSorted();
+  const a = String(arg || "").trim();
+  if (!a) throw new Error("使い方: member <番号|名前|pid>");
+  const n = parseInt(a, 10);
+  let m = Number.isFinite(n) && String(n) === a ? base[n - 1] : null;
+  if (!m) m = base.find((x) => x.pid === a) || base.find((x) => x.name === a) || null;
+  if (!m) m = base.find((x) => (x.name || "").toLowerCase().includes(a.toLowerCase())) || null;
+  if (!m) throw new Error("そのメンバーはいません（members で番号を確認）");
+  cliAppend("名前    : " + m.name + (m.me ? " (自分)" : ""), "cli-ok");
+  cliAppend("権限    : " + memRoleLabel(m.role) + " (role=" + m.role + ")");
+  cliAppend("PID     : " + m.pid);
+  cliAppend("参加日  : " + (m.joinedAt ? memFmtDate(m.joinedAt) + " (" + memDays(m.joinedAt) + ")" : "取得できませんでした"), "cli-dim");
+  cliAppend("状態    : " + memStateLabel(m.state) + (m.state === null ? "" : " (state=" + m.state + ")"), "cli-dim");
+  cliAppend("アイコン: " + (m.iconUrl || "なし"), m.iconUrl ? "cli-key" : "cli-dim");
+  try {
+    const r = await api("/api/memberlab/member?chatMid=" + encodeURIComponent(memLast.chatMid) + "&pid=" + encodeURIComponent(m.pid));
+    cliAppend("生データ項目: " + Object.keys(r.raw || {}).join(", "), "cli-dim");
+    cliAppend(JSON.stringify(r.raw, null, 2), "cli-pre");
+  } catch (err) {
+    cliAppend("生データは取得できませんでした: " + err.message, "cli-err");
+  }
+}
+
 async function cliExec(line) {
   const raw = line.trim();
   if (!raw) return;
@@ -6592,6 +7035,8 @@ async function cliExec(line) {
     cliAppend("メタ解析  : " + (metaLast ? "scanned=" + metaLast.scanned + " returned=" + metaLast.returned + " keys=" + Object.keys(metaLast.keys || {}).length : "未スキャン"), "cli-dim");
     return;
   }
+  if (cmd === "members" || cmd === "users") return cliMembersCmd(rest);
+  if (cmd === "member") return cliMemberCmd(rest);
   if (cmd === "scan") { const [arg] = cliShift(rest); return cliMetaScanCmd(arg); }
   if (cmd === "send") return cliMetaSend(rest);
   if (cmd === "cat") {
@@ -6758,7 +7203,7 @@ $("cliInput").addEventListener("keydown", (e) => {
     }
     const v = full.trim().toLowerCase();
     if (!v) return;
-    const cand = ["help", "status", "ls", "ls -l", "cd ", "use ", "pwd", "tree", "grep ", "scan", "send ", "clear", "history", "man ", "cat ", "echo ", "whoami", "id", "hostname", "uname -a", "date", "uptime", "ps", "which ", "sudo ", "exit", "meta scan", "meta keys", "meta ls", "meta cat", "meta load", "meta send", "meta tpl all", "meta tpl zero", "meta tpl direct", "meta tpl clear", "meta tpl save ", "meta tpl use ", "meta tpl ls", "meta tpl del ", "meta stat", "meta grep ", "meta diff ", "meta watch ", "meta watch stop", "meta probe", "meta probe boundary", "meta probe mention", "meta unknown", "meta snap"].filter((c) => c.startsWith(v));
+    const cand = ["help", "status", "ls", "ls -l", "cd ", "use ", "pwd", "tree", "grep ", "scan", "send ", "clear", "history", "man ", "cat ", "echo ", "whoami", "id", "hostname", "uname -a", "date", "uptime", "ps", "which ", "sudo ", "exit", "meta scan", "meta keys", "meta ls", "meta cat", "meta load", "meta send", "meta tpl all", "meta tpl zero", "meta tpl direct", "meta tpl clear", "meta tpl save ", "meta tpl use ", "meta tpl ls", "meta tpl del ", "meta stat", "meta grep ", "meta diff ", "meta watch ", "meta watch stop", "meta probe", "meta probe boundary", "meta probe mention", "meta unknown", "meta snap", "members ", "member "].filter((c) => c.startsWith(v));
     if (cand.length === 1) {
       e.preventDefault();
       input.value = cand[0].endsWith(" ") ? cand[0] : cand[0] + " ";

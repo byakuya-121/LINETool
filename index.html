@@ -1070,6 +1070,11 @@
         <span class="tile-name">メタデータ解析Room</span>
         <span class="tile-sub">contentMetadata を復元して中身を見る・送って確かめる</span>
       </button>
+      <button class="tile" type="button" data-panel="memberlab">
+        <span class="tile-ico">👥</span>
+        <span class="tile-name">メンバー解析Room</span>
+        <span class="tile-sub">名前・参加日・PID・権限・アイコン画像を表で見る／前回比の入退室差分</span>
+      </button>
       <button class="tile" type="button" data-panel="btcli">
         <span class="tile-ico">$</span>
         <span class="tile-name">Byakuya Tool CLI</span>
@@ -1348,6 +1353,86 @@
       </div>
       <p id="vchatMsg" class="msg" role="status" aria-live="polite"></p>
     </div>
+    </div>
+  </div>
+</section>
+<section class="panel" data-panel="memberlab">
+  <div class="member-lab">
+    <details class="meta-help mem-help" id="memHelpBox">
+      <summary>ヘルプ：メンバー解析とは？（はじめての人用）<span class="meta-help-tip">クリックで開閉</span></summary>
+      <div class="meta-help-grid">
+        <section class="meta-help-card">
+          <h4>1. 何が分かる？</h4>
+          <p>選んだオープンチャットの<b>メンバー全員</b>を1人1マスで並べます。<b>名前・アイコン画像・権限（管理者／副管理者／メンバー）・PID（部屋の中だけのユーザーID）・参加日</b>が一覧で見えます。</p>
+        </section>
+        <section class="meta-help-card">
+          <h4>2. 使い方（3ステップ）</h4>
+          <ol class="meta-help-steps">
+            <li><b>部屋を選ぶ</b> — 左の「参加中のオープンチャット」から選ぶ</li>
+            <li><b>「メンバーを読み込む」</b> — 読むだけ。部屋には何も送信しません</li>
+            <li><b>表を見る・名前を押す</b> — 名前を押すとアイコンの拡大・PIDのコピー・生データ（squareMember）を確認できます。「前回と比較」をONにすると、前回読み込んだ時からの入退室・改名・権限変更・画像変更が色分けされます</li>
+          </ol>
+        </section>
+        <section class="meta-help-card">
+          <h4>3. データの扱い（送る？残る？）</h4>
+          <table class="xl-help">
+            <tr><th>操作</th><th>部屋に送信</th><th>データの行き先</th></tr>
+            <tr><td>メンバーを読み込む</td><td>しない（読むだけ）</td><td>LINE → このツールのサーバー経由で画面へ表示</td></tr>
+            <tr><td>詳細を開く</td><td>しない</td><td>squareMember をもう一度読んで生JSONを表示</td></tr>
+            <tr><td>前回と比較</td><td>しない</td><td>前回の一覧を<b>このブラウザ</b>（localStorage）に保存して差分表示。別の端末や人には引き継がれない</td></tr>
+          </table>
+          <p>アイコン画像は LINE の画像URLを読み込んで表示します（<code>referrerpolicy="no-referrer"</code>付き）。画像が無い人は名前の頭文字を丸アイコンにします。</p>
+        </section>
+      </div>
+    </details>
+    <div class="card member-main">
+      <div class="dev-bar">
+        <div class="dev-title">
+          <span class="step-no">👥</span>
+          <h3>メンバー解析Room</h3>
+          <span class="dev-tag">DEV</span>
+        </div>
+        <span class="dev-room" id="memRoomTag">部屋: 未選択</span>
+        <div class="dev-actions">
+          <button id="memCopyBtn" class="btn ghost small" type="button">表をTSVコピー</button>
+          <button id="memCliBtn" class="btn ghost small" type="button">CLIで開く</button>
+        </div>
+      </div>
+      <p class="step-help">名前・アイコン画像・権限・PID・参加日時を Excel 風の表で一覧します。名前を押すとその人の詳細（アイコン拡大・PIDコピー・生データ）が下に開きます。</p>
+      <div class="meta-scan-row mem-scan-row">
+        <button id="memLoadBtn" class="btn send" type="button">メンバーを読み込む</button>
+        <label class="burst-field">権限で絞り込み
+          <span class="field-help">役割・自分・アイコン有無</span>
+          <select id="memRoleFilter">
+            <option value="all">全員</option>
+            <option value="1">管理者</option>
+            <option value="2">副管理者</option>
+            <option value="10">メンバー</option>
+            <option value="me">自分だけ</option>
+            <option value="icon">アイコンあり</option>
+            <option value="dated">参加日あり</option>
+          </select>
+        </label>
+        <label class="burst-field">検索
+          <span class="field-help">名前 / PID の部分一致</span>
+          <input id="memSearch" type="search" placeholder="例: 名前 or p..." autocomplete="off">
+        </label>
+        <label class="burst-field">並べ替え
+          <select id="memSort">
+            <option value="role">権限順（管理者→メンバー）</option>
+            <option value="new">参加が新しい順</option>
+            <option value="old">参加が古い順</option>
+            <option value="name">名前順</option>
+            <option value="pid">PID順</option>
+          </select>
+        </label>
+        <label class="meta-full-chk"><input id="memDiffChk" type="checkbox" checked> 前回と比較</label>
+      </div>
+      <p id="memMsg" class="msg" role="status" aria-live="polite"></p>
+      <div id="memSummary" class="xl-kpis" aria-label="メンバー解析サマリー"></div>
+      <div id="memDiffBox" class="mem-diff"></div>
+      <div id="memTable" class="mem-table"></div>
+      <div id="memDetail" class="mem-detail hidden" aria-live="polite"></div>
     </div>
   </div>
 </section>
