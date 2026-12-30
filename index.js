@@ -3031,30 +3031,391 @@ function metaTime(ms) {
   return ms ? fmtTime(ms) : "";
 }
 
+// ---------- contentMetadata ビューア（ツリー / 整形 / 生 + ワンコピー） ----------
+const META_VIEW_MAX_LINES = 400;
+
+// JSON 風の文字列を色分け用の断片に分ける（テキストはそのまま）
+function metaJsonSpans(text) {
+  const s = String(text == null ? "" : text);
+  const out = [];
+  const re = /("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*")(\s*:)?|\b(?:true|false)\b|\bnull\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(s))) {
+    if (m.index > last) out.push({ text: s.slice(last, m.index), cls: "" });
+    if (m[1] !== undefined) {
+      out.push({ text: m[1], cls: m[2] ? "mj-key" : "mj-str" });
+      if (m[2]) out.push({ text: m[2], cls: "mj-punc" });
+    } else if (m[0] === "true" || m[0] === "false") out.push({ text: m[0], cls: "mj-bool" });
+    else if (m[0] === "null") out.push({ text: m[0], cls: "mj-null" });
+    else out.push({ text: m[0], cls: "mj-num" });
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) out.push({ text: s.slice(last), cls: "" });
+  return out;
+}
+
+// 行番号つき・色分けつきのコード表示。長い行は折り返す
+function metaCodeEl(text, opts) {
+  const lines = String(text == null ? "" : text).split("\n");
+  const wrap = document.createElement("div");
+  wrap.className = "meta-code" + (opts && opts.cls ? " " + opts.cls : "");
+  const shown = lines.slice(0, META_VIEW_MAX_LINES);
+  for (let i = 0; i < shown.length; i++) {
+    const row = document.createElement("div");
+    row.className = "mc-row";
+    const ln = document.createElement("span");
+    ln.className = "mc-ln";
+    ln.textContent = String(i + 1);
+    const lc = document.createElement("span");
+    lc.className = "mc-lc";
+    for (const sp of metaJsonSpans(shown[i])) {
+      if (!sp.cls) lc.appendChild(document.createTextNode(sp.text));
+      else {
+        const em = document.createElement("span");
+        em.className = sp.cls;
+        em.textContent = sp.text;
+        lc.appendChild(em);
+      }
+    }
+    row.append(ln, lc);
+    wrap.appendChild(row);
+  }
+  if (lines.length > shown.length) {
+    const more = document.createElement("div");
+    more.className = "mc-more";
+    more.textContent = "… 残り " + (lines.length - shown.length) + " 行は省略（コピーは全文）";
+    wrap.appendChild(more);
+  }
+  return wrap;
+}
+
+function metaPrimEl(v) {
+  const span = document.createElement("span");
+  if (v === null) {
+    span.className = "mj-null";
+    span.textContent = "null";
+  } else if (typeof v === "string") {
+    span.className = "mj-str";
+    span.textContent = JSON.stringify(v);
+  } else if (typeof v === "boolean") {
+    span.className = "mj-bool";
+    span.textContent = String(v);
+  } else if (typeof v === "number") {
+    span.className = "mj-num";
+    span.textContent = String(v);
+  } else {
+    span.className = "mj-other";
+    span.textContent = String(v);
+  }
+  return span;
+}
+
+// JSON を折りたためるツリーにする
+function metaTreeNode(keyLabel, v, depth) {
+  const isObj = v !== null && typeof v === "object";
+  if (!isObj) {
+    const row = document.createElement("div");
+    row.className = "mt-row";
+    if (keyLabel !== null && keyLabel !== undefined) {
+      const k = document.createElement("span");
+      k.className = "mt-key";
+      k.textContent = keyLabel;
+      const c = document.createElement("span");
+      c.className = "mj-punc";
+      c.textContent = ": ";
+      row.append(k, c);
+    }
+    row.appendChild(metaPrimEl(v));
+    return row;
+  }
+  const arr = Array.isArray(v);
+  const entries = arr ? v.map((x, i) => [i, x]) : Object.entries(v);
+  const box = document.createElement("details");
+  box.className = "mt-node";
+  box.open = depth < 2;
+  const sum = document.createElement("summary");
+  if (keyLabel !== null && keyLabel !== undefined) {
+    const k = document.createElement("span");
+    k.className = "mt-key";
+    k.textContent = keyLabel;
+    const c = document.createElement("span");
+    c.className = "mj-punc";
+    c.textContent = ": ";
+    sum.append(k, c);
+  }
+  const openB = document.createElement("span");
+  openB.className = "mj-punc";
+  openB.textContent = arr ? "[" : "{";
+  const cnt = document.createElement("span");
+  cnt.className = "mt-count";
+  cnt.textContent = " " + entries.length + (arr ? " 件 " : " キー ");
+  const closeB = document.createElement("span");
+  closeB.className = "mj-punc";
+  closeB.textContent = arr ? "]" : "}";
+  sum.append(openB, cnt, closeB);
+  box.appendChild(sum);
+  const kids = document.createElement("div");
+  kids.className = "mt-kids";
+  for (const [k, val] of entries) {
+    kids.appendChild(metaTreeNode(arr ? "[" + k + "]" : String(k), val, depth + 1));
+  }
+  if (!entries.length) {
+    const empty = document.createElement("div");
+    empty.className = "mt-empty";
+    empty.textContent = "（空）";
+    kids.appendChild(empty);
+  }
+  box.appendChild(kids);
+  return box;
+}
+
+function metaTreeEl(value) {
+  const wrap = document.createElement("div");
+  wrap.className = "meta-tree";
+  wrap.appendChild(metaTreeNode(null, value, 0));
+  return wrap;
+}
+
+// コピー（clipboard が使えない環境は execCommand にフォールバック）
+async function metaCopyText(text, okMsg) {
+  const t = String(text == null ? "" : text);
+  try {
+    await navigator.clipboard.writeText(t);
+    showToast(okMsg || "コピーしました");
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = t;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      showToast(ok ? (okMsg || "コピーしました") : "コピーできませんでした", !ok);
+      return ok;
+    } catch {
+      showToast("コピーできませんでした", true);
+      return false;
+    }
+  }
+}
+
+function metaCopyBtn(label, getText, okMsg, cls) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn ghost small meta-copy-btn " + (cls || "meta-copy-json");
+  btn.textContent = label;
+  btn.title = "ワンクリックでコピー";
+  btn.addEventListener("click", async () => {
+    const ok = await metaCopyText(typeof getText === "function" ? getText() : getText, okMsg);
+    if (!ok) return;
+    const old = btn.textContent;
+    btn.textContent = "✓ コピー済み";
+    btn.classList.add("copied");
+    clearTimeout(btn._copyT);
+    btn._copyT = setTimeout(() => {
+      btn.textContent = old;
+      btn.classList.remove("copied");
+    }, 1200);
+  });
+  return btn;
+}
+
+// タブ（ツリー / 整形 / 生）＋ワンコピー付きのビュー
+function metaBuildPanes(defs, initialId) {
+  const wrap = document.createElement("div");
+  wrap.className = "meta-view";
+  const bar = document.createElement("div");
+  bar.className = "meta-view-bar";
+  const tabs = document.createElement("div");
+  tabs.className = "meta-tabs";
+  const panes = document.createElement("div");
+  panes.className = "meta-panes";
+  const btns = new Map();
+  const frames = new Map();
+  let active = defs.find((d) => d.id === initialId) || defs[0];
+  function select(id) {
+    active = defs.find((d) => d.id === id) || defs[0];
+    for (const [k, bt] of btns) {
+      bt.classList.toggle("on", k === active.id);
+      bt.setAttribute("aria-selected", k === active.id ? "true" : "false");
+    }
+    for (const [k, fr] of frames) fr.hidden = k !== active.id;
+  }
+  for (const d of defs) {
+    const bt = document.createElement("button");
+    bt.type = "button";
+    bt.className = "meta-tab";
+    bt.textContent = d.label;
+    if (d.title) bt.title = d.title;
+    bt.addEventListener("click", () => select(d.id));
+    btns.set(d.id, bt);
+    tabs.appendChild(bt);
+    const fr = document.createElement("div");
+    fr.className = "meta-pane";
+    fr.dataset.pane = d.id;
+    fr.appendChild(d.node);
+    frames.set(d.id, fr);
+    panes.appendChild(fr);
+  }
+  bar.appendChild(tabs);
+  bar.appendChild(metaCopyBtn("⧉ JSONコピー", () => {
+    const cur = active;
+    return cur && cur.copy !== undefined && cur.copy !== null ? cur.copy : (cur ? cur.text : "");
+  }, "表示中の内容をコピーしました"));
+  wrap.append(bar, panes);
+  select(initialId);
+  wrap._metaActive = () => active;
+  return wrap;
+}
+
+// 拡大表示（モーダル）
+function metaOpenViewer(title, defs) {
+  let over = document.getElementById("metaViewerOverlay");
+  if (!over) {
+    over = document.createElement("div");
+    over.id = "metaViewerOverlay";
+    over.className = "meta-viewer-overlay";
+    over.hidden = true;
+    const box = document.createElement("div");
+    box.className = "meta-viewer";
+    const head = document.createElement("div");
+    head.className = "meta-viewer-head";
+    const t = document.createElement("b");
+    t.className = "meta-viewer-title";
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "btn ghost small meta-viewer-close";
+    x.textContent = "✕ 閉じる";
+    head.append(t, x);
+    const body = document.createElement("div");
+    body.className = "meta-viewer-body";
+    box.append(head, body);
+    over.appendChild(box);
+    document.body.appendChild(over);
+    const close = () => { over.hidden = true; };
+    x.addEventListener("click", close);
+    over.addEventListener("mousedown", (e) => { if (e.target === over) close(); });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !over.hidden) {
+        e.stopPropagation();
+        close();
+      }
+    }, true);
+  }
+  const titleEl = over.querySelector(".meta-viewer-title");
+  if (titleEl) titleEl.textContent = title;
+  const body = over.querySelector(".meta-viewer-body");
+  body.replaceChildren();
+  body.appendChild(metaBuildPanes(defs, defs[0] && defs[0].id));
+  over.hidden = false;
+}
+
+// MENTION の内訳を表にする
+function metaMentionTable(m, list) {
+  const tbl = document.createElement("table");
+  tbl.className = "meta-mt";
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  for (const label of ["#", "本文の文字", "S", "E", "相手 (M)", "A"]) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = label;
+    hr.appendChild(th);
+  }
+  thead.appendChild(hr);
+  tbl.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  const bodyText = String(m && m.text != null ? m.text : "");
+  list.forEach((me, i) => {
+    const tr = document.createElement("tr");
+    const S = Number(me && me.S), E = Number(me && me.E);
+    const td = (txt, cls, title) => {
+      const c = document.createElement("td");
+      c.textContent = txt;
+      if (cls) c.className = cls;
+      if (title) c.title = title;
+      tr.appendChild(c);
+    };
+    td(String(i + 1), "num");
+    const label = Number.isInteger(S) && Number.isInteger(E) && S >= 0 && E >= S
+      ? "「" + bodyText.slice(S, E) + "」"
+      : "(範囲不明)";
+    td(label);
+    td(me && me.S !== undefined ? String(me.S) : "", "num");
+    td(me && me.E !== undefined ? String(me.E) : "", "num");
+    const pid = me && me.M !== undefined && me.M !== null && me.M !== "" ? String(me.M) : "";
+    td(pid || "なし（全員）", pid ? "pid" : "", pid);
+    const isAll = String((me && me.A) ?? "0") === "1";
+    td(isAll ? "1（@All）" : String((me && me.A) ?? "0"), isAll ? "mt-all" : "num");
+    tbody.appendChild(tr);
+  });
+  tbl.appendChild(tbody);
+  return tbl;
+}
+
 function metaKVBlock(m, kv) {
   const wrap = document.createElement("div");
   wrap.className = "meta-kv";
+
+  const raw = String(kv.raw == null ? "" : kv.raw);
+  let parsed = kv.parsed;
+  if ((parsed === null || parsed === undefined) && /^\s*[\[{]/.test(raw)) {
+    try { parsed = JSON.parse(raw); } catch { parsed = null; }
+  }
+
   const head = document.createElement("div");
   head.className = "meta-key";
   const name = document.createElement("b");
   name.textContent = kv.key;
   const kind = document.createElement("span");
   kind.className = "meta-kind";
-  kind.textContent = kv.kind;
-  head.append(name, kind);
-  wrap.appendChild(head);
+  kind.textContent = kv.kind || "text";
+  const len = document.createElement("span");
+  len.className = "meta-len";
+  len.textContent = raw.length + " 字";
+  len.title = "保存されていた文字列の長さ";
 
-  const raw = document.createElement("pre");
-  raw.className = "meta-pre";
-  raw.textContent = kv.raw.length > 4000 ? kv.raw.slice(0, 4000) + "…" : kv.raw;
-  wrap.appendChild(raw);
+  const isObj = parsed !== null && typeof parsed === "object";
+  const pretty = parsed !== null && parsed !== undefined && typeof parsed !== "string"
+    ? JSON.stringify(parsed, null, 2)
+    : (typeof parsed === "string" ? parsed : "");
 
-  if (kv.parsed !== null && kv.parsed !== undefined && kv.kind !== "text") {
-    const pretty = document.createElement("pre");
-    pretty.className = "meta-pre meta-pretty";
-    pretty.textContent = typeof kv.parsed === "string" ? kv.parsed : JSON.stringify(kv.parsed, null, 2);
-    if (pretty.textContent !== kv.raw) wrap.appendChild(pretty);
+  const defs = [];
+  if (isObj) {
+    defs.push({ id: "tree", label: "ツリー", text: pretty, copy: pretty, node: metaTreeEl(parsed), title: "折りたためるツリー表示" });
+    defs.push({ id: "json", label: "整形", text: pretty, copy: pretty, node: metaCodeEl(pretty), title: "インデント付きの JSON" });
+    defs.push({ id: "raw", label: "生", text: raw, copy: raw, node: metaCodeEl(raw), title: "保存されていた元の文字列" });
+  } else if (pretty && pretty !== raw) {
+    defs.push({ id: "json", label: "整形", text: pretty, copy: pretty, node: metaCodeEl(pretty) });
+    defs.push({ id: "raw", label: "生", text: raw, copy: raw, node: metaCodeEl(raw) });
+  } else {
+    defs.push({ id: "raw", label: "生", text: raw, copy: raw, node: metaCodeEl(raw) });
   }
+  const initial = isObj ? "tree" : defs[0].id;
+  const view = metaBuildPanes(defs, initial);
+
+  const acts = document.createElement("span");
+  acts.className = "meta-kv-acts";
+  acts.appendChild(metaCopyBtn("⧉ JSONコピー", () => {
+    const cur = view._metaActive();
+    return cur && cur.copy !== undefined && cur.copy !== null ? cur.copy : raw;
+  }, kv.key + " をコピーしました"));
+  acts.appendChild(metaCopyBtn("生コピー", () => raw, kv.key + "（生）をコピーしました", "meta-copy-raw"));
+  const zoom = document.createElement("button");
+  zoom.type = "button";
+  zoom.className = "btn ghost small meta-zoom-btn";
+  zoom.textContent = "⤢ 拡大";
+  zoom.title = "広い画面で開く";
+  zoom.addEventListener("click", () => metaOpenViewer(kv.key + " — " + (kv.kind || "text") + "（" + raw.length + " 字）", defs));
+  acts.appendChild(zoom);
+  head.append(name, kind, len, acts);
+  wrap.appendChild(head);
+  wrap.appendChild(view);
 
   let mention = null;
   if (kv.key === "MENTION") {
@@ -3064,24 +3425,17 @@ function metaKVBlock(m, kv) {
     }
   }
   if (mention && Array.isArray(mention.MENTIONEES)) {
-    const ul = document.createElement("ul");
-    ul.className = "meta-mentions";
-    for (const me of mention.MENTIONEES) {
-      const li = document.createElement("li");
-      const S = Number(me?.S), E = Number(me?.E);
-      const label = Number.isInteger(S) && Number.isInteger(E) && S >= 0 && E >= S
-        ? "「" + m.text.slice(S, E) + "」"
-        : "(範囲不明)";
-      const who = me?.M !== undefined && me?.M !== null && me.M !== "" ? "M=" + me.M : "M=なし（全員）";
-      li.textContent = label + "  S=" + (me?.S ?? "") + " E=" + (me?.E ?? "") + " " + who + " A=" + (me?.A ?? "0");
-      ul.appendChild(li);
-    }
+    const box = document.createElement("div");
+    box.className = "meta-mentions-box";
     if (!mention.MENTIONEES.length) {
-      const li = document.createElement("li");
-      li.textContent = "MENTIONEES は空です";
-      ul.appendChild(li);
+      const p = document.createElement("div");
+      p.className = "find-meta";
+      p.textContent = "MENTIONEES は空です";
+      box.appendChild(p);
+    } else {
+      box.appendChild(metaMentionTable(m, mention.MENTIONEES));
     }
-    wrap.appendChild(ul);
+    wrap.appendChild(box);
   }
   return wrap;
 }
@@ -3996,21 +4350,12 @@ function metaItem(m) {
   toEditor.addEventListener("click", () => metaLoadToEditor(m));
   acts.appendChild(toEditor);
   if (m.metadata.length) {
-    const copy = document.createElement("button");
-    copy.type = "button";
-    copy.className = "btn ghost small";
-    copy.textContent = "コピー";
-    copy.addEventListener("click", async () => {
+    const metaObj = () => {
       const obj = {};
       for (const kv of m.metadata) obj[kv.key] = kv.raw;
-      try {
-        await navigator.clipboard.writeText(JSON.stringify(obj, null, 2));
-        showToast("contentMetadata をコピーしました");
-      } catch {
-        showToast("コピーできませんでした", true);
-      }
-    });
-    acts.appendChild(copy);
+      return obj;
+    };
+    acts.appendChild(metaCopyBtn("⧉ JSONコピー", () => JSON.stringify(metaObj(), null, 2), "contentMetadata をコピーしました"));
   }
   head.appendChild(acts);
   art.appendChild(head);
@@ -4048,12 +4393,25 @@ function metaItem(m) {
     for (const kv of m.metadata) det.appendChild(metaKVBlock(m, kv));
 
     const rawDet = document.createElement("details");
+    rawDet.className = "meta-details meta-raw-det";
     const rawSum = document.createElement("summary");
     rawSum.textContent = "生データ（この発言の message 全体）";
-    const rawPre = document.createElement("pre");
-    rawPre.className = "meta-pre";
-    rawPre.textContent = JSON.stringify(m.raw, null, 2);
-    rawDet.append(rawSum, rawPre);
+    const rawPretty = JSON.stringify(m.raw, null, 2);
+    const rawDefs = [
+      { id: "json", label: "整形", text: rawPretty, copy: rawPretty, node: metaCodeEl(rawPretty), title: "インデント付きの JSON" },
+      { id: "tree", label: "ツリー", text: rawPretty, copy: rawPretty, node: metaTreeEl(m.raw), title: "折りたためるツリー表示" },
+    ];
+    const rawBar = document.createElement("div");
+    rawBar.className = "meta-raw-bar";
+    rawBar.appendChild(metaCopyBtn("⧉ JSONコピー", () => rawPretty, "発言の生JSONをコピーしました"));
+    const rawZoom = document.createElement("button");
+    rawZoom.type = "button";
+    rawZoom.className = "btn ghost small meta-zoom-btn";
+    rawZoom.textContent = "⤢ 拡大";
+    rawZoom.title = "広い画面で開く";
+    rawZoom.addEventListener("click", () => metaOpenViewer("発言の生データ（message）", rawDefs));
+    rawBar.appendChild(rawZoom);
+    rawDet.append(rawSum, rawBar, metaBuildPanes(rawDefs, "json"));
     det.appendChild(rawDet);
     art.appendChild(det);
   } else {

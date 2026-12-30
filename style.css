@@ -2923,6 +2923,126 @@ html[data-theme="byakuya"] #gdMain { --on-neon: #fff; }
   overflow: auto;
 }
 .meta-mentions { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--ink); font-family: ui-monospace, Consolas, "Courier New", monospace; word-break: break-all; }
+/* ---------- contentMetadata ビューア（ツリー / 整形 / 生 + ワンコピー） ---------- */
+.meta-view {
+  --mv-bg: #0b111c;
+  --mv-fg: #d7e0f5;
+  --mv-key: #7dcfff;
+  --mv-str: #9ece6a;
+  --mv-num: #ff9e64;
+  --mv-bool: #bb9af7;
+  --mv-null: #7f8ba3;
+  --mv-punc: #8b93a7;
+  --mv-ln: #4a5372;
+  border: 1px solid rgba(var(--neon-rgb), 0.22);
+  border-radius: 9px;
+  background: var(--mv-bg);
+  overflow: hidden;
+  color: var(--mv-fg);
+}
+html[data-theme="byakuya"] .meta-view {
+  --mv-bg: #f6f8fc;
+  --mv-fg: #1b2230;
+  --mv-key: #0550ae;
+  --mv-str: #116329;
+  --mv-num: #953800;
+  --mv-bool: #6639ba;
+  --mv-null: #6e7781;
+  --mv-punc: #57606a;
+  --mv-ln: #a0a8b4;
+}
+.meta-view-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 5px 7px;
+  background: rgba(255, 255, 255, 0.035);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+html[data-theme="byakuya"] .meta-view-bar { background: rgba(0, 0, 0, 0.04); border-bottom-color: rgba(0, 0, 0, 0.08); }
+.meta-tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: rgba(0, 0, 0, 0.35); }
+html[data-theme="byakuya"] .meta-tabs { background: rgba(0, 0, 0, 0.07); }
+.meta-tab {
+  border: 0; background: transparent; color: var(--mv-punc);
+  font: inherit; font-size: 11.5px; line-height: 1.5;
+  padding: 2px 10px; border-radius: 5px; cursor: pointer;
+}
+.meta-tab:hover { color: var(--mv-fg); }
+.meta-tab.on { background: rgba(var(--neon-rgb), 0.22); color: var(--mv-fg); box-shadow: inset 0 0 0 1px rgba(var(--neon-rgb), 0.45); }
+.meta-view-bar .meta-copy-btn { margin-left: auto; }
+.meta-copy-btn.copied { color: var(--neon); border-color: var(--neon); }
+.meta-pane[hidden] { display: none; }
+.meta-code {
+  max-height: 280px; overflow: auto; padding: 6px 0;
+  font-family: ui-monospace, Consolas, "Courier New", monospace;
+  font-size: 12px; line-height: 1.55;
+}
+.mc-row { display: flex; align-items: flex-start; padding: 0 8px 0 0; }
+.mc-row:hover { background: rgba(255, 255, 255, 0.045); }
+html[data-theme="byakuya"] .mc-row:hover { background: rgba(0, 0, 0, 0.045); }
+.mc-ln {
+  flex: 0 0 30px; text-align: right; padding-right: 10px;
+  color: var(--mv-ln); user-select: none; font-variant-numeric: tabular-nums;
+}
+.mc-lc { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; color: var(--mv-fg); }
+.mc-more { padding: 4px 12px; color: var(--mv-null); font-size: 11px; }
+.mj-key { color: var(--mv-key); }
+.mj-str { color: var(--mv-str); }
+.mj-num { color: var(--mv-num); }
+.mj-bool { color: var(--mv-bool); }
+.mj-null { color: var(--mv-null); font-style: italic; }
+.mj-other { color: var(--mv-fg); }
+.mj-punc { color: var(--mv-punc); }
+.meta-tree {
+  padding: 7px 10px; max-height: 300px; overflow: auto;
+  font-family: ui-monospace, Consolas, "Courier New", monospace;
+  font-size: 12px; line-height: 1.6;
+}
+.mt-node { border-left: 1px dashed rgba(var(--neon-rgb), 0.25); padding-left: 9px; margin-left: 3px; }
+.mt-node > summary { cursor: pointer; list-style: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mt-node > summary::-webkit-details-marker { display: none; }
+.mt-node > summary::before { content: "▸"; color: var(--mv-punc); display: inline-block; width: 1em; }
+.mt-node[open] > summary::before { content: "▾"; }
+.mt-row { padding-left: 1em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mt-kids { padding-left: 2px; }
+.mt-key { color: var(--mv-key); }
+.mt-count { color: var(--mv-null); font-size: 11px; }
+.mt-empty { padding-left: 1em; color: var(--mv-null); }
+.meta-len { font-size: 11px; color: var(--muted, #8b93a7); font-family: inherit; }
+.meta-kv-acts { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.meta-key { flex-wrap: wrap; }
+.meta-raw-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.meta-mentions-box { padding: 6px 8px 8px; border-top: 1px dashed rgba(var(--neon-rgb), 0.18); }
+.meta-mt { width: 100%; border-collapse: collapse; font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: 11.5px; color: var(--ink); }
+.meta-mt th, .meta-mt td { border: 1px solid rgba(var(--neon-rgb), 0.16); padding: 3px 7px; text-align: left; vertical-align: top; }
+.meta-mt th { color: var(--neon-2); background: rgba(var(--well-rgb, 0, 0, 0), 0.35); font-weight: 600; white-space: nowrap; }
+.meta-mt td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.meta-mt td.pid { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta-mt .mt-all { color: var(--neon-3); font-weight: 700; }
+.meta-viewer-overlay {
+  position: fixed; inset: 0; z-index: 9999;
+  display: flex; align-items: center; justify-content: center;
+  padding: 18px; background: rgba(4, 8, 14, 0.72);
+  backdrop-filter: blur(4px);
+}
+.meta-viewer-overlay[hidden] { display: none; }
+.meta-viewer {
+  width: min(980px, 96vw); max-height: 88vh;
+  display: flex; flex-direction: column;
+  background: #0d1117; color: #d7e0f5;
+  border: 1px solid rgba(var(--neon-rgb), 0.4);
+  border-radius: 14px; overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 40px rgba(var(--neon-rgb), 0.12);
+}
+html[data-theme="byakuya"] .meta-viewer { background: #ffffff; color: #1b2230; }
+.meta-viewer-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid rgba(var(--neon-rgb), 0.2); }
+.meta-viewer-title {
+  flex: 1 1 auto; min-width: 0;
+  font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: 13px; color: var(--neon);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.meta-viewer-body { padding: 12px; overflow: auto; }
+.meta-viewer-body .meta-view { border-radius: 10px; }
+.meta-viewer-body .meta-code, .meta-viewer-body .meta-tree { max-height: 62vh; font-size: 13px; }
+
 .field-label { display: grid; gap: 4px; font-size: 13px; color: var(--neon-2); margin-top: 10px; }
 .meta-test textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, "Courier New", monospace; }
 .meta-test .compose-foot { flex-wrap: wrap; gap: 8px; }
