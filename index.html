@@ -548,10 +548,10 @@
             <span class="tile-name">ユニコード解析</span>
             <span class="tile-sub">1文字ずつ、コードと見えない文字を調べる</span>
           </button>
-          <button class="tile" type="button" data-panel="metainspect">
+          <button class="tile" type="button" data-panel="roomlab">
             <span class="tile-ico">{}</span>
-            <span class="tile-name">メタデータ解析</span>
-            <span class="tile-sub">contentMetadata を復元して中身を見る・送って確かめる</span>
+            <span class="tile-name">LINE OpenChatRoom解析</span>
+            <span class="tile-sub">OpenChatの部屋を解析するRoomを選ぶ</span>
           </button>
           <button class="tile" type="button" data-panel="notesearch">
             <span class="tile-ico">N</span>
@@ -1049,9 +1049,26 @@
     <div class="uni-wrap"><table class="uni-table"><thead><tr><th>文字</th><th>コード</th><th>10進</th><th>注意</th></tr></thead><tbody id="uniBody"></tbody></table></div>
   </div>
 </section>
+<section class="panel" data-panel="roomlab">
+  <div class="card">
+    <div class="step-head"><span class="step-no">R</span><div><h3>LINE OpenChatRoom解析</h3><p class="step-help">OpenChatの部屋を解析するRoomを選んでください。Roomはこれから増やしていきます。</p></div></div>
+  </div>
+  <div class="dash" id="roomDash">
+    <input id="roomSearch" class="feature-search" type="search" placeholder="Roomを検索（例: メタデータ）" autocomplete="off">
+    <p id="noRoom" class="msg hidden">該当するRoomがありません</p>
+    <!-- 解析Roomを追加するときは、ここに data-panel 付きの tile を足し、同じ名前の section.panel を下に用意する -->
+    <div class="tiles" id="roomTiles">
+      <button class="tile" type="button" data-panel="metainspect">
+        <span class="tile-ico">{}</span>
+        <span class="tile-name">メタデータ解析Room</span>
+        <span class="tile-sub">contentMetadata を復元して中身を見る・送って確かめる</span>
+      </button>
+    </div>
+  </div>
+</section>
 <section class="panel" data-panel="metainspect">
   <div class="card">
-    <div class="step-head"><span class="step-no">{}</span><div><h3>メタデータ解析</h3><p class="step-help">選んだ部屋の発言から contentMetadata を集めて、キーごとの中身を表示します。読み込むだけで送信はしません。キーのチップを押すと、下のテスト送信にそのキーを入れられます。</p></div></div>
+    <div class="step-head"><span class="step-no">{}</span><div><h3>メタデータ解析Room</h3><p class="step-help">選んだ部屋の発言から contentMetadata を集めて、キーごとの中身を表示します。読み込むだけで送信はしません。キーのチップを押すと、下のテスト送信にそのキーを入れられます。</p></div></div>
     <div class="meta-scan-row">
       <label class="burst-field">読み込む件数
         <span class="field-help">1〜200 件（新しい発言から）</span>
@@ -1499,7 +1516,7 @@
       <button class="nav-item" type="button" data-go="token">トークン</button>
       <button class="nav-item" type="button" data-go="count">文字数カウンター</button>
       <button class="nav-item" type="button" data-go="unicode">ユニコード解析</button>
-      <button class="nav-item" type="button" data-go="metainspect">メタデータ解析</button>
+      <button class="nav-item" type="button" data-go="roomlab">LINE OpenChatRoom解析</button>
       <button class="nav-item" type="button" data-go="notesearch">ノート検索</button>
       <button class="nav-item" type="button" data-go="shortener">短縮URL発行</button>
     </div>

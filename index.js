@@ -1878,6 +1878,12 @@ const dash = $("dash");
 const dashBack = $("dashBack");
 const isChatMid = (v) => typeof v === "string" && /^m[0-9A-Za-z]{10,}$/.test(v);
 
+// 解析Room（#roomTiles に入っている tile）なら、戻り先は LINE OpenChatRoom解析 のダッシュボード
+function roomParentOf(name) {
+  const tile = document.querySelector(`#roomTiles .tile[data-panel="${CSS.escape(name)}"]`);
+  return tile ? "roomlab" : "";
+}
+
 function openPanel(name) {
   closeDetail();
   if (name === "metainspect") openMetaPanel();
@@ -1897,6 +1903,7 @@ function openPanel(name) {
   sendCard.classList.toggle("admin-mode", name === "admintool");
   dash.classList.add("hidden");
   dashBack.classList.remove("hidden");
+  dashBack.textContent = roomParentOf(name) ? "← Room一覧に戻る" : "← 機能一覧に戻る";
   $("targetBar").classList.toggle("hidden", !(name === "send" || name === "note" || name === "mentionattack" || name === "readcheck" || name === "metainspect"));
   document.querySelectorAll(".panel").forEach((panel) => {
     panel.classList.toggle("on", panel === targetPanel);
@@ -1924,7 +1931,14 @@ function showDashboard() {
 document.querySelectorAll(".tile").forEach((tile) => {
   tile.addEventListener("click", () => openPanel(tile.dataset.panel));
 });
-dashBack.addEventListener("click", showDashboard);
+// 解析Roomの中では Room一覧へ、それ以外は機能一覧へ戻る
+function goBackFromPanel() {
+  const on = document.querySelector(".panel.on");
+  const parent = on ? roomParentOf(on.dataset.panel) : "";
+  if (parent) openPanel(parent);
+  else showDashboard();
+}
+dashBack.addEventListener("click", goBackFromPanel);
 
 // ---------- OpenChat保護Bot（期間パス限定） ----------
 // ここの表示の切り替えは案内のためだけ。使えるかどうかはサーバーが毎回確認する。
@@ -3418,12 +3432,22 @@ if (SUPPORT_URL) {
 $("featureSearch").addEventListener("input", (e) => {
   const q = e.target.value.trim().toLowerCase();
   let shown = 0;
-  document.querySelectorAll(".tile").forEach((tile) => {
+  document.querySelectorAll("#dash .tile").forEach((tile) => {
     const match = !q || tile.textContent.toLowerCase().includes(q);
     tile.classList.toggle("hidden", !match);
     if (match) shown++;
   });
   $("noFeature").classList.toggle("hidden", shown > 0);
+});
+$("roomSearch").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  let shown = 0;
+  document.querySelectorAll("#roomTiles .tile").forEach((tile) => {
+    const match = !q || tile.textContent.toLowerCase().includes(q);
+    tile.classList.toggle("hidden", !match);
+    if (match) shown++;
+  });
+  $("noRoom").classList.toggle("hidden", shown > 0);
 });
 
 // ---------- Random Mention Attack ----------
@@ -4239,7 +4263,7 @@ new MutationObserver(detect).observe(document.documentElement,{attributes:true,a
       const shopOpen2 = $("shopOverlay") && $("shopOverlay").style.display === "flex";
       if (noticeOpen2 || shopOpen2) return;
       if (document.querySelector("dialog[open]")) return;
-      showDashboard();
+      goBackFromPanel();
     }
   });
 
