@@ -95,7 +95,7 @@ assert.ok(start1 > 0 && end1 > start1, "preview helpers must exist");
 const start2 = js.indexOf("// ---------- メンション・ビルダー");
 const end2 = js.indexOf("function metaCollectEditor() {");
 assert.ok(start2 > 0 && end2 > start2, "builder / virtual chat block must exist");
-const exported = "{ metaMentionBuild, metaFindWordNear, metaRemixSync, metaRemixRebase, metaShiftMention, metaWriteMentionList, metaParseEditorMention, metaJsonEditor, renderMetaMentionPreview, vchatRenderText }";
+const exported = "{ metaMentionBuild, metaBuildDirectAll, metaFindWordNear, metaRemixSync, metaRemixRebase, metaShiftMention, metaWriteMentionList, metaParseEditorMention, metaJsonEditor, renderMetaMentionPreview, vchatRenderText }";
 vm.createContext(ctx);
 vm.runInContext(
   js.slice(start1, end1) + "\n" + js.slice(start2, end2) + "\n;globalThis.__mb = " + exported + ";",
@@ -260,4 +260,53 @@ test("HTML ships mention builder, virtual LINE OpenChat, agro tools and mobile C
   assert.ok(mobile.includes(".mb-bar select"), "mobile block enlarges builder controls");
   assert.ok(mobile.includes("min-height: 42px"));
   assert.ok(mobile.includes("font-size: 16px"));
+});
+
+test("metaBuildDirectAll mentions every member without A=1 using invisible chars", () => {
+  const members = [
+    { pid: "p1", name: "太郎", me: false },
+    { pid: "p2", name: "花子", me: false },
+    { pid: "pme", name: "自分", me: true },
+    { pid: "p1", name: "太郎(重複)", me: false },
+  ];
+  const r = mb.metaBuildDirectAll("全員テスト", members);
+  assert.equal(r.mentioned, 2, "self is skipped and duplicates are dropped");
+  assert.equal(r.skipped, 0);
+  assert.equal(r.text, "\u200b\u200b全員テスト");
+  assert.deepEqual(JSON.parse(JSON.stringify(r.mentionees)), [
+    { S: "0", E: "1", M: "p1", A: "0" },
+    { S: "1", E: "2", M: "p2", A: "0" },
+  ]);
+  for (const me of r.mentionees) {
+    assert.equal(me.A, "0", "never uses the A=1 (admin) flag");
+    assert.equal(r.text.slice(Number(me.S), Number(me.E)), "\u200b");
+  }
+  // re-applying does not pile up invisible chars
+  const r2 = mb.metaBuildDirectAll(r.text, members);
+  assert.equal(r2.text, "\u200b\u200b全員テスト");
+
+  // only self in the room: still mention self rather than throwing
+  const solo = mb.metaBuildDirectAll("ひとり", [{ pid: "pme", me: true }]);
+  assert.equal(solo.mentioned, 1);
+  assert.equal(solo.mentionees[0].M, "pme");
+
+  // 500 char cap: only as many invisible chars as fit remain
+  const many = Array.from({ length: 12 }, (_, i) => ({ pid: "p" + i, me: false }));
+  const long = mb.metaBuildDirectAll("あ".repeat(495), many);
+  assert.equal(long.text.length, 500);
+  assert.equal(long.mentioned, 5);
+  assert.equal(long.skipped, 7);
+  // text already at the 500 limit: refuse instead of overflowing
+  assert.throws(() => mb.metaBuildDirectAll("あ".repeat(500), many), /500/);
+  assert.throws(() => mb.metaBuildDirectAll("x", []), /メンバー/);
+});
+
+test("direct-all template button and CLI command are wired", () => {
+  assert.ok(html.includes('id="metaTplDirectBtn"'), "template button exists");
+  assert.ok(html.includes("全員直@"), "help mentions the direct-all template");
+  assert.ok(js.includes('$("metaTplDirectBtn").addEventListener("click"'), "click handler exists");
+  assert.ok(js.includes("function metaApplyDirectAll()"), "apply flow exists");
+  assert.ok(js.includes('s === "direct"'), "CLI meta tpl direct is handled");
+  assert.ok(js.includes("meta tpl all|zero|direct|clear"), "CLI help lists direct");
+  assert.ok(js.includes("$$ALL ゴーストで入れました"), "falls back to $$ALL ghost when members cannot load");
 });

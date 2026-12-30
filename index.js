@@ -5065,6 +5065,35 @@ function metaMentionBuild() {
   return entry;
 }
 
+// 管理者権限（A=1）を使わずに全員へ通知を飛ばす「全員直@」を組む。
+// 本文の先頭に不可視文字（ゼロ幅スペース）を人数分だけ並べ、1文字ずつ各メンバーの pid に割り当てる。
+function metaBuildDirectAll(text, members, opts) {
+  const ZW = "\u200b";
+  const MAX_TEXT = 500;
+  const body = String(text || "").replace(/^\u200b+/, "");
+  const includeSelf = !!(opts && opts.includeSelf);
+  const pick = (useAll) => {
+    const seen = new Set();
+    const out = [];
+    for (const m of members || []) {
+      const pid = String((m && m.pid) || "");
+      if (!pid || seen.has(pid)) continue;
+      if (!useAll && !includeSelf && m && m.me) continue;
+      seen.add(pid);
+      out.push(pid);
+    }
+    return out;
+  };
+  let pids = pick(false);
+  if (!pids.length) pids = pick(true);
+  if (!pids.length) throw new Error("直@できるメンバーがいません（メンバー一覧を取得できませんでした）");
+  const room = Math.max(0, MAX_TEXT - body.length);
+  if (room <= 0) throw new Error("本文が 500 文字いっぱいです。少し短くしてから全員直@にしてください");
+  const usable = pids.slice(0, room);
+  const mentionees = usable.map((pid, i) => ({ S: String(i), E: String(i + 1), M: pid, A: "0" }));
+  return { text: ZW.repeat(usable.length) + body, mentionees, mentioned: usable.length, skipped: pids.length - usable.length };
+}
+
 // ---------- 仮想LINE OpenChat ----------
 let vchatMessages = [];
 let vchatSeen = new Set();
@@ -5523,6 +5552,55 @@ $("metaTplZeroBtn").addEventListener("click", () => {
     : "先頭の不可視文字に MENTION を仕込みました（M は自分の pid に書き換えてください。先に読み込んで解析すると自動で入ります）", "ok");
 });
 
+// 管理者権限なしの @All: メンバー全員の pid に不可視文字を1個ずつ割り当てる（A=1 は使わない）
+async function metaApplyDirectAll() {
+  const mid = metaRequireMid();
+  if (metaMembersMid !== mid || !metaMembers.length) await metaLoadMembers(mid);
+  const ta = $("metaSendText");
+  let obj = {};
+  try {
+    const cur = JSON.parse($("metaSendJson").value.trim() || "{}");
+    if (cur && typeof cur === "object" && !Array.isArray(cur)) obj = cur;
+  } catch {}
+  if (!metaMembers.length) {
+    // メンバー一覧が取れないときは $$ALL ゴーストへフォールバック
+    let text = String(ta.value || "").replace(/^\u200b+/, "");
+    if (!text.trim()) text = "全員テスト";
+    if (!text.includes("$$ALL")) text = (text + "\n$$ALL").slice(0, 500);
+    delete obj.MENTION;
+    ta.value = text;
+    $("metaSendJson").value = Object.keys(obj).length ? JSON.stringify(obj, null, 2) : "";
+    metaRemixRebase();
+    renderMetaMentionPreview();
+    return { mode: "ghost", text, mentioned: 0, skipped: 0 };
+  }
+  const res = metaBuildDirectAll(ta.value, metaMembers);
+  ta.value = res.text;
+  obj.MENTION = JSON.stringify({ MENTIONEES: res.mentionees });
+  $("metaSendJson").value = JSON.stringify(obj, null, 2);
+  metaRemixRebase();
+  renderMetaMentionPreview();
+  return { mode: "direct", ...res };
+}
+
+$("metaTplDirectBtn").addEventListener("click", async () => {
+  const btn = $("metaTplDirectBtn");
+  if (btn) btn.disabled = true;
+  setMsg($("metaSendMsg"), "メンバー一覧を取得して全員直@を組み立てています…");
+  try {
+    const r = await metaApplyDirectAll();
+    if (r.mode === "ghost") {
+      setMsg($("metaSendMsg"), "メンバー一覧を取れなかったので $$ALL ゴーストで入れました（権限不要・A=1 なし）", "ok");
+    } else {
+      setMsg($("metaSendMsg"), r.mentioned + " 人を A=1 なしで直@しました（先頭の不可視文字 " + r.mentioned + " 個に1人ずつ割り当て" + (r.skipped ? " / 500字の都合で " + r.skipped + " 人省略" : "") + "）。このまま送信すれば全員に通知が飛びます", "ok");
+    }
+  } catch (err) {
+    setMsg($("metaSendMsg"), err.message, "err");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
 $("metaTplClearBtn").addEventListener("click", () => {
   $("metaSendJson").value = "";
   metaRemixRebase();
@@ -5562,7 +5640,7 @@ const CLI_HELP = [
   ["meta cat <番号>", "発言のメタデータを展開（cat <番号> も可）"],
   ["meta load <番号>", "発言の本文とメタデータを送信欄へ読み込む"],
   ["meta send [本文] [--data JSON|KEY=値 ...]", "メタデータ付きで送信（無引数は送信欄の内容）"],
-  ["meta tpl all|zero|clear", "テンプレを送信欄へ適用"],
+  ["meta tpl all|zero|direct|clear", "テンプレを送信欄へ適用（direct = 権限なし全員直@）"],
   ["meta tpl save <名> | use <名> | ls | del <名>", "テンプレの保存・呼び出し・一覧・削除"],
   ["meta stat", "キーごとの出現数・送信者・CT・長さ・最頻値"],
   ["meta grep <語>", "キー名・値・本文の部分一致検索"],
@@ -6174,6 +6252,12 @@ function cliMetaTplCmd(rest) {
   const name = more.join(" ").trim();
   if (s === "all" || s === "@all") { $("metaTplAllBtn").click(); cliAppend("テンプレを送信欄へ適用: all", "cli-ok"); return; }
   if (s === "zero" || s === "invisible" || s === "不可視") { $("metaTplZeroBtn").click(); cliAppend("テンプレを送信欄へ適用: zero", "cli-ok"); return; }
+  if (s === "direct" || s === "all-direct" || s === "alldirect" || s === "allfree" || s === "全員直@" || s === "直@") {
+    return metaApplyDirectAll().then((r) => {
+      if (r.mode === "ghost") cliAppend("メンバー一覧を取れなかったので $$ALL ゴーストを入れました（権限不要）", "cli-ok");
+      else cliAppend("全員直@（A=1 不使用）: " + r.mentioned + " 人" + (r.skipped ? "（500字上限で " + r.skipped + " 人省略）" : "") + " → 送信欄へ反映", "cli-ok");
+    });
+  }
   if (s === "clear" || s === "") { $("metaTplClearBtn").click(); cliAppend("テンプレを送信欄へ適用: clear", "cli-ok"); return; }
   if (s === "save") {
     const n = metaTplSave(name || $("metaTplName").value);
@@ -6207,7 +6291,7 @@ function cliMetaTplCmd(rest) {
     cliAppend(all[name].json || "(メタデータなし)", "cli-pre");
     return;
   }
-  throw new Error("使い方: meta tpl all|zero|clear|save <名>|use <名>|ls|del <名>");
+  throw new Error("使い方: meta tpl all|zero|direct|clear|save <名>|use <名>|ls|del <名>");
 }
 
 async function cliExec(line) {
@@ -6417,7 +6501,7 @@ $("cliInput").addEventListener("keydown", (e) => {
     }
     const v = full.trim().toLowerCase();
     if (!v) return;
-    const cand = ["help", "status", "ls", "ls -l", "cd ", "use ", "pwd", "tree", "grep ", "scan", "send ", "clear", "history", "man ", "cat ", "echo ", "whoami", "id", "hostname", "uname -a", "date", "uptime", "ps", "which ", "sudo ", "exit", "meta scan", "meta keys", "meta ls", "meta cat", "meta load", "meta send", "meta tpl all", "meta tpl zero", "meta tpl clear", "meta tpl save ", "meta tpl use ", "meta tpl ls", "meta tpl del ", "meta stat", "meta grep ", "meta diff ", "meta watch ", "meta watch stop", "meta probe", "meta probe boundary", "meta probe mention", "meta unknown", "meta snap"].filter((c) => c.startsWith(v));
+    const cand = ["help", "status", "ls", "ls -l", "cd ", "use ", "pwd", "tree", "grep ", "scan", "send ", "clear", "history", "man ", "cat ", "echo ", "whoami", "id", "hostname", "uname -a", "date", "uptime", "ps", "which ", "sudo ", "exit", "meta scan", "meta keys", "meta ls", "meta cat", "meta load", "meta send", "meta tpl all", "meta tpl zero", "meta tpl direct", "meta tpl clear", "meta tpl save ", "meta tpl use ", "meta tpl ls", "meta tpl del ", "meta stat", "meta grep ", "meta diff ", "meta watch ", "meta watch stop", "meta probe", "meta probe boundary", "meta probe mention", "meta unknown", "meta snap"].filter((c) => c.startsWith(v));
     if (cand.length === 1) {
       e.preventDefault();
       input.value = cand[0].endsWith(" ") ? cand[0] : cand[0] + " ";

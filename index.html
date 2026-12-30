@@ -1132,6 +1132,7 @@
             <tr><td>M</td><td>メンションされる相手の pid（ユーザーID）。空なら相手指定なし</td></tr>
             <tr><td>A=1</td><td>「@All（全員）」フラグ</td></tr>
             <tr><td>不可視@</td><td>見えない1文字（ゼロ幅スペース）に@を被せる技。S=0 E=1、見た目は普通の文</td></tr>
+            <tr><td>全員直@（権限不要）</td><td>A=1 を使わずに全員へ通知する技。先頭に不可視文字を人数分並べ、1文字ずつ各メンバーの pid（A=0）へ直@する</td></tr>
             <tr><td>プローブ</td><td>MENTION＋未知キーを1通に混ぜて送り、消されるか残るかを自動で調べるテスト</td></tr>
             <tr><td>最頻値</td><td>そのキーで一番よく出てきた値と回数（例：×3 true）</td></tr>
           </table>
@@ -1280,6 +1281,7 @@
       <div class="compose-foot meta-tpl-row">
         <button id="metaTplAllBtn" class="btn ghost small" type="button">テンプレ: @All</button>
         <button id="metaTplZeroBtn" class="btn ghost small" type="button">テンプレ: 不可視@</button>
+        <button id="metaTplDirectBtn" class="btn ghost small" type="button" title="A=1 を使わず、メンバー全員の不可視文字に1人ずつ直@して通知を飛ばす（管理者権限不要）">テンプレ: 全員直@（権限不要）</button>
         <button id="metaTplClearBtn" class="btn ghost small" type="button">空にする</button>
         <button id="metaSendBtn" class="btn send" type="button">送って解析</button>
       </div>
