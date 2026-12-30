@@ -152,7 +152,7 @@ export async function createGuardHost({ dir, secret, passOf, openRoom, getMember
     const waiting = wanted(owner).filter((r) => !isRunning(r));
     if (!waiting.length) return;
     if (passOf(owner.mid).until <= Date.now()) {
-      for (const room of waiting) turnOff(room, "期間パスの期限が切れました");
+      for (const room of waiting) turnOff(room, "使える期間が終わりました");
       save(owner);
       return;
     }
@@ -190,7 +190,7 @@ export async function createGuardHost({ dir, secret, passOf, openRoom, getMember
   // ---------- 画面からの操作 ----------
   async function start(client, mid, chatMid, rules) {
     const ctx = await openRoom(client, chatMid);
-    if (passOf(mid).until <= Date.now()) throw fail(403, "期間パスの期限が切れました");
+    if (passOf(mid).until <= Date.now()) throw fail(403, "使える期間が終わりました");
     const owner = owners.get(mid) ?? newOwner(mid);
     const old = owner.rooms.get(chatMid);
     if (old && isRunning(old)) throw fail(409, "この部屋はすでに保護中です");

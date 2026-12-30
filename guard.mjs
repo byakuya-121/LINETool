@@ -103,7 +103,7 @@ export function startGuard({ client, chat, room, myPid, carry, passUntil, getMem
   }
   const passOk = () => {
     if (passUntil() > Date.now()) return true;
-    stop("期間パスの期限が切れました");
+    stop("使える期間が終わりました");
     return false;
   };
   const timer = setInterval(passOk, 30 * 1000);

@@ -1967,7 +1967,9 @@ function fillPlanTip() {
   const [, , title, text] = PLANS[plan.kind] ?? PLANS.local;
   const loggedIn = !sendCard.classList.contains("hidden");
   $("planTitle").textContent = title;
-  $("planText").textContent = loggedIn ? text : "ログインすると、あなたのプランに切り替わります。";
+  $("planText").textContent = loggedIn && plan.kind === "local" && freeUntil > Date.now()
+    ? `基本の機能を無料で使えるプランです。いまは OpenChat保護Bot も${freeDay(freeUntil)}まで無料で使えます。アクセスリンクの発行は合計2回までで、限定テーマは使えません。`
+    : loggedIn ? text : "ログインすると、あなたのプランに切り替わります。";
   const left = plan.until - Date.now();
   const day = 24 * 60 * 60 * 1000;
   $("planLimit").textContent = plan.kind === "root" ? "期限：なし"
@@ -2026,19 +2028,30 @@ function syncTileSeal(pass) {
   }, { threshold: 0.6 });
   sealWatch.observe(guardTile);
 }
+let freeUntil = 0; // 保護Bot の無料公開を使っているときの終わりの時刻
+let freeTimer = 0;
+const freeDay = (until) => new Date(until - 1).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", month: "long", day: "numeric" });
 async function loadPass() {
   const pass = await api("/api/pass");
   showPlan(pass.kind, pass.until);
   $("planWrap").hidden = sendCard.classList.contains("hidden"); // バッジはログイン中だけ
-  $("gdTileLock").textContent = pass.root ? "👑 ROOT" : pass.active ? "期間パス利用中" : pass.open ? "期間パス限定" : "準備中";
+  const { guard } = pass; // 保護Bot は、パスがなくても無料公開の間は使える
+  const free = guard.kind === "free";
+  freeUntil = free ? guard.until : 0;
+  fillPlanTip();
+  clearTimeout(freeTimer);
+  if (free) freeTimer = setTimeout(() => loadPass().catch(() => {}), Math.min(guard.until - Date.now() + 1000, 60 * 60 * 1000)); // 終わったら鍵をかけ直す
+  $("gdTileLock").textContent = pass.root ? "👑 ROOT" : free ? `🎁 ${freeDay(guard.until)}まで無料` : pass.active ? "期間パス利用中" : pass.open ? "期間パス限定" : "準備中";
   if (pass.guarding) $("gdTileLock").textContent = `🛡️ ${pass.guarding}部屋を保護中`;
-  syncTileSeal(pass);
+  syncTileSeal(guard);
   $("gdSoon").hidden = pass.open;
-  $("gdLocked").hidden = pass.active;
-  $("gdMain").hidden = !pass.active;
-  if (pass.active) {
+  $("gdLocked").hidden = guard.active;
+  $("gdMain").hidden = !guard.active;
+  $("gdFreeNote").hidden = !free;
+  if (guard.active) {
     $("gdUntil").textContent = pass.root
       ? "👑 開発者（ROOT）として利用中・期限なし"
+      : free ? `🎁 無料公開中：${freeDay(guard.until)}まで、だれでも使えます`
       : `期間パス：${new Date(pass.until).toLocaleString("ja-JP", { dateStyle: "long", timeStyle: "short" })} まで`;
   }
   return pass;
@@ -2046,7 +2059,7 @@ async function loadPass() {
 async function openGuardPanel() {
   setMsg($("gdLockedMsg"), "");
   try {
-    if (!(await loadPass()).active) return;
+    if (!(await loadPass()).guard.active) return;
   } catch (err) {
     setMsg($("gdLockedMsg"), err.message, "err");
     return;

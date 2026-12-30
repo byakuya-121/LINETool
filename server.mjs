@@ -234,9 +234,15 @@ function passOfMid(mid) {
   const pass = given && given.until > bought.until ? given : bought;
   return pass.until > Date.now() ? pass : { kind: "local", until: 0 };
 }
+// 保護Bot だけの無料公開。2027年1月25日の終わり（日本時間）まで、だれでも使える。限定テーマとアクセスリンクは対象外
+const GUARD_FREE_UNTIL = Date.parse("2027-01-26T00:00:00+09:00");
+function guardPassOf(mid) {
+  const pass = passOfMid(mid);
+  return Date.now() < GUARD_FREE_UNTIL && pass.until < GUARD_FREE_UNTIL ? { kind: "free", until: GUARD_FREE_UNTIL } : pass;
+}
 async function requirePass(s) {
   const mid = await guardMidOf(s);
-  if (passOfMid(mid).until <= Date.now()) throw httpError(403, PASS_OPEN ? "この機能は期間パスを持っている人だけが使えます" : "この機能は準備中です。いまは開発者だけが使えます");
+  if (guardPassOf(mid).until <= Date.now()) throw httpError(403, PASS_OPEN ? "この機能は期間パスを持っている人だけが使えます" : "この機能は準備中です。いまは開発者だけが使えます");
   return mid;
 }
 
@@ -246,7 +252,7 @@ async function requirePass(s) {
 const guardHost = await createGuardHost({
   dir: GUARD_DIR,
   secret: envValue("GUARD_KEY"),
-  passOf: passOfMid,
+  passOf: guardPassOf,
   openRoom: (client, chatMid) => requireAdmin({ client }, chatMid),
   async getMember(client, pid) {
     const { squareMember } = await client.base.square.getSquareMember({ squareMemberMid: pid });
@@ -1760,8 +1766,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/pass") {
       const { kind, until } = passOfMid(await guardMidOf(s));
       const root = kind === "root";
+      const guard = guardPassOf(s.guardMid);
       const on = guardHost.view(s.guardMid).rooms.filter((r) => r.status !== "stopped" && !r.paused).length;
-      return sendJson(res, 200, { active: kind !== "local", kind, root, open: PASS_OPEN, until: root ? null : until, guarding: on });
+      return sendJson(res, 200, { active: kind !== "local", kind, root, open: PASS_OPEN, until: root ? null : until, guarding: on, guard: { active: guard.kind !== "local", kind: guard.kind, until: root ? null : guard.until } });
     }
 
     if (req.method === "GET" && url.pathname === "/api/shop") {
