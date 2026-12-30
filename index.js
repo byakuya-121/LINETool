@@ -5098,6 +5098,88 @@ function metaBuildDirectAll(text, members, opts) {
 // ---------- 仮想LINE OpenChat ----------
 let vchatMessages = [];
 let vchatSeen = new Set();
+let vchatForceScroll = false;
+
+// 背景プリセット: 解析中のOCに合わせて仮想LINEと解析Roomの壁紙を共有する
+const VCHAT_BG_PRESETS = [
+  { id: "line", label: "LINE標準", a: "#dcefe4", b: "#e4e9f2", dot: "rgba(255,255,255,0.85)", g1: "rgba(141,228,95,0.16)", g2: "rgba(122,162,247,0.12)", rank: "#13b364" },
+  { id: "sakura", label: "さくら", a: "#fbe7ef", b: "#f1e6ee", dot: "rgba(255,255,255,0.86)", g1: "rgba(255,170,200,0.22)", g2: "rgba(255,214,150,0.14)", rank: "#e06b9c" },
+  { id: "sky", label: "そら", a: "#dfeefb", b: "#e4e8f6", dot: "rgba(255,255,255,0.88)", g1: "rgba(122,180,255,0.20)", g2: "rgba(160,220,255,0.14)", rank: "#4f7cff" },
+  { id: "mint", label: "ミント", a: "#d9f2e6", b: "#e2f0ea", dot: "rgba(255,255,255,0.85)", g1: "rgba(80,210,160,0.20)", g2: "rgba(190,240,120,0.14)", rank: "#06a647" },
+  { id: "lemon", label: "レモン", a: "#fbf1d5", b: "#f1eddf", dot: "rgba(255,255,255,0.88)", g1: "rgba(255,210,90,0.22)", g2: "rgba(180,230,150,0.14)", rank: "#c98a00" },
+];
+const VCHAT_BG_KEY = "lt_vchat_bg";
+
+function vchatPickRoomBg(mid, name) {
+  const s = String(mid || "") + "|" + String(name || "");
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return VCHAT_BG_PRESETS[h % VCHAT_BG_PRESETS.length];
+}
+
+function vchatBgPreset() {
+  let mode = "auto";
+  const sel = $("vchatBgSel");
+  if (sel && sel.value) mode = sel.value;
+  else {
+    try { mode = localStorage.getItem(VCHAT_BG_KEY) || "auto"; } catch { mode = "auto"; }
+  }
+  if (mode && mode !== "auto") {
+    const hit = VCHAT_BG_PRESETS.find((p) => p.id === mode);
+    if (hit) return hit;
+  }
+  const mid = chatMidInput && chatMidInput.value ? chatMidInput.value.trim() : "";
+  return vchatPickRoomBg(mid, vchatRoomName());
+}
+
+function vchatApplyBg() {
+  const p = vchatBgPreset();
+  const panel = typeof document !== "undefined" && document.querySelector
+    ? document.querySelector('.panel[data-panel="metainspect"]')
+    : null;
+  for (const el of [$("vchatPhone"), panel]) {
+    if (!el || !el.style || typeof el.style.setProperty !== "function") continue;
+    el.style.setProperty("--oc-bg-a", p.a);
+    el.style.setProperty("--oc-bg-b", p.b);
+    el.style.setProperty("--oc-bg-dot", p.dot);
+    el.style.setProperty("--oc-bg-g1", p.g1);
+    el.style.setProperty("--oc-bg-g2", p.g2);
+    el.style.setProperty("--oc-bg-rank", p.rank);
+  }
+  const phone = $("vchatPhone");
+  if (phone && phone.dataset) phone.dataset.bg = p.id;
+  return p;
+}
+
+function vchatSenderKey(m) {
+  const mine = !!(m && (m.mine || (metaLast && metaLast.myPid && m.from && String(m.from) === String(metaLast.myPid))));
+  return mine ? "me" : "u:" + String((m && m.from) || "?");
+}
+
+function vchatGrouped(prev, cur) {
+  if (!prev || !cur) return false;
+  if (vchatSenderKey(prev) !== vchatSenderKey(cur)) return false;
+  const ta = Number(prev.createdTime) || 0, tb = Number(cur.createdTime) || 0;
+  if (ta && tb && Math.abs(tb - ta) > 180000) return false;
+  return true;
+}
+
+function vchatMatch(m, q) {
+  const needle = String(q || "").trim().toLowerCase();
+  if (!needle) return true;
+  if (!m || typeof m !== "object") return false;
+  if (String(m.text || "").toLowerCase().includes(needle)) return true;
+  if (String(m.id || "").toLowerCase().includes(needle)) return true;
+  if (String(m.threadMid || "").toLowerCase().includes(needle)) return true;
+  const fromName = typeof metaMemberName === "function" ? metaMemberName(m.from) : "";
+  if (String(fromName || "").toLowerCase().includes(needle)) return true;
+  if (String(m.from || "").toLowerCase().includes(needle)) return true;
+  for (const kv of Array.isArray(m.metadata) ? m.metadata : []) {
+    if (String(kv && kv.key || "").toLowerCase().includes(needle)) return true;
+    if (String(kv && kv.raw || "").toLowerCase().includes(needle)) return true;
+  }
+  return false;
+}
 
 function vchatKey(m) {
   if (m && m.id) return "id:" + String(m.id);
@@ -5121,12 +5203,13 @@ function vchatIngest(list) {
     return 0;
   });
   if (vchatMessages.length > 150) vchatMessages = vchatMessages.slice(-150);
-  if (added) vchatRender();
+  if (added) { vchatForceScroll = true; vchatRender(); }
   return added;
 }
 
-function vchatRenderText(el, text, list) {
+function vchatRenderText(el, text, list, opts) {
   el.replaceChildren();
+  const showZw = !opts || opts.showZw !== false;
   const s = String(text || "");
   const marks = new Array(s.length).fill(null);
   for (const me of list || []) {
@@ -5138,17 +5221,24 @@ function vchatRenderText(el, text, list) {
   const ZW = "\u200b";
   let i = 0;
   const appendChunk = (holder, chunk) => {
+    let visible = 0;
     const parts = chunk.split(ZW);
     parts.forEach((p, idx) => {
       if (idx > 0) {
-        const zw = document.createElement("span");
-        zw.className = "vchat-zw";
-        zw.textContent = "ZW";
-        zw.title = "ゼロ幅スペース (U+200B)";
-        holder.appendChild(zw);
+        if (showZw) {
+          const zw = document.createElement("span");
+          zw.className = "vchat-zw";
+          zw.textContent = "ZW";
+          zw.title = "ゼロ幅スペース (U+200B)";
+          holder.appendChild(zw);
+          visible++;
+        } else {
+          holder.appendChild(document.createTextNode(ZW));
+        }
       }
-      if (p) holder.appendChild(document.createTextNode(p));
+      if (p) { holder.appendChild(document.createTextNode(p)); visible++; }
     });
+    return visible;
   };
   while (i < s.length) {
     const me = marks[i];
@@ -5162,7 +5252,8 @@ function vchatRenderText(el, text, list) {
     } else {
       holder.className = "vchat-plain";
     }
-    appendChunk(holder, chunk);
+    const visible = appendChunk(holder, chunk);
+    if (me && !visible) holder.className += " vchat-mark-zw";
     el.appendChild(holder);
     i = j;
   }
@@ -5201,7 +5292,7 @@ function vchatDayLabel(ms) {
 function vchatRoomName() {
   const mid = chatMidInput && chatMidInput.value ? chatMidInput.value.trim() : "";
   const hit = typeof chats !== "undefined" && Array.isArray(chats) && isChatMid(mid) ? chats.find((ch) => ch.mid === mid) : null;
-  const tn = targetName && targetName.textContent && targetName.textContent !== "未選択" && targetName.textContent !== "（手入力の ID）" ? targetName.textContent : "";
+  const tn = typeof targetName !== "undefined" && targetName && targetName.textContent && targetName.textContent !== "未選択" && targetName.textContent !== "（手入力の ID）" ? targetName.textContent : "";
   return (hit ? hit.name : tn) || "OpenChat";
 }
 
@@ -5218,6 +5309,8 @@ function vchatSyncHeader() {
       const mid = chatMidInput && chatMidInput.value ? chatMidInput.value.trim() : "";
       if (mid && typeof metaMembers !== "undefined" && metaMembersMid === mid && Array.isArray(metaMembers) && metaMembers.length) {
         txt += "・メンバー " + metaMembers.length + "人";
+      } else if (vchatMessages.length) {
+        txt += "・" + vchatMessages.length + "件表示";
       }
     } catch {}
     sub.textContent = txt;
@@ -5227,12 +5320,15 @@ function vchatSyncHeader() {
     const d = new Date();
     clock.textContent = d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
   }
+  vchatApplyBg();
 }
 
-function vchatBubble(m, forceRaw) {
+function vchatBubble(m, forceRaw, opts) {
+  const grouped = !!(opts && opts.grouped);
+  const showZw = !opts || opts.showZw !== false;
   const mine = !!(m.mine || (metaLast && metaLast.myPid && m.from && String(m.from) === String(metaLast.myPid)));
   const row = document.createElement("article");
-  row.className = "vchat-row" + (mine ? " mine" : "");
+  row.className = "vchat-row" + (mine ? " mine" : "") + (grouped ? " grouped" : "");
   const fromName = mine ? "自分" : (metaMemberName(m.from) || (m.from ? String(m.from).slice(0, 10) : "送信者不明"));
   if (!mine) {
     const av = document.createElement("span");
@@ -5244,12 +5340,19 @@ function vchatBubble(m, forceRaw) {
   }
   const col = document.createElement("div");
   col.className = "vchat-col";
-  if (!mine) {
+  if (!mine && !grouped) {
     const who = document.createElement("div");
     who.className = "vchat-who";
     who.textContent = fromName;
     who.title = String(m.from || "");
     col.appendChild(who);
+  }
+  if (m.threadMid) {
+    const rep = document.createElement("div");
+    rep.className = "vchat-reply";
+    rep.textContent = "↩ スレッド返信 · " + String(m.threadMid).slice(0, 14);
+    rep.title = "threadMid=" + String(m.threadMid);
+    col.appendChild(rep);
   }
 
   const line = document.createElement("div");
@@ -5257,7 +5360,7 @@ function vchatBubble(m, forceRaw) {
   const bubble = document.createElement("div");
   bubble.className = "vchat-bubble";
   const mentionList = metaMentionOf(m);
-  if (m.text) vchatRenderText(bubble, m.text, mentionList || []);
+  if (m.text) vchatRenderText(bubble, m.text, mentionList || [], { showZw });
   else bubble.textContent = "（本文なし）";
 
   const tbox = document.createElement("span");
@@ -5370,18 +5473,33 @@ function vchatRender() {
   const log = $("vchatLog");
   if (!log) return;
   vchatSyncHeader();
+  const forceScroll = vchatForceScroll;
+  vchatForceScroll = false;
+  const nearBottom = !log.clientHeight || (log.scrollHeight - log.scrollTop - log.clientHeight <= 48);
+  const prevTop = log.scrollTop || 0;
   log.replaceChildren();
   const metaOnly = !!($("vchatMetaOnlyChk") && $("vchatMetaOnlyChk").checked);
   const forceRaw = !!($("vchatRawChk") && $("vchatRawChk").checked);
-  const list = vchatMessages.filter((m) => !metaOnly || (Array.isArray(m.metadata) && m.metadata.length));
+  const showZw = !$("vchatZwChk") || !!$("vchatZwChk").checked;
+  const phone = $("vchatPhone");
+  if (phone && phone.classList) phone.classList.toggle("zw-hidden", !showZw);
+  const q = ($("vchatSearch") && $("vchatSearch").value ? String($("vchatSearch").value) : "").trim();
+  const base = vchatMessages.filter((m) => !metaOnly || (Array.isArray(m.metadata) && m.metadata.length));
+  const list = q ? base.filter((m) => vchatMatch(m, q)) : base;
+  const infoEl = $("vchatSearchInfo");
+  if (infoEl) infoEl.textContent = q ? list.length + "件ヒット / " + base.length + "件" : "";
   if (!list.length) {
     const p = document.createElement("p");
     p.className = "vchat-empty";
-    p.textContent = "まだメッセージはありません。「送って解析」するか「解析結果から読み込む」で直近の発言を読み込みます";
+    p.textContent = q
+      ? "検索に一致する発言はありません（" + base.length + "件中0件）"
+      : (base.length ? "条件に合うメッセージはありません" : "まだメッセージはありません。「送って解析」するか「解析結果から読み込む」で直近の発言を読み込みます");
     log.appendChild(p);
     return;
   }
   let lastDay = "";
+  let prev = null;
+  let prevDay = "";
   for (const m of list) {
     const day = vchatDayLabel(m.createdTime);
     if (day && day !== lastDay) {
@@ -5391,13 +5509,44 @@ function vchatRender() {
       log.appendChild(d);
       lastDay = day;
     }
-    log.appendChild(vchatBubble(m, forceRaw));
+    const grouped = vchatGrouped(prev, m) && day === prevDay;
+    log.appendChild(vchatBubble(m, forceRaw, { grouped, showZw }));
+    prev = m;
+    prevDay = day;
   }
-  log.scrollTop = log.scrollHeight;
+  if (forceScroll || nearBottom) log.scrollTop = log.scrollHeight;
+  else log.scrollTop = prevTop;
 }
 
 if ($("vchatRawChk")) $("vchatRawChk").addEventListener("change", vchatRender);
 if ($("vchatMetaOnlyChk")) $("vchatMetaOnlyChk").addEventListener("change", vchatRender);
+if ($("vchatZwChk")) $("vchatZwChk").addEventListener("change", vchatRender);
+if ($("vchatSearch")) $("vchatSearch").addEventListener("input", vchatRender);
+if ($("vchatSearchBtn")) $("vchatSearchBtn").addEventListener("click", () => {
+  const bar = $("vchatSearchBar");
+  const inp = $("vchatSearch");
+  if (!bar) return;
+  bar.classList.toggle("hidden");
+  const open = !bar.classList.contains("hidden");
+  const btn = $("vchatSearchBtn");
+  if (btn) btn.classList.toggle("on", open);
+  if (open && inp && inp.focus) inp.focus();
+  vchatRender();
+});
+if ($("vchatSearchClear")) $("vchatSearchClear").addEventListener("click", () => {
+  const inp = $("vchatSearch");
+  if (inp) inp.value = "";
+  if (inp && inp.focus) inp.focus();
+  vchatRender();
+});
+if ($("vchatMenuBtn")) $("vchatMenuBtn").addEventListener("click", () => {
+  const tools = $("vchatTools");
+  if (tools) tools.classList.toggle("hidden");
+});
+if ($("vchatBgSel")) $("vchatBgSel").addEventListener("change", () => {
+  try { localStorage.setItem(VCHAT_BG_KEY, $("vchatBgSel").value); } catch {}
+  vchatApplyBg();
+});
 if ($("vchatClearBtn")) $("vchatClearBtn").addEventListener("click", () => {
   vchatMessages = [];
   vchatSeen = new Set();
@@ -5411,7 +5560,10 @@ if ($("vchatRefreshBtn")) $("vchatRefreshBtn").addEventListener("click", () => {
 });
 if ($("vchatFieldBtn")) $("vchatFieldBtn").addEventListener("click", () => {
   const el = $("metaSendText");
-  if (el && el.focus) { el.focus(); }
+  if (el && el.focus) {
+    if (el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.focus();
+  }
 });
 
 // ---------- 荒らし・実戦向け: 不可視@自動スキャン / 消える通知プローブ ----------

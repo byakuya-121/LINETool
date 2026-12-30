@@ -95,7 +95,7 @@ assert.ok(start1 > 0 && end1 > start1, "preview helpers must exist");
 const start2 = js.indexOf("// ---------- メンション・ビルダー");
 const end2 = js.indexOf("function metaCollectEditor() {");
 assert.ok(start2 > 0 && end2 > start2, "builder / virtual chat block must exist");
-const exported = "{ metaMentionBuild, metaBuildDirectAll, metaFindWordNear, metaRemixSync, metaRemixRebase, metaShiftMention, metaWriteMentionList, metaParseEditorMention, metaJsonEditor, renderMetaMentionPreview, vchatRenderText, vchatBubble, vchatClockStr, vchatDayLabel, vchatAvatarColor }";
+const exported = "{ metaMentionBuild, metaBuildDirectAll, metaFindWordNear, metaRemixSync, metaRemixRebase, metaShiftMention, metaWriteMentionList, metaParseEditorMention, metaJsonEditor, renderMetaMentionPreview, vchatRenderText, vchatBubble, vchatClockStr, vchatDayLabel, vchatAvatarColor, vchatPickRoomBg, vchatBgPreset, vchatApplyBg, vchatGrouped, vchatMatch, VCHAT_BG_PRESETS }";
 vm.createContext(ctx);
 vm.runInContext(
   js.slice(start1, end1) + "\n" + js.slice(start2, end2) + "\n;globalThis.__mb = " + exported + ";",
@@ -347,4 +347,88 @@ test("virtual LINE OpenChat renders real LINE-style rows, header frame and light
   assert.equal(otherLine.children[1].className, "vchat-timebox");
   assert.ok(mb.vchatDayLabel(new Date(2026, 11, 30).getTime()).includes("2026"));
   assert.match(mb.vchatAvatarColor("p1"), /^#[0-9a-f]{6}$/i);
+});
+
+test("vchatRenderText can hide zero-width chips for the real LINE look", () => {
+  const el = new El("div");
+  mb.vchatRenderText(el, "\u200b@All テスト", [{ S: "0", E: "1", M: "p1", A: "0" }], { showZw: false });
+  assert.equal(el.findAll((e) => e.className === "vchat-zw").length, 0, "no ZW chip when hidden");
+  const marks = el.findAll((e) => e.tagName === "MARK");
+  assert.equal(marks.length, 1);
+  assert.ok(marks[0].className.includes("vchat-mark-zw"), "invisible-only mention is tagged so CSS can hide it");
+  assert.ok(el.text.includes("@All テスト"));
+  // default still shows the chip (existing verification view)
+  const el2 = new El("div");
+  mb.vchatRenderText(el2, "\u200bテスト", []);
+  assert.equal(el2.findAll((e) => e.className === "vchat-zw").length, 1);
+});
+
+test("vchatBubble groups consecutive messages and marks thread replies", () => {
+  const m = { id: "3", text: "続き", from: "p1", createdTime: Date.now(), metadata: [], threadMid: "987654321000" };
+  const row = mb.vchatBubble(m, false, { grouped: true, showZw: true });
+  assert.ok(row.className.includes("grouped"));
+  assert.equal(row.findAll((e) => e.className === "vchat-who").length, 0, "name hidden on grouped rows");
+  const av = row.findAll((e) => e.className === "vchat-avatar")[0];
+  assert.ok(av, "avatar stays as a spacer");
+  const rep = row.findAll((e) => e.className === "vchat-reply")[0];
+  assert.ok(rep && rep.textContent.includes("987654321000".slice(0, 14)));
+  // ungrouped other row still has its name
+  const solo = mb.vchatBubble({ ...m, threadMid: "" }, false);
+  assert.equal(solo.findAll((e) => e.className === "vchat-who").length, 1);
+  assert.equal(solo.findAll((e) => e.className === "vchat-reply").length, 0);
+});
+
+test("vchatPickRoomBg picks a stable preset per OC and applyBg shares it to phone and panel", () => {
+  assert.ok(mb.VCHAT_BG_PRESETS.length >= 4);
+  const a1 = mb.vchatPickRoomBg("m1234567890abcd", "テスト部屋");
+  const a2 = mb.vchatPickRoomBg("m1234567890abcd", "テスト部屋");
+  assert.equal(a1.id, a2.id, "deterministic for the same room");
+  assert.ok(mb.VCHAT_BG_PRESETS.some((p) => p.id === a1.id));
+  // explicit override via select wins
+  els.vchatPhone = new El("div");
+  const props = {};
+  els.vchatPhone.style = { setProperty(k, v) { props[k] = v; } };
+  els.vchatBgSel = Object.assign(new El("select"), { value: "sakura" });
+  const picked = mb.vchatApplyBg();
+  assert.equal(picked.id, "sakura");
+  assert.equal(props["--oc-bg-a"], picked.a);
+  assert.ok(props["--oc-bg-rank"]);
+  // auto falls back to room hash when select is auto
+  els.vchatBgSel.value = "auto";
+  const auto = mb.vchatApplyBg();
+  assert.equal(auto.id, mb.vchatPickRoomBg(els.chatMidInput ? "m123" : "m123", "OpenChat").id);
+  els.vchatBgSel.value = "";
+  els.vchatPhone.style = {};
+});
+
+test("vchatMatch filters by text/sender/metadata and vchatGrouped groups same sender within 3 minutes", () => {
+  const m = {
+    id: "55555555555", text: "@All テスト", from: "p1",
+    createdTime: 1000000,
+    metadata: [{ key: "MENTION", raw: '{"MENTIONEES":[]}' }],
+  };
+  assert.equal(mb.vchatMatch(m, "テスト"), true);
+  assert.equal(mb.vchatMatch(m, "mention"), true, "matches metadata key case-insensitively");
+  assert.equal(mb.vchatMatch(m, "MENTIONEES"), true, "matches metadata value");
+  assert.equal(mb.vchatMatch(m, "555555"), true, "matches id");
+  assert.equal(mb.vchatMatch(m, "ぬ"), false);
+  assert.equal(mb.vchatMatch(m, ""), true);
+  assert.equal(mb.vchatGrouped(null, m), false);
+  assert.equal(mb.vchatGrouped(m, { ...m, id: "2", createdTime: 1000000 + 60000 }), true);
+  assert.equal(mb.vchatGrouped(m, { ...m, id: "3", createdTime: 1000000 + 10 * 60000 }), false, "gap over 3 min breaks grouping");
+  assert.equal(mb.vchatGrouped(m, { ...m, id: "4", from: "p2" }), false, "different sender breaks grouping");
+});
+
+test("virtual LINE search, ZW toggle, background picker and OC-matched panel background are wired", () => {
+  for (const id of ["vchatTools", "vchatZwChk", "vchatBgSel", "vchatSearch", "vchatSearchBar", "vchatSearchInfo", "vchatSearchClear", "vchatSearchBtn", "vchatMenuBtn"]) {
+    assert.ok(html.includes('id="' + id + '"'), id + " should exist in index.html");
+  }
+  assert.ok(html.includes('class="panel oc-bg" data-panel="metainspect"'), "metainspect panel carries the OC background class");
+  assert.ok(css.includes(".panel.oc-bg[data-panel=\"metainspect\"]"), "OC background shared with analysis room");
+  assert.ok(css.includes("--oc-bg-a"), "wallpaper uses shared CSS variables");
+  assert.ok(css.includes(".vchat-row.grouped"), "grouped rows style exists");
+  assert.ok(css.includes(".vchat-bubble::before"), "bubble tail exists");
+  assert.ok(css.includes(".lo-phone.zw-hidden"), "ZW hide style exists");
+  assert.ok(js.includes("vchatApplyBg()"), "render applies the OC background");
+  assert.ok(js.includes("vchatMatch"), "search filter is wired");
 });
