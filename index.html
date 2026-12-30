@@ -1291,14 +1291,41 @@
     </div>
 
     <div class="card meta-virtual" id="vchatCard">
-      <div class="step-head"><span class="step-no">💬</span><div><h3>仮想LINE OpenChat</h3><p class="step-help">送信した発言を LINE の吹き出しとして再現し、同じ発言のサーバー保存データ（echo の生データ）と並べて検証できます。</p></div></div>
+      <div class="step-head"><span class="step-no">💬</span><div><h3>仮想LINE OpenChat</h3><p class="step-help">本物の LINE OpenChat 風の画面で送信した発言を再現し、同じ発言のサーバー保存データ（echo の生データ）と並べて検証できます。吹き出しの下を開くと id / metadata / 生JSON が見られます。</p></div></div>
       <div class="vchat-tools">
         <label class="meta-full-chk"><input id="vchatRawChk" type="checkbox"> サーバー保存データも常に表示</label>
         <label class="meta-full-chk"><input id="vchatMetaOnlyChk" type="checkbox"> メタデータ付きだけ</label>
         <button id="vchatRefreshBtn" class="btn ghost small" type="button">解析結果から読み込む</button>
         <button id="vchatClearBtn" class="btn ghost small" type="button">クリア</button>
       </div>
-      <div id="vchatLog" class="vchat-log" aria-label="仮想LINE OpenChat"></div>
+      <div class="lo-phone" id="vchatPhone">
+        <div class="lo-status" aria-hidden="true">
+          <span id="vchatClock">9:41</span>
+          <span class="lo-stat-icons">
+            <svg viewBox="0 0 18 12" width="17" height="11"><rect x="0" y="8" width="3" height="4" rx="0.6" fill="currentColor"/><rect x="5" y="5.5" width="3" height="6.5" rx="0.6" fill="currentColor"/><rect x="10" y="3" width="3" height="9" rx="0.6" fill="currentColor"/><rect x="15" y="0.5" width="3" height="11.5" rx="0.6" fill="currentColor" opacity="0.35"/></svg>
+            <svg viewBox="0 0 16 12" width="15" height="11"><path d="M8 11.5 5.6 8.9a3.4 3.4 0 0 1 4.8 0L8 11.5Z" fill="currentColor"/><path d="M3.6 6.9a6.2 6.2 0 0 1 8.8 0l-1.3 1.3a4.4 4.4 0 0 0-6.2 0L3.6 6.9Z" fill="currentColor"/><path d="M1.1 4.4a9.7 9.7 0 0 1 13.8 0l-1.3 1.3a7.9 7.9 0 0 0-11.2 0L1.1 4.4Z" fill="currentColor"/></svg>
+            <svg viewBox="0 0 26 12" width="24" height="11"><rect x="0.5" y="0.5" width="21" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1" opacity="0.5"/><rect x="2.2" y="2.2" width="16" height="7.6" rx="1.6" fill="currentColor"/><rect x="22.5" y="4" width="1.8" height="4" rx="0.8" fill="currentColor" opacity="0.5"/></svg>
+          </span>
+        </div>
+        <div class="lo-head">
+          <span class="lo-back" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="lo-room-ico" id="vchatRoomIco">#</span>
+          <span class="lo-room-txt">
+            <span class="lo-room-name" id="vchatRoomName">OpenChat</span>
+            <span class="lo-room-sub" id="vchatRoomSub">OpenChat</span>
+          </span>
+          <span class="lo-head-acts" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="21" height="21"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <svg viewBox="0 0 24 24" width="21" height="21"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </span>
+        </div>
+        <div id="vchatLog" class="vchat-log" aria-label="仮想LINE OpenChat"></div>
+        <div class="lo-compose">
+          <span class="lo-plus" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></span>
+          <button type="button" class="lo-field" id="vchatFieldBtn" title="上の「メタデータ付きテスト送信」の本文欄に入力できます">Aa</button>
+          <span class="lo-stamp" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.7" cy="10" r="1.2" fill="currentColor"/><circle cx="15.3" cy="10" r="1.2" fill="currentColor"/><path d="M8 14.2a5 5 0 0 0 8 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+        </div>
+      </div>
       <p id="vchatMsg" class="msg" role="status" aria-live="polite"></p>
     </div>
     </div>

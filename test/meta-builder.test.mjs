@@ -95,7 +95,7 @@ assert.ok(start1 > 0 && end1 > start1, "preview helpers must exist");
 const start2 = js.indexOf("// ---------- メンション・ビルダー");
 const end2 = js.indexOf("function metaCollectEditor() {");
 assert.ok(start2 > 0 && end2 > start2, "builder / virtual chat block must exist");
-const exported = "{ metaMentionBuild, metaBuildDirectAll, metaFindWordNear, metaRemixSync, metaRemixRebase, metaShiftMention, metaWriteMentionList, metaParseEditorMention, metaJsonEditor, renderMetaMentionPreview, vchatRenderText }";
+const exported = "{ metaMentionBuild, metaBuildDirectAll, metaFindWordNear, metaRemixSync, metaRemixRebase, metaShiftMention, metaWriteMentionList, metaParseEditorMention, metaJsonEditor, renderMetaMentionPreview, vchatRenderText, vchatBubble, vchatClockStr, vchatDayLabel, vchatAvatarColor }";
 vm.createContext(ctx);
 vm.runInContext(
   js.slice(start1, end1) + "\n" + js.slice(start2, end2) + "\n;globalThis.__mb = " + exported + ";",
@@ -309,4 +309,42 @@ test("direct-all template button and CLI command are wired", () => {
   assert.ok(js.includes('s === "direct"'), "CLI meta tpl direct is handled");
   assert.ok(js.includes("meta tpl all|zero|direct|clear"), "CLI help lists direct");
   assert.ok(js.includes("$$ALL ゴーストで入れました"), "falls back to $$ALL ghost when members cannot load");
+});
+
+test("virtual LINE OpenChat renders real LINE-style rows, header frame and light bubble CSS", () => {
+  // phone frame with status bar, room header, log and compose bar
+  for (const id of ["vchatPhone", "vchatClock", "vchatRoomIco", "vchatRoomName", "vchatRoomSub", "vchatFieldBtn"]) {
+    assert.ok(html.includes('id="' + id + '"'), id + " should exist in index.html");
+  }
+  assert.ok(html.includes("lo-head"), "room header exists");
+  assert.ok(html.includes("lo-compose"), "compose bar exists");
+  assert.ok(html.includes("lo-avatar") || css.includes(".vchat-avatar"), "avatar style exists");
+  assert.ok(css.includes(".lo-phone"), "phone shell style exists");
+  assert.ok(css.includes(".vchat-bubble") && css.includes("#8de45f"), "own bubble uses LINE green");
+  assert.ok(css.includes(".vchat-day"), "date divider style exists");
+  assert.ok(css.includes(".vchat-timebox") && css.includes(".vchat-read"), "time and read receipt style exists");
+
+  // bubble structure: mine shows time/既読 on the left side of the green bubble, no avatar/name
+  const mineRow = mb.vchatBubble({ id: "1", text: "テスト", mine: true, createdTime: new Date(2026, 11, 30, 18, 20).getTime(), metadata: [] });
+  assert.ok(mineRow.className.includes("mine"));
+  const mineAvatars = mineRow.findAll((e) => e.className === "vchat-avatar");
+  assert.equal(mineAvatars.length, 0);
+  const mineLine = mineRow.findAll((e) => e.className === "vchat-line")[0];
+  assert.equal(mineLine.children[0].className, "vchat-timebox");
+  assert.equal(mineLine.children[1].className, "vchat-bubble");
+  assert.ok(mineLine.children[0].findAll((e) => e.className === "vchat-read").length === 1);
+  assert.equal(mb.vchatClockStr(new Date(2026, 11, 30, 18, 5).getTime()), "18:05");
+
+  // other's message gets an avatar + name above a white bubble, time on the right
+  const otherRow = mb.vchatBubble({ id: "2", text: "こんにちは", from: "p1", createdTime: new Date(2026, 11, 30, 18, 21).getTime(), metadata: [] });
+  assert.equal(otherRow.className, "vchat-row");
+  const av = otherRow.findAll((e) => e.className === "vchat-avatar")[0];
+  assert.ok(av && av.textContent.length === 1);
+  const who = otherRow.findAll((e) => e.className === "vchat-who")[0];
+  assert.ok(who && who.textContent.length > 0);
+  const otherLine = otherRow.findAll((e) => e.className === "vchat-line")[0];
+  assert.equal(otherLine.children[0].className, "vchat-bubble");
+  assert.equal(otherLine.children[1].className, "vchat-timebox");
+  assert.ok(mb.vchatDayLabel(new Date(2026, 11, 30).getTime()).includes("2026"));
+  assert.match(mb.vchatAvatarColor("p1"), /^#[0-9a-f]{6}$/i);
 });
