@@ -119,3 +119,59 @@ test("ad actions avoid raw html injection and use safe navigation", () => {
   assert.match(js, /window\.open\(act\.url, "_blank", "noopener,noreferrer"\)/);
   assert.match(js, /\.panel\[data-panel="' \+ CSS\.escape\(name\) \+ '"\]/);
 });
+
+test("menu action accepts a safe image and is offered in the ad form", () => {
+  const s = server.indexOf("function normalizeAdId(v) {");
+  const e = server.indexOf("function normalizeRole(role) {");
+  const sctx = {};
+  vm.runInNewContext(server.slice(s, e) + "\n;globalThis.__n = { normalizeAd };", sctx);
+  const { normalizeAd } = sctx.__n;
+  assert.equal(normalizeAd({ id: "m", action: { type: "menu" } }).action.type, "menu");
+  assert.equal(normalizeAd({ id: "m", action: { type: "menu", image: "/img/shop-menu.jpg" } }).action.image, "/img/shop-menu.jpg");
+  assert.equal(normalizeAd({ id: "m", action: { type: "menu", image: "javascript:alert(1)" } }).action.image, undefined);
+  // client side keeps the type and sanitizes the image the same way
+  const c = A.adNormalize({ id: "m", action: { type: "menu", image: "https://example.com/menu.png" } });
+  assert.equal(c.action.type, "menu");
+  assert.equal(c.action.image, "https://example.com/menu.png");
+  assert.equal(A.adNormalize({ id: "m", action: { type: "menu", image: "javascript:alert(1)" } }).action.image, "");
+  // ads.json ships an ad that opens the menu
+  assert.ok(adsJson.ads.some((a) => a.action && a.action.type === "menu"));
+  // form + wiring
+  assert.match(html, /<option value="menu">メニューを表示/);
+  assert.match(html, /id="shopMenuOverlay"/);
+  assert.match(html, /id="shopMenuBody"/);
+  assert.match(html, /id="shopMenuClose"/);
+  assert.match(js, /if \(act\.type === "menu"\) \{ if \(typeof openShopMenu === "function"\) openShopMenu\(act\); return; \}/);
+  assert.match(js, /if \(e\.key === "Escape"\) \{ closeNotice\(\); closeShop\(\); closeShopMenu\(\); \}/);
+  assert.match(js, /function openShopMenu\(act\)/);
+  assert.match(js, /function closeShopMenu\(\)/);
+  assert.match(css, /\.shop-menu-dialog\s*\{/);
+  assert.match(css, /\.sm-price-val\s*\{/);
+});
+
+test("shop menu sheet renders the menu prices and notes without html injection", () => {
+  const doc = {
+    createElement: () => {
+      const el = { className: "", textContent: "", children: [], append(...kids) { this.children.push(...kids); }, replaceChildren() { this.children = []; } };
+      return el;
+    },
+  };
+  const ctx2 = { localStorage, sessionStorage, document: doc };
+  vm.runInNewContext(js.slice(start, end) + "\n;globalThis.__m = { SHOP_MENU, renderShopMenu };", ctx2);
+  const { SHOP_MENU, renderShopMenu } = ctx2.__m;
+  assert.equal(SHOP_MENU.sections.length, 2);
+  const body = doc.createElement("div");
+  renderShopMenu(body, "");
+  const text = JSON.stringify(body);
+  for (const expect of ["LINE垢(1)", "2,500円", "LINE垢作成方法(1)", "4,500円", "iPhoneで2つのLINEが使えるファイル(2)", "垢作成方法+iPhone複垢ファイル+やり方", "10,000円", "↓1,000円お得↓", "捨てGmail作成サイト(1)", "無限PayPay（PayPay送金URLを無限に作成）(1)", "100円", "PayPay増殖方法(1)", "350円", "支払い方法・注意点", "支払いは基本PayPayでお願いします。", "基本返金はできません。"]) {
+    assert.ok(text.includes(expect), "menu sheet must contain " + expect);
+  }
+  assert.ok(text.includes("/img/support-qr.png"));
+  assert.ok(text.includes("追加はこちらから"));
+  // image override: renders a single image instead of the sheet
+  const imgBody = doc.createElement("div");
+  renderShopMenu(imgBody, "https://example.com/menu.png");
+  assert.equal(imgBody.children.length, 1);
+  assert.equal(imgBody.children[0].src, "https://example.com/menu.png");
+});
+

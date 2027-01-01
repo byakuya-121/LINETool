@@ -211,7 +211,7 @@ noticeOverlay.addEventListener("click", (e) => {
   if (e.target === noticeOverlay) closeNotice();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { closeNotice(); closeShop(); }
+  if (e.key === "Escape") { closeNotice(); closeShop(); closeShopMenu(); }
 });
 const toast = $("toast");
 const statusDot = $("statusDot");
@@ -1983,7 +1983,7 @@ function adWriteJson(store, key, val) {
 function adNormalize(raw) {
   const a = raw && typeof raw === "object" ? raw : {};
   const act = a.action && typeof a.action === "object" ? a.action : {};
-  const type = act.type === "url" || act.type === "shop" || act.type === "panel" ? act.type : "panel";
+  const type = act.type === "url" || act.type === "shop" || act.type === "panel" || act.type === "menu" ? act.type : "panel";
   const slots = Array.isArray(a.slots) ? a.slots.map(String).filter((s) => AD_SLOTS.includes(s)) : [];
   const accent = /^#[0-9a-fA-F]{3,8}$/.test(String(a.accent || "")) ? String(a.accent) : "#38bdff";
   return {
@@ -1999,7 +1999,9 @@ function adNormalize(raw) {
       ? { type, url: /^https?:\/\//i.test(String(act.url || "")) ? String(act.url).slice(0, 500) : "" }
       : type === "panel"
         ? { type, panel: String(act.panel || "roomlab").slice(0, 40) }
-        : { type },
+        : type === "menu"
+          ? { type, image: /^(https?:\/\/|\/img\/[A-Za-z0-9._-]+$)/i.test(String(act.image || "")) ? String(act.image).slice(0, 500) : "" }
+          : { type },
     active: a.active !== false,
   };
 }
@@ -2051,12 +2053,147 @@ function adStatsTotals() {
   for (const id of Object.keys(m)) { imp += Number(m[id]?.imp || 0); click += Number(m[id]?.click || 0); }
   return { imp, click };
 }
+// 広告を押したときに開く Shop メニュー（画像の内容をそのまま HTML 化）
+const SHOP_MENU = {
+  title: "Menu",
+  subtitle: "メニュー",
+  qrNote: "追加はこちらから",
+  qrImage: "/img/support-qr.png",
+  sections: [
+    { heading: "LINE関係", items: [
+      { name: "LINE垢(1)", price: "2,500円" },
+      { name: "LINE垢作成方法(1)", price: "4,500円" },
+      { name: "iPhoneで2つのLINEが使えるファイル(2)", price: "2,000円" },
+      { name: "↑のやり方のみ(2)", price: "4,500円" },
+      { name: "垢作成方法+iPhone複垢ファイル+やり方", price: "10,000円", note: "↓1,000円お得↓" },
+    ] },
+    { heading: "SMS認証", items: [
+      { name: "LINE SMS認証(2)", price: "2,500円" },
+      { name: "他のSMS認証(2)", price: "2,000円" },
+      { name: "捨てGmail作成サイト(1)", price: "500円" },
+      { name: "Google垢無限作成方法(1)", price: "500円" },
+      { name: "PayPay支払い可能なメン爆サイト(1)", price: "500円" },
+      { name: "無限PayPay（PayPay送金URLを無限に作成）(1)", price: "100円" },
+      { name: "PayPay増殖方法(1)", price: "350円" },
+    ] },
+  ],
+  notesTitle: "支払い方法・注意点",
+  notes: [
+    "支払いは基本PayPayでお願いします。",
+    "PayPay以外は手数料として10%UPします。",
+    "ここのshopが詐欺などをした場合は、「ゆっきー、ZERO、hataqu」などが責任を取ります。",
+    "お金欲しい人はあきとの案件あるので言ってください。",
+    "基本返金はできません。",
+  ],
+};
+function renderShopMenu(body, imageUrl) {
+  if (!body) return;
+  body.replaceChildren();
+  if (imageUrl) {
+    const img = document.createElement("img");
+    img.className = "sm-image";
+    img.src = imageUrl;
+    img.alt = "Shop メニュー";
+    body.append(img);
+    return;
+  }
+  const head = document.createElement("div");
+  head.className = "sm-head";
+  const title = document.createElement("div");
+  title.className = "sm-title";
+  const t = document.createElement("b");
+  t.id = "shopMenuTitle";
+  t.textContent = SHOP_MENU.title;
+  const sub = document.createElement("span");
+  sub.textContent = SHOP_MENU.subtitle;
+  title.append(t, sub);
+  head.append(title);
+  if (SHOP_MENU.qrImage || SHOP_MENU.qrNote) {
+    const qr = document.createElement("div");
+    qr.className = "sm-qr";
+    const qn = document.createElement("span");
+    qn.className = "sm-qr-note";
+    qn.textContent = SHOP_MENU.qrNote;
+    qr.append(qn);
+    if (SHOP_MENU.qrImage) {
+      const qi = document.createElement("img");
+      qi.src = SHOP_MENU.qrImage;
+      qi.alt = "追加用QRコード";
+      qi.loading = "lazy";
+      qr.append(qi);
+    }
+    head.append(qr);
+  }
+  body.append(head);
+  for (const sec of SHOP_MENU.sections) {
+    const s = document.createElement("section");
+    s.className = "sm-sec";
+    const h = document.createElement("h4");
+    h.className = "sm-sec-title";
+    h.textContent = sec.heading;
+    const ul = document.createElement("ul");
+    ul.className = "sm-items";
+    for (const it of sec.items) {
+      const li = document.createElement("li");
+      li.className = "sm-item";
+      const nm = document.createElement("span");
+      nm.className = "sm-item-name";
+      nm.textContent = it.name;
+      const pw = document.createElement("span");
+      pw.className = "sm-price";
+      if (it.note) {
+        const n = document.createElement("small");
+        n.className = "sm-item-note";
+        n.textContent = it.note;
+        pw.append(n);
+      }
+      const pr = document.createElement("span");
+      pr.className = "sm-price-val";
+      pr.textContent = it.price;
+      pw.append(pr);
+      li.append(nm, pw);
+      ul.append(li);
+    }
+    s.append(h, ul);
+    body.append(s);
+  }
+  const notes = document.createElement("section");
+  notes.className = "sm-sec sm-notes-sec";
+  const nh = document.createElement("h4");
+  nh.className = "sm-sec-title";
+  nh.textContent = SHOP_MENU.notesTitle;
+  const nw = document.createElement("div");
+  nw.className = "sm-notes";
+  for (const line of SHOP_MENU.notes) {
+    const p = document.createElement("p");
+    p.textContent = line;
+    nw.append(p);
+  }
+  notes.append(nh, nw);
+  body.append(notes);
+}
+function openShopMenu(act) {
+  const ov = $("shopMenuOverlay");
+  if (!ov) return;
+  const body = $("shopMenuBody");
+  const image = act && act.image ? String(act.image) : "";
+  renderShopMenu(body, /^(https?:\/\/|\/img\/)/i.test(image) ? image : "");
+  ov.classList.remove("is-closing");
+  ov.style.display = "flex";
+  $("shopMenuClose")?.focus();
+}
+function closeShopMenu() {
+  const ov = $("shopMenuOverlay");
+  if (!ov || ov.style.display === "none") return;
+  ov.style.display = "none";
+}
 function adAct(ad) {
   const act = ad.action || {};
   if (act.type === "url") {
     if (/^https?:\/\//i.test(act.url || "")) window.open(act.url, "_blank", "noopener,noreferrer");
     return;
   }
+  if (act.type === "menu") { if (typeof openShopMenu === "function") openShopMenu(act); return; }
   if (act.type === "shop") { if (typeof openShop === "function") openShop(); return; }
   const name = act.panel || "";
   if (name && document.querySelector('.panel[data-panel="' + CSS.escape(name) + '"]')) {
@@ -2064,6 +2201,8 @@ function adAct(ad) {
     openPanel(name);
   }
 }
+$("shopMenuClose")?.addEventListener("click", closeShopMenu);
+$("shopMenuOverlay")?.addEventListener("click", (e) => { if (e.target === $("shopMenuOverlay")) closeShopMenu(); });
 function adRender(slot) {
   const el = document.querySelector('[data-ad-slot="' + slot + '"]');
   if (!el) return;
@@ -2232,7 +2371,7 @@ function renderAdLab() {
     b.textContent = a.body || "(本文なし)";
     const meta = document.createElement("small");
     const st = stats[a.id] || {};
-    const where = a.action.type === "url" ? a.action.url || "URL未設定" : a.action.type === "shop" ? "Shopを開く" : "機能: " + a.action.panel;
+    const where = a.action.type === "url" ? a.action.url || "URL未設定" : a.action.type === "shop" ? "Shopを開く" : a.action.type === "menu" ? "メニューを表示" : "機能: " + a.action.panel;
     meta.textContent = "枠: " + adSlotsText(a.slots) + " ／ 押下先: " + where + " ／ 表示 " + Number(st.imp || 0) + "・クリック " + Number(st.click || 0);
     txt.append(t, b, meta);
 

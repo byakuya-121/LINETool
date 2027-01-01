@@ -87,6 +87,25 @@
         "panel": "guard"
       },
       "active": true
+    },
+    {
+      "id": "shop-menu",
+      "emoji": "🛒",
+      "accent": "#ff7a9c",
+      "badge": "SHOP",
+      "title": "LINE垢・SMS認証メニュー",
+      "body": "LINE垢 2,500円〜。SMS認証・PayPay案件も。押すとメニュー表が開きます。",
+      "cta": "メニュー",
+      "slots": [
+        "top",
+        "dash",
+        "dev",
+        "meta"
+      ],
+      "action": {
+        "type": "menu"
+      },
+      "active": true
     }
   ]
 }

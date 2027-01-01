@@ -1245,7 +1245,7 @@ function normalizeAdId(v) {
 }
 function normalizeAd(a) {
   const action = a.action && typeof a.action === "object" ? a.action : {};
-  const type = action.type === "url" || action.type === "panel" || action.type === "shop" ? action.type : "panel";
+  const type = action.type === "url" || action.type === "panel" || action.type === "shop" || action.type === "menu" ? action.type : "panel";
   const slots = Array.isArray(a.slots) ? a.slots.map(String).filter((s) => /^(top|dash|dev|meta)$/.test(s)) : [];
   const accent = /^#[0-9a-fA-F]{3,8}$/.test(String(a.accent || "")) ? String(a.accent) : "#38bdff";
   return {
@@ -1261,7 +1261,9 @@ function normalizeAd(a) {
       ? { type, url: /^https?:\/\//i.test(String(action.url || "")) ? String(action.url).slice(0, 500) : "" }
       : type === "panel"
         ? { type, panel: String(action.panel || "roomlab").slice(0, 40) }
-        : { type },
+        : type === "menu"
+          ? { type, ...(/^(https?:\/\/|\/img\/[A-Za-z0-9._-]+$)/i.test(String(action.image || "")) ? { image: String(action.image).slice(0, 500) } : {}) }
+          : { type },
     active: a.active !== false,
     weight: Math.min(10, Math.max(1, Number(a.weight) || 1)),
   };

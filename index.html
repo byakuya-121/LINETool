@@ -1148,6 +1148,7 @@
             <select id="adAddAction">
               <option value="panel">アプリ内の機能を開く</option>
               <option value="shop">Shopを開く</option>
+              <option value="menu">メニューを表示（Shopメニュー）</option>
               <option value="url">URLを開く</option>
             </select>
           </label>
@@ -1887,6 +1888,13 @@
         </dl>
       </details>
     </div>
+  </div>
+</div>
+<!-- 広告メニュー（広告ボタンで開く Shop メニュー） -->
+<div id="shopMenuOverlay" style="display:none;position:fixed;inset:0;background:rgba(5,8,12,.72);backdrop-filter:blur(4px);align-items:center;justify-content:center;z-index:910;">
+  <div role="dialog" aria-modal="true" aria-labelledby="shopMenuTitle" class="shop-menu-dialog">
+    <button id="shopMenuClose" class="shop-menu-x" type="button" aria-label="閉じる">×</button>
+    <div id="shopMenuBody" class="shop-menu-body"></div>
   </div>
 </div>
 <!-- コマンドパレット（Ctrl+K でツール検索・切替） -->
