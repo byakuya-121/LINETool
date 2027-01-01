@@ -120,6 +120,9 @@
   </div>
 </header>
 
+<!-- 広告枠（全画面の上部バナー） -->
+<div id="adTop" class="ad-slot ad-slot-top" data-ad-slot="top" aria-label="広告"></div>
+
 <aside id="meDrawer" class="drawer hidden" aria-label="アカウント詳細">
   <div class="drawer-head">
     <h2>アカウント詳細</h2>
@@ -572,6 +575,9 @@
           </button>
         </div>
       </div>
+
+      <!-- 広告枠（機能一覧の下） -->
+      <div id="adDash" class="ad-slot ad-slot-dash" data-ad-slot="dash" aria-label="広告"></div>
 
       <button id="dashBack" class="btn ghost small back-dash hidden" type="button">← 機能一覧に戻る</button>
 
@@ -1080,6 +1086,81 @@
         <span class="tile-name">Byakuya Tool CLI</span>
         <span class="tile-sub">コマンドで部屋選択・メタデータ解析・テスト送信を操作する</span>
       </button>
+      <button class="tile" type="button" data-panel="adlab">
+        <span class="tile-ico">📣</span>
+        <span class="tile-name">広告枠Room</span>
+        <span class="tile-sub">Tool内の広告を追加・ON/OFF・表示回数とクリック数を見る</span>
+      </button>
+    </div>
+  </div>
+  <!-- 広告枠（Room一覧の下） -->
+  <div id="adDev" class="ad-slot ad-slot-dev" data-ad-slot="dev" aria-label="広告"></div>
+</section>
+<section class="panel" data-panel="adlab">
+  <div class="ad-lab">
+    <div class="card ad-lab-main">
+      <div class="dev-bar">
+        <div class="dev-title">
+          <span class="step-no">📣</span>
+          <h3>広告枠Room</h3>
+          <span class="dev-tag">ADS</span>
+        </div>
+        <span class="dev-room" id="adLabTag">広告 0 件</span>
+        <div class="dev-actions">
+          <button id="adReloadBtn" class="btn ghost small" type="button">再読込</button>
+          <button id="adResetStatsBtn" class="btn ghost small" type="button">計測リセット</button>
+        </div>
+      </div>
+      <p class="step-help">サーバーの <code>ads.json</code> と、このブラウザで追加した広告をまとめて配信します。広告は <b>上バー / 機能一覧 / Room一覧 / メタデータ解析</b> の4か所の枠に出ます。追加した広告はこのブラウザ（localStorage）にだけ保存されます。</p>
+      <div id="adLabStats" class="xl-kpis" aria-label="広告の計測"></div>
+      <p id="adLabMsg" class="msg" role="status" aria-live="polite"></p>
+      <div id="adLabList" class="ad-lab-list"></div>
+    </div>
+    <div class="card ad-lab-form">
+      <h3>広告を追加</h3>
+      <form id="adAddForm" autocomplete="off">
+        <label class="field-label">タイトル（40文字まで）
+          <input id="adAddTitle" type="text" maxlength="40" required placeholder="例: 新機能リリース">
+        </label>
+        <label class="field-label">本文（120文字まで）
+          <textarea id="adAddBody" rows="2" maxlength="120" placeholder="広告の説明文"></textarea>
+        </label>
+        <div class="ad-form-row">
+          <label class="field-label">絵文字
+            <input id="adAddEmoji" type="text" maxlength="4" value="📣">
+          </label>
+          <label class="field-label">バッジ
+            <input id="adAddBadge" type="text" maxlength="6" value="PR">
+          </label>
+          <label class="field-label">アクセント色
+            <input id="adAddAccent" type="color" value="#38bdff">
+          </label>
+        </div>
+        <fieldset class="ad-form-slots">
+          <legend>出す枠</legend>
+          <label><input type="checkbox" value="top" checked> 上バー</label>
+          <label><input type="checkbox" value="dash" checked> 機能一覧</label>
+          <label><input type="checkbox" value="dev"> Room一覧</label>
+          <label><input type="checkbox" value="meta"> メタ解析</label>
+        </fieldset>
+        <div class="ad-form-row">
+          <label class="field-label">押したとき
+            <select id="adAddAction">
+              <option value="panel">アプリ内の機能を開く</option>
+              <option value="shop">Shopを開く</option>
+              <option value="url">URLを開く</option>
+            </select>
+          </label>
+          <label class="field-label">開き先（機能名 or URL）
+            <input id="adAddTarget" type="text" value="metainspect" placeholder="例: memberlab / https://...">
+          </label>
+        </div>
+        <label class="field-label">ボタン文字
+          <input id="adAddCta" type="text" maxlength="10" value="開く">
+        </label>
+        <button class="btn send" type="submit">広告を追加</button>
+      </form>
+      <p class="msg">枠の非表示はこのタブを閉じるまで、広告データはブラウザに保存されます。サーバーの広告を足すには <code>ads.json</code> を編集して再読込。</p>
     </div>
   </div>
 </section>
@@ -1144,6 +1225,8 @@
         </section>
       </div>
     </details>
+    <!-- 広告枠（メタデータ解析の上部） -->
+    <div id="adMeta" class="ad-slot ad-slot-meta" data-ad-slot="meta" aria-label="広告"></div>
     <div class="card meta-dev-main">
       <div class="dev-bar">
         <div class="dev-title">

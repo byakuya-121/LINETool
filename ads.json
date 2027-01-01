@@ -1,0 +1,92 @@
+{
+  "version": "1.0.0",
+  "rotateMs": 6500,
+  "ads": [
+    {
+      "id": "pass-promo",
+      "emoji": "🎫",
+      "accent": "#b778ff",
+      "badge": "PR",
+      "title": "期間パスで保護Botと限定テーマが解放",
+      "body": "1日 / 7日 / 30日から選べて、荒らし自動削除と限定テーマ4種が使えます。",
+      "cta": "Shopを見る",
+      "slots": [
+        "top",
+        "dash"
+      ],
+      "action": {
+        "type": "shop"
+      },
+      "active": true
+    },
+    {
+      "id": "meta-room",
+      "emoji": "{/}",
+      "accent": "#38bdff",
+      "badge": "新着",
+      "title": "メタデータ解析Room",
+      "body": "contentMetadata を復元して、送る前と保存後をキー単位で差分チェック。",
+      "cta": "開く",
+      "slots": [
+        "dash",
+        "dev"
+      ],
+      "action": {
+        "type": "panel",
+        "panel": "metainspect"
+      },
+      "active": true
+    },
+    {
+      "id": "member-room",
+      "emoji": "👥",
+      "accent": "#39ff88",
+      "badge": "Room",
+      "title": "メンバー解析Room",
+      "body": "名前・参加日・PID・権限・アイコンを表で一覧。入退室と改名の差分つき。",
+      "cta": "開く",
+      "slots": [
+        "dev"
+      ],
+      "action": {
+        "type": "panel",
+        "panel": "memberlab"
+      },
+      "active": true
+    },
+    {
+      "id": "cli-tip",
+      "emoji": "$",
+      "accent": "#ffce54",
+      "badge": "TIP",
+      "title": "Byakuya Tool CLI",
+      "body": "ls → cd 1 → meta scan 50 → cat 1。キーボードだけで解析まで走ります。",
+      "cta": "CLIへ",
+      "slots": [
+        "meta"
+      ],
+      "action": {
+        "type": "panel",
+        "panel": "btcli"
+      },
+      "active": true
+    },
+    {
+      "id": "guard-free",
+      "emoji": "🛡️",
+      "accent": "#ff566e",
+      "badge": "PR",
+      "title": "OpenChat保護Bot 無料公開中",
+      "body": "荒らし発言を自動で削除。管理・副管理の部屋で今すぐ試せます。",
+      "cta": "見る",
+      "slots": [
+        "top"
+      ],
+      "action": {
+        "type": "panel",
+        "panel": "guard"
+      },
+      "active": true
+    }
+  ]
+}

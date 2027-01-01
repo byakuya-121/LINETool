@@ -111,8 +111,10 @@ test("metadata room ships the beginner help panel", () => {
   // ヘルプは 2 カラムの左枠に入れず、Room 全体の幅で表示する
   assert.match(html, /<div class="meta-dev">\s*<details class="meta-help" id="metaHelpBox" open>/);
   const mainIdx = html.indexOf('<div class="card meta-dev-main">');
-  const helpEnd = html.indexOf('</details>\n    <div class="card meta-dev-main">');
-  assert.ok(helpEnd > 0 && helpEnd < mainIdx, "help panel must sit above the two-column room");
+  // ヘルプと本体の間には広告枠（#adMeta）が入る
+  const helpEnd = html.indexOf('</details>\n    <!-- 広告枠（メタデータ解析の上部） -->\n    <div id="adMeta"');
+  const adEnd = html.indexOf('<div class="card meta-dev-main">');
+  assert.ok(helpEnd > 0 && helpEnd < mainIdx && adEnd > helpEnd, "help panel must sit above the ad slot and the two-column room");
   for (const phrase of [
     "メタデータ（contentMetadata）って何？",
     "使い方（4ステップ）",

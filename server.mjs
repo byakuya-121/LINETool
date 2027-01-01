@@ -1240,6 +1240,32 @@ async function readJson(req, limit = 16 * 1024) {
 }
 
 const ROLE_BY_NAME = { ADMIN: 1, CO_ADMIN: 2, MEMBER: 10 };
+function normalizeAdId(v) {
+  return typeof v === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(v) ? v : "";
+}
+function normalizeAd(a) {
+  const action = a.action && typeof a.action === "object" ? a.action : {};
+  const type = action.type === "url" || action.type === "panel" || action.type === "shop" ? action.type : "panel";
+  const slots = Array.isArray(a.slots) ? a.slots.map(String).filter((s) => /^(top|dash|dev|meta)$/.test(s)) : [];
+  const accent = /^#[0-9a-fA-F]{3,8}$/.test(String(a.accent || "")) ? String(a.accent) : "#38bdff";
+  return {
+    id: normalizeAdId(a.id),
+    emoji: String(a.emoji || "📣").slice(0, 8),
+    badge: String(a.badge || "PR").slice(0, 12),
+    title: String(a.title || "").slice(0, 80),
+    body: String(a.body || "").slice(0, 200),
+    cta: String(a.cta || "開く").slice(0, 20),
+    accent,
+    slots: slots.length ? slots : ["top"],
+    action: type === "url"
+      ? { type, url: /^https?:\/\//i.test(String(action.url || "")) ? String(action.url).slice(0, 500) : "" }
+      : type === "panel"
+        ? { type, panel: String(action.panel || "roomlab").slice(0, 40) }
+        : { type },
+    active: a.active !== false,
+    weight: Math.min(10, Math.max(1, Number(a.weight) || 1)),
+  };
+}
 function normalizeRole(role) {
   if (typeof role === "number") return role;
   if (typeof role === "string") {
@@ -2793,6 +2819,20 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, data);
       } catch {
         return sendJson(res, 200, { version: "", updates: [] });
+      }
+    }
+
+    // 広告（ads.json）。広告枠に出す候補を返すだけの読み取り専用 API
+    if (req.method === "GET" && url.pathname === "/api/ads") {
+      try {
+        const data = JSON.parse(await readFile(join(__dirname, "ads.json"), "utf8"));
+        const ads = (Array.isArray(data.ads) ? data.ads : [])
+          .filter((a) => a && typeof a === "object" && normalizeAdId(a.id))
+          .map(normalizeAd);
+        const rotateMs = Math.min(60000, Math.max(2000, Number(data.rotateMs) || 6500));
+        return sendJson(res, 200, { version: String(data.version || ""), rotateMs, ads });
+      } catch (e) {
+        return sendJson(res, 200, { version: "", rotateMs: 6500, ads: [], error: `広告ファイルを読めませんでした: ${e?.message ?? e}` });
       }
     }
 

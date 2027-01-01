@@ -280,6 +280,7 @@ function showCard(card) {
     loadMe();
     loadChats();
     loadPass().catch(() => {});
+    startAds();
   }
 }
 
@@ -1877,7 +1878,7 @@ $("adminNotesAllBtn").addEventListener("click", (e) => askAdminConfirm("notes-al
 
 // ---------- ダッシュボード ----------
 // 開発者ダッシュボード（LINE OpenChatRoom解析 と配下のRoom）でだけ背景アニメーションを出す
-const DEV_BG_PANELS = new Set(["roomlab", "metainspect", "btcli", "memberlab"]);
+const DEV_BG_PANELS = new Set(["roomlab", "metainspect", "btcli", "memberlab", "adlab"]);
 function setDevBackdrop(name) {
   document.body.classList.toggle("dev-space", DEV_BG_PANELS.has(name));
 }
@@ -1897,6 +1898,7 @@ function openPanel(name) {
   if (name === "metainspect") openMetaPanel();
   if (name === "memberlab") openMemberPanel();
   if (name === "btcli") openCliPanel();
+  if (name === "adlab") renderAdLab();
   if (name === "notesearch") fillNoteRooms();
   if (name === "admintool") openAdminTool();
   if (name === "readcheck") openReadCheck();
@@ -1951,6 +1953,353 @@ function goBackFromPanel() {
   else showDashboard();
 }
 dashBack.addEventListener("click", goBackFromPanel);
+
+// ---------- 広告（広告枠） ----------
+// ads.json（サーバー）＋ localStorage の自作広告を、4つの枠にローテーション表示する
+const AD_SLOTS = ["top", "dash", "dev", "meta"];
+const AD_SLOT_LABEL = { top: "上バー", dash: "機能一覧", dev: "Room一覧", meta: "メタ解析" };
+const AD_CUSTOM_KEY = "byakuya.ads.custom.v1";
+const AD_OFF_KEY = "byakuya.ads.off.v1";
+const AD_STATS_KEY = "byakuya.ads.stats.v1";
+const AD_HIDE_KEY = "byakuya.ads.hide.v1";
+const AD_DEFAULT_ROTATE_MS = 6500;
+let adServer = [];
+let adRotateMs = AD_DEFAULT_ROTATE_MS;
+let adTimer = 0;
+let adStarted = false;
+let adPaused = false;
+const adIndex = new Map();
+const adSeen = new Set();
+
+function adReadJson(store, key, fallback) {
+  try {
+    const v = JSON.parse(store.getItem(key) || "null");
+    return v == null ? fallback : v;
+  } catch { return fallback; }
+}
+function adWriteJson(store, key, val) {
+  try { store.setItem(key, JSON.stringify(val)); } catch { /* 保存できない環境では諦める */ }
+}
+function adNormalize(raw) {
+  const a = raw && typeof raw === "object" ? raw : {};
+  const act = a.action && typeof a.action === "object" ? a.action : {};
+  const type = act.type === "url" || act.type === "shop" || act.type === "panel" ? act.type : "panel";
+  const slots = Array.isArray(a.slots) ? a.slots.map(String).filter((s) => AD_SLOTS.includes(s)) : [];
+  const accent = /^#[0-9a-fA-F]{3,8}$/.test(String(a.accent || "")) ? String(a.accent) : "#38bdff";
+  return {
+    id: String(a.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40),
+    emoji: String(a.emoji || "📣").slice(0, 8),
+    badge: String(a.badge || "PR").slice(0, 12),
+    title: String(a.title || "").slice(0, 80),
+    body: String(a.body || "").slice(0, 200),
+    cta: String(a.cta || "開く").slice(0, 20),
+    accent,
+    slots: slots.length ? slots : ["top"],
+    action: type === "url"
+      ? { type, url: /^https?:\/\//i.test(String(act.url || "")) ? String(act.url).slice(0, 500) : "" }
+      : type === "panel"
+        ? { type, panel: String(act.panel || "roomlab").slice(0, 40) }
+        : { type },
+    active: a.active !== false,
+  };
+}
+function adCustomList() {
+  const v = adReadJson(localStorage, AD_CUSTOM_KEY, []);
+  return Array.isArray(v) ? v.map(adNormalize).filter((a) => a.id) : [];
+}
+function adOffSet() {
+  const v = adReadJson(localStorage, AD_OFF_KEY, []);
+  return new Set(Array.isArray(v) ? v.map(String) : []);
+}
+function adServerList() {
+  return Array.isArray(adServer) ? adServer.map(adNormalize).filter((a) => a.id) : [];
+}
+function adEveryAd() {
+  const custom = adCustomList();
+  const customIds = new Set(custom.map((a) => a.id));
+  return [...custom, ...adServerList().filter((a) => !customIds.has(a.id))];
+}
+function adAllAds() {
+  const off = adOffSet();
+  return adEveryAd().filter((a) => a.active && !off.has(a.id));
+}
+function adHiddenSets() {
+  const v = adReadJson(sessionStorage, AD_HIDE_KEY, []);
+  return new Set(Array.isArray(v) ? v.map(String) : []);
+}
+function adSlotAds(slot) {
+  const hidden = adHiddenSets();
+  return adAllAds().filter((a) => a.slots.includes(slot) && !hidden.has(slot + ":" + a.id));
+}
+function adSlotsText(slots) {
+  return slots.map((s) => AD_SLOT_LABEL[s] || s).join(" / ");
+}
+function adStatsMap() {
+  const v = adReadJson(localStorage, AD_STATS_KEY, {});
+  return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+}
+function adBump(id, field) {
+  const m = adStatsMap();
+  const s = m[id] && typeof m[id] === "object" ? m[id] : { imp: 0, click: 0 };
+  s[field] = Number(s[field] || 0) + 1;
+  m[id] = s;
+  adWriteJson(localStorage, AD_STATS_KEY, m);
+}
+function adStatsTotals() {
+  const m = adStatsMap();
+  let imp = 0, click = 0;
+  for (const id of Object.keys(m)) { imp += Number(m[id]?.imp || 0); click += Number(m[id]?.click || 0); }
+  return { imp, click };
+}
+function adAct(ad) {
+  const act = ad.action || {};
+  if (act.type === "url") {
+    if (/^https?:\/\//i.test(act.url || "")) window.open(act.url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  if (act.type === "shop") { if (typeof openShop === "function") openShop(); return; }
+  const name = act.panel || "";
+  if (name && document.querySelector('.panel[data-panel="' + CSS.escape(name) + '"]')) {
+    if (typeof sendCard !== "undefined" && sendCard) sendCard.classList.remove("hidden");
+    openPanel(name);
+  }
+}
+function adRender(slot) {
+  const el = document.querySelector('[data-ad-slot="' + slot + '"]');
+  if (!el) return;
+  const list = adSlotAds(slot);
+  if (!list.length) { el.hidden = true; el.replaceChildren(); return; }
+  el.hidden = false;
+  const idx = (adIndex.get(slot) || 0) % list.length;
+  adIndex.set(slot, idx);
+  const ad = list[idx];
+  const seenKey = slot + ":" + ad.id;
+  if (!adSeen.has(seenKey)) { adSeen.add(seenKey); adBump(ad.id, "imp"); }
+
+  const card = document.createElement("div");
+  card.className = "ad-card";
+  card.style.setProperty("--ad-accent", ad.accent);
+
+  const main = document.createElement("button");
+  main.type = "button";
+  main.className = "ad-main";
+  main.title = ad.title + " — " + ad.cta;
+  const ico = document.createElement("span");
+  ico.className = "ad-ico";
+  ico.textContent = ad.emoji;
+  const txt = document.createElement("span");
+  txt.className = "ad-txt";
+  const title = document.createElement("b");
+  title.className = "ad-title";
+  title.textContent = ad.title || "(無題)";
+  txt.append(title);
+  if (ad.body) {
+    const bodyEl = document.createElement("span");
+    bodyEl.className = "ad-body";
+    bodyEl.textContent = ad.body;
+    txt.append(bodyEl);
+  }
+  const cta = document.createElement("span");
+  cta.className = "ad-cta";
+  cta.textContent = ad.cta;
+  main.append(ico, txt, cta);
+  main.addEventListener("click", () => { adBump(ad.id, "click"); adAct(ad); renderAdLab(); });
+
+  const side = document.createElement("span");
+  side.className = "ad-side";
+  const tag = document.createElement("span");
+  tag.className = "ad-tag";
+  tag.textContent = ad.badge ? "広告 · " + ad.badge : "広告";
+  side.append(tag);
+  if (list.length > 1) {
+    const dots = document.createElement("span");
+    dots.className = "ad-dots";
+    for (let i = 0; i < list.length; i++) {
+      const d = document.createElement("i");
+      if (i === idx) d.className = "on";
+      dots.append(d);
+    }
+    side.append(dots);
+  }
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "ad-close";
+  close.setAttribute("aria-label", "この広告を隠す");
+  close.textContent = "✕";
+  close.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const hidden = adHiddenSets();
+    hidden.add(seenKey);
+    adWriteJson(sessionStorage, AD_HIDE_KEY, [...hidden]);
+    adRender(slot);
+  });
+  side.append(close);
+
+  card.append(main, side);
+  el.replaceChildren(card);
+}
+function adRenderAll() {
+  for (const slot of AD_SLOTS) adRender(slot);
+  renderAdLab();
+}
+function adRotate() {
+  if (adPaused || document.hidden) return;
+  for (const slot of AD_SLOTS) {
+    const n = adSlotAds(slot).length;
+    if (n > 1) {
+      adIndex.set(slot, ((adIndex.get(slot) || 0) + 1) % n);
+      adRender(slot);
+    }
+  }
+}
+async function loadAds() {
+  let rotate = AD_DEFAULT_ROTATE_MS;
+  try {
+    const r = await api("/api/ads");
+    adServer = Array.isArray(r.ads) ? r.ads : [];
+    rotate = Math.min(60000, Math.max(2000, Number(r.rotateMs) || AD_DEFAULT_ROTATE_MS));
+  } catch { adServer = []; }
+  adRotateMs = rotate;
+  if (adTimer) clearInterval(adTimer);
+  adTimer = setInterval(adRotate, adRotateMs);
+  adRenderAll();
+}
+function startAds() {
+  if (adStarted) return;
+  adStarted = true;
+  document.querySelectorAll(".ad-slot").forEach((el) => {
+    el.addEventListener("pointerenter", () => { adPaused = true; });
+    el.addEventListener("pointerleave", () => { adPaused = false; });
+  });
+  loadAds().catch(() => {});
+}
+
+// 広告枠Room（追加・ON/OFF・計測）
+function renderAdLab() {
+  const listEl = $("adLabList");
+  if (!listEl) return;
+  const all = adEveryAd();
+  const off = adOffSet();
+  const stats = adStatsMap();
+  const totals = adStatsTotals();
+  const active = all.filter((a) => a.active && !off.has(a.id));
+  const tag = $("adLabTag");
+  if (tag) tag.textContent = "配信中 " + active.length + " / 全 " + all.length + " 件";
+
+  const kpis = $("adLabStats");
+  if (kpis) {
+    const rate = totals.imp ? Math.round((totals.click / totals.imp) * 100) + "%" : "—";
+    const cells = [["配信中", active.length], ["全広告", all.length], ["表示回数", totals.imp], ["クリック数", totals.click], ["クリック率", rate], ["枠", AD_SLOTS.length]];
+    kpis.replaceChildren();
+    for (const [label, val] of cells) {
+      const cell = document.createElement("div");
+      cell.className = "xl-kpi";
+      const lab = document.createElement("span");
+      lab.className = "xl-kpi-label";
+      lab.textContent = label;
+      const v = document.createElement("b");
+      v.className = "xl-kpi-val";
+      v.textContent = String(val);
+      cell.append(lab, v);
+      kpis.append(cell);
+    }
+  }
+
+  listEl.replaceChildren();
+  if (!all.length) {
+    const p = document.createElement("p");
+    p.className = "msg";
+    p.textContent = "広告がありません。右のフォームか ads.json で追加してください。";
+    listEl.append(p);
+    return;
+  }
+  all.forEach((a, i) => {
+    const isOff = !a.active || off.has(a.id);
+    const row = document.createElement("div");
+    row.className = "ad-row" + (isOff ? " off" : "");
+    row.style.setProperty("--ad-accent", a.accent);
+
+    const ico = document.createElement("span");
+    ico.className = "ad-row-ico";
+    ico.textContent = a.emoji;
+
+    const txt = document.createElement("div");
+    txt.className = "ad-row-txt";
+    const t = document.createElement("b");
+    t.textContent = (i + 1) + ". " + (a.title || "(無題)");
+    const b = document.createElement("span");
+    b.className = "ad-row-body";
+    b.textContent = a.body || "(本文なし)";
+    const meta = document.createElement("small");
+    const st = stats[a.id] || {};
+    const where = a.action.type === "url" ? a.action.url || "URL未設定" : a.action.type === "shop" ? "Shopを開く" : "機能: " + a.action.panel;
+    meta.textContent = "枠: " + adSlotsText(a.slots) + " ／ 押下先: " + where + " ／ 表示 " + Number(st.imp || 0) + "・クリック " + Number(st.click || 0);
+    txt.append(t, b, meta);
+
+    const acts = document.createElement("div");
+    acts.className = "ad-row-acts";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "btn ghost small";
+    toggle.textContent = isOff ? "ON にする" : "OFF にする";
+    toggle.addEventListener("click", () => {
+      const set = adOffSet();
+      if (isOff) set.delete(a.id); else set.add(a.id);
+      adWriteJson(localStorage, AD_OFF_KEY, [...set]);
+      adRenderAll();
+    });
+    acts.append(toggle);
+    const isCustom = a.id && adCustomList().some((c) => c.id === a.id);
+    if (isCustom) {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn ghost small ad-del";
+      del.textContent = "削除";
+      del.addEventListener("click", () => {
+        adWriteJson(localStorage, AD_CUSTOM_KEY, adCustomList().filter((c) => c.id !== a.id));
+        adRenderAll();
+        setMsg($("adLabMsg"), "広告を削除しました", "ok");
+      });
+      acts.append(del);
+    }
+    row.append(ico, txt, acts);
+    listEl.append(row);
+  });
+}
+
+$("adReloadBtn")?.addEventListener("click", () => { loadAds().then(() => setMsg($("adLabMsg"), "広告を再読込しました", "ok")).catch((err) => setMsg($("adLabMsg"), err.message, "err")); });
+$("adResetStatsBtn")?.addEventListener("click", () => {
+  adWriteJson(localStorage, AD_STATS_KEY, {});
+  adSeen.clear();
+  renderAdLab();
+  setMsg($("adLabMsg"), "表示・クリックの計測をリセットしました", "ok");
+});
+$("adAddForm")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const title = $("adAddTitle").value.trim();
+  if (!title) { setMsg($("adLabMsg"), "タイトルを入力してください", "err"); return; }
+  const slots = [...document.querySelectorAll('#adAddForm input[type="checkbox"]:checked')].map((c) => c.value);
+  if (!slots.length) { setMsg($("adLabMsg"), "出す枠を1つ以上選んでください", "err"); return; }
+  const type = $("adAddAction").value;
+  const target = $("adAddTarget").value.trim();
+  if (type === "url" && !/^https?:\/\//i.test(target)) { setMsg($("adLabMsg"), "URLは https:// から入力してください", "err"); return; }
+  const ad = adNormalize({
+    id: "local-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    emoji: $("adAddEmoji").value, badge: $("adAddBadge").value,
+    title, body: $("adAddBody").value.trim(), cta: $("adAddCta").value.trim() || "開く",
+    accent: $("adAddAccent").value, slots,
+    action: type === "url" ? { type, url: target } : type === "panel" ? { type, panel: target || "roomlab" } : { type },
+    active: true,
+  });
+  const list = adCustomList();
+  list.push(ad);
+  adWriteJson(localStorage, AD_CUSTOM_KEY, list);
+  e.target.reset();
+  adRenderAll();
+  setMsg($("adLabMsg"), "「" + ad.title + "」を追加しました（枠: " + adSlotsText(ad.slots) + "）", "ok");
+});
+
+
 
 // ---------- OpenChat保護Bot（期間パス限定） ----------
 // ここの表示の切り替えは案内のためだけ。使えるかどうかはサーバーが毎回確認する。
@@ -6267,7 +6616,7 @@ $("memCliBtn").addEventListener("click", () => openPanel("btcli"));
 const CLI_HISTORY_KEY = "lt_btcli_history";
 const CLI_MAX_LINES = 400;
 const cliBootAt = Date.now();
-const CLI_BUILTINS = ["help", "man", "ls", "rooms", "members", "member", "cd", "use", "pwd", "tree", "grep", "scan", "send", "meta", "cat", "status", "echo", "history", "clear", "whoami", "id", "hostname", "uname", "date", "uptime", "ps", "which", "sudo", "exit", "logout"];
+const CLI_BUILTINS = ["help", "man", "ls", "rooms", "members", "member", "cd", "use", "pwd", "tree", "grep", "scan", "send", "meta", "cat", "status", "echo", "history", "clear", "whoami", "id", "hostname", "uname", "date", "uptime", "ps", "which", "sudo", "exit", "logout", "ads"];
 const CLI_HELP = [
   ["help | man <cmd>", "コマンド一覧 / 個別の使い方"],
   ["ls [検索語] [-l]", "部屋一覧（-l で詳細表示・番号つき）"],
@@ -6293,6 +6642,7 @@ const CLI_HELP = [
   ["meta unknown", "MENTION 以外のキー一覧"],
   ["members [検索語]", "メンバー一覧（名前・権限・参加日・PID・アイコン有無）"],
   ["member <番号|名前|pid>", "メンバー1人の詳細（アイコンURL・生データ）"],
+  ["ads [on|off <番号>]", "広告の一覧と ON/OFF 切替（表示回数・クリック数つき）"],
   ["send <本文> ...", "meta send と同じ"],
   ["echo <文>", "$PWD $HOME $USER $ROOM $HOSTNAME を展開"],
   ["history | !!", "コマンド履歴 / 直前のコマンドを再実行"],
@@ -6994,6 +7344,34 @@ async function cliMemberCmd(arg) {
   }
 }
 
+function cliAdsCmd(sub, rest) {
+  const s = String(sub || "").toLowerCase();
+  const all = adEveryAd();
+  const off = adOffSet();
+  if (s === "on" || s === "off") {
+    const key = String(rest || "").trim();
+    if (!key) throw new Error("使い方: ads " + s + " <番号|id>（ads で一覧）");
+    const hit = all.find((a, i) => a.id === key || String(i + 1) === key);
+    if (!hit) throw new Error("ads " + s + ": その広告はありません（ads で一覧）");
+    if (s === "off") off.add(hit.id); else off.delete(hit.id);
+    adWriteJson(localStorage, AD_OFF_KEY, [...off]);
+    adRenderAll();
+    return cliAppend("ad " + hit.id + ": " + (s === "off" ? "OFF" : "ON"), s === "off" ? "cli-err" : "cli-ok");
+  }
+  const stats = adStatsMap();
+  if (!all.length) return cliAppend("広告はありません（ads.json か広告枠Room で追加できます）", "cli-dim");
+  cliAppend("広告一覧（ads on|off <番号> で切替）", "cli-dim");
+  all.forEach((a, i) => {
+    const st = stats[a.id] || {};
+    const on = a.active && !off.has(a.id);
+    cliAppend(
+      "  " + String(i + 1).padStart(2) + " [" + (on ? "ON " : "OFF") + "] " + a.id + "  " + a.title +
+      "  (" + adSlotsText(a.slots) + ")  imp=" + Number(st.imp || 0) + " click=" + Number(st.click || 0),
+      on ? "cli-ok" : "cli-dim"
+    );
+  });
+}
+
 async function cliExec(line) {
   const raw = line.trim();
   if (!raw) return;
@@ -7037,6 +7415,10 @@ async function cliExec(line) {
   }
   if (cmd === "members" || cmd === "users") return cliMembersCmd(rest);
   if (cmd === "member") return cliMemberCmd(rest);
+  if (cmd === "ads") {
+    const [sub2, rest3] = cliShift(rest);
+    return cliAdsCmd(sub2, rest3);
+  }
   if (cmd === "scan") { const [arg] = cliShift(rest); return cliMetaScanCmd(arg); }
   if (cmd === "send") return cliMetaSend(rest);
   if (cmd === "cat") {
@@ -7203,7 +7585,7 @@ $("cliInput").addEventListener("keydown", (e) => {
     }
     const v = full.trim().toLowerCase();
     if (!v) return;
-    const cand = ["help", "status", "ls", "ls -l", "cd ", "use ", "pwd", "tree", "grep ", "scan", "send ", "clear", "history", "man ", "cat ", "echo ", "whoami", "id", "hostname", "uname -a", "date", "uptime", "ps", "which ", "sudo ", "exit", "meta scan", "meta keys", "meta ls", "meta cat", "meta load", "meta send", "meta tpl all", "meta tpl zero", "meta tpl direct", "meta tpl clear", "meta tpl save ", "meta tpl use ", "meta tpl ls", "meta tpl del ", "meta stat", "meta grep ", "meta diff ", "meta watch ", "meta watch stop", "meta probe", "meta probe boundary", "meta probe mention", "meta unknown", "meta snap", "members ", "member "].filter((c) => c.startsWith(v));
+    const cand = ["help", "status", "ls", "ls -l", "cd ", "use ", "pwd", "tree", "grep ", "scan", "send ", "clear", "history", "man ", "cat ", "echo ", "whoami", "id", "hostname", "uname -a", "date", "uptime", "ps", "which ", "sudo ", "exit", "meta scan", "meta keys", "meta ls", "meta cat", "meta load", "meta send", "meta tpl all", "meta tpl zero", "meta tpl direct", "meta tpl clear", "meta tpl save ", "meta tpl use ", "meta tpl ls", "meta tpl del ", "meta stat", "meta grep ", "meta diff ", "meta watch ", "meta watch stop", "meta probe", "meta probe boundary", "meta probe mention", "meta unknown", "meta snap", "members ", "member ", "ads", "ads on ", "ads off "].filter((c) => c.startsWith(v));
     if (cand.length === 1) {
       e.preventDefault();
       input.value = cand[0].endsWith(" ") ? cand[0] : cand[0] + " ";

@@ -21,7 +21,7 @@ test("dev-fx is scoped to the developer dashboard", () => {
   assert.match(css, /\.dev-fx \{[^}]*display: none;/);
   assert.match(css, /body\.dev-space \.dev-fx \{ display: block; \}/);
   assert.doesNotMatch(css, /(^|\n)\.dev-fx \{[^}]*display: block;/);
-  assert.match(js, /const DEV_BG_PANELS = new Set\(\["roomlab", "metainspect", "btcli", "memberlab"\]\);/);
+  assert.match(js, /const DEV_BG_PANELS = new Set\(\["roomlab", "metainspect", "btcli", "memberlab", "adlab"\]\);/);
   const block = js.slice(
     js.indexOf("const DEV_BG_PANELS"),
     js.indexOf("const dash = $(")
@@ -47,7 +47,7 @@ test("dev-fx is scoped to the developer dashboard", () => {
     setDevBackdrop(name);
     assert.ok(!classes.has("dev-space"), name + " must not show the dev background");
   }
-  assert.equal(DEV_BG_PANELS.size, 4);
+  assert.equal(DEV_BG_PANELS.size, 5);
 });
 
 test("openPanel and showDashboard toggle the dev backdrop", () => {
